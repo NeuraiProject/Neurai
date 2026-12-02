@@ -14,6 +14,7 @@
 #include <pow.h>
 #include <test/test_neurai.h>
 #include <txdb.h>
+#include <utiltime.h>
 #include <validation.h>
 #include <validationinterface.h>
 
@@ -48,6 +49,7 @@ struct IndexPoWSetup : TestingSetup {
         Points() = checkpoints;
         fCheckpointsEnabled = enabled;
         ::pcoinsdbview = previousCoins;
+        SetMockTime(0);
     }
     MapCheckpoints& Points()
     {
@@ -166,6 +168,53 @@ struct IndexPoWSetup : TestingSetup {
         bad.fChecked = false;
         Flush();
         return bad;
+    }
+
+    // Starting index of the genesis-checkpoint reload cases (A, B and C): the
+    // honest block connected at height 1, a header-only sibling at height 1
+    // whose mix_hash fails full PoW (its cheap hash still passes), and a
+    // header-only child of that sibling at height 2. Height 1 is a configured
+    // checkpoint whose block is not indexed, so no later checkpoint is
+    // recognised. The table is otherwise empty; each case adds its height-0
+    // entry before reloading. Every case is its own test, with its own data
+    // directory, and builds this from scratch with the same clock and seed.
+    struct SideBranch {
+        CBlock honest;
+        CBlock bad;
+        CBlock child;
+    };
+    SideBranch BuildSideBranch()
+    {
+        SetMockTime(1790000000);
+        SeedInsecureRand(true);
+        SideBranch branch;
+        branch.honest = Block();
+        branch.bad = branch.honest;
+        BadMix(branch.bad);
+        branch.child = Child(branch.bad);
+        Connect(branch.honest);
+        Flush();
+        SeedHeader(branch.bad);
+        SeedHeader(branch.child);
+        BOOST_REQUIRE(Points().empty());
+        Points()[1] = uint256S("01"); // configured, never indexed
+        return branch;
+    }
+    // Reload outcome of cases A and C: both height-1 headers get a full PoW
+    // check, the sibling fails it and its child is marked from the parent
+    // without a check of its own.
+    void CheckSideBranchAudited(const SideBranch& branch)
+    {
+        const auto before = GetFullKawpowCheckCount();
+        BOOST_REQUIRE(Reload());
+        BOOST_CHECK_EQUAL(GetFullKawpowCheckCount() - before, 2U);
+        BOOST_CHECK(!(Index(branch.honest.GetHash())->nStatus & BLOCK_FAILED_MASK));
+        BOOST_CHECK(Index(branch.bad.GetHash())->nStatus & BLOCK_FAILED_VALID);
+        const auto child = Index(branch.child.GetHash())->nStatus;
+        BOOST_CHECK(child & BLOCK_FAILED_CHILD);
+        BOOST_CHECK(!(child & BLOCK_FAILED_VALID));
+        BOOST_CHECK(chainActive.Tip()->GetBlockHash() == branch.honest.GetHash());
+        BOOST_CHECK(pindexBestHeader->GetBlockHash() == branch.honest.GetHash());
     }
 };
 }
@@ -513,6 +562,69 @@ BOOST_AUTO_TEST_CASE(runtime_allocation_error_leaves_known_header_retryable)
     BOOST_CHECK(!(Index(block.GetHash())->nStatus & BLOCK_FAILED_MASK));
     BOOST_CHECK_EQUAL(chainActive.Height(), 0);
     Connect(block);
+}
+
+// Reload cases of the genesis-checkpoint fix. They share one starting index
+// (BuildSideBranch) and differ only in the height-0 checkpoint entry.
+
+BOOST_AUTO_TEST_CASE(reload_with_unindexed_genesis_checkpoint_audits_checkpoint_heights)
+{
+    // A: the table of a base binary that built the mainnet params first in
+    // its process (neuraid). The activation time was still 0, so the genesis
+    // entry holds a KAWPOW hash that is never found in the index.
+    const auto branch = BuildSideBranch();
+    const auto activation = nKAWPOWActivationTime;
+    nKAWPOWActivationTime = 0;
+    const uint256 cold = GetParams().GenesisBlock().GetHash();
+    nKAWPOWActivationTime = activation;
+    BOOST_REQUIRE(cold != GetParams().GetConsensus().hashGenesisBlock);
+    Points()[0] = cold;
+    CheckSideBranchAudited(branch);
+}
+
+BOOST_AUTO_TEST_CASE(reload_with_recognised_genesis_checkpoint_defers_the_audit)
+{
+    // B: the table of a base binary that built the mainnet params a second
+    // time. The genesis is the last recognised checkpoint, nothing above
+    // height 0 is audited and the inherited sibling stays unmarked.
+    const auto branch = BuildSideBranch();
+    Points()[0] = GetParams().GetConsensus().hashGenesisBlock;
+    EvictEpochZero();
+    const auto before = GetFullKawpowCheckCount();
+    const auto allocations = ethash::testing::context_allocation_count();
+    std::string error;
+    bool loaded;
+    {
+        // Any full PoW check would need the evicted epoch-0 context.
+        FailContextAllocation fail;
+        loaded = Reload(&error);
+    }
+    BOOST_REQUIRE_MESSAGE(loaded, error);
+    BOOST_CHECK_EQUAL(GetFullKawpowCheckCount(), before);
+    BOOST_CHECK_EQUAL(ethash::testing::context_allocation_count(), allocations);
+    BOOST_CHECK(!(Index(branch.bad.GetHash())->nStatus & BLOCK_FAILED_MASK));
+    BOOST_CHECK(!(Index(branch.child.GetHash())->nStatus & BLOCK_FAILED_MASK));
+    BOOST_CHECK(chainActive.Tip()->GetBlockHash() == branch.honest.GetHash());
+    BOOST_CHECK(pindexBestHeader->GetBlockHash() == branch.child.GetHash());
+
+    // Only the moment of detection differs from A and C, not validity: the
+    // sibling delivered again fails on PoW and takes its child with it.
+    CValidationState state;
+    BOOST_CHECK(!CheckBlock(branch.bad, state, GetParams().GetConsensus()));
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), "invalid-mix-hash");
+    BOOST_CHECK(!ProcessNewBlock(GetParams(), std::make_shared<const CBlock>(branch.bad), true, nullptr));
+    BOOST_CHECK(Index(branch.bad.GetHash())->nStatus & BLOCK_FAILED_VALID);
+    BOOST_CHECK(Index(branch.child.GetHash())->nStatus & BLOCK_FAILED_CHILD);
+    BOOST_CHECK(chainActive.Tip()->GetBlockHash() == branch.honest.GetHash());
+    BOOST_CHECK(pindexBestHeader->GetBlockHash() == branch.honest.GetHash());
+}
+
+BOOST_AUTO_TEST_CASE(reload_without_genesis_checkpoint_audits_checkpoint_heights)
+{
+    // C: the candidate table, with no height-0 entry. Same outcome as A.
+    const auto branch = BuildSideBranch();
+    BOOST_REQUIRE_EQUAL(Points().count(0), 0U);
+    CheckSideBranchAudited(branch);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

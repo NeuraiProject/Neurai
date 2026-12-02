@@ -128,7 +128,13 @@ UniValue getnetworkhashps(const JSONRPCRequest& request)
     return GetNetworkHashPS(!request.params[0].isNull() ? request.params[0].get_int() : 120, !request.params[1].isNull() ? request.params[1].get_int() : -1);
 }
 
-UniValue generateBlocks(std::shared_ptr<CReserveScript> coinbaseScript, int nGenerate, uint64_t nMaxTries, bool keepScript)
+bool CheckGeneratedBlockPoW(const CBlockHeader& header, uint256& mix_hash)
+{
+    return CheckProofOfWork(header.GetHashFull(mix_hash), header.nBits, GetParams().GetConsensus());
+}
+
+UniValue generateBlocks(std::shared_ptr<CReserveScript> coinbaseScript, int nGenerate, uint64_t nMaxTries,
+                        bool keepScript, const GenerateBlockCheck& check)
 {
     static const int nInnerLoopCount = 0x10000;
     int nHeightEnd = 0;
@@ -152,19 +158,24 @@ UniValue generateBlocks(std::shared_ptr<CReserveScript> coinbaseScript, int nGen
             IncrementExtraNonce(pblock, chainActive.Tip(), nExtraNonce);
         }
         uint256 mix_hash;
-        while (nMaxTries > 0 && pblock->nNonce < nInnerLoopCount && !CheckProofOfWork(pblock->GetHashFull(mix_hash), pblock->nBits,
-                                                                                      GetParams().GetConsensus())) {
+        // Failed attempts on this template, counted apart from the nonce: a
+        // KAWPOW header advances nNonce64 and leaves nNonce at 0.
+        int nFailed = 0;
+        while (nMaxTries > 0 && nFailed < nInnerLoopCount && !check(*pblock, mix_hash)) {
             if (pblock->nTime < nKAWPOWActivationTime) {
                 ++pblock->nNonce;
             } else  {
                 ++pblock->nNonce64;
             }
             --nMaxTries;
+            ++nFailed;
         }
         if (nMaxTries == 0) {
             break;
         }
-        if (pblock->nNonce == nInnerLoopCount || pblock->nNonce64 == nInnerLoopCount) {
+        // Every nonce of this batch failed: build a new template (new
+        // extranonce and merkle root) and start again from nonce 0.
+        if (nFailed == nInnerLoopCount) {
             continue;
         }
 

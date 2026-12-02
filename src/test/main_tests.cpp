@@ -242,6 +242,40 @@ BOOST_FIXTURE_TEST_SUITE(main_tests, TestingSetup)
         }
     }
 
+    BOOST_AUTO_TEST_CASE(mainnet_checkpoints_do_not_depend_on_construction_order)
+    {
+        // GetHash() picks the algorithm from the process-wide KAWPOW
+        // activation time, which the mainnet params set themselves. The first
+        // construction in a process finds it at 0 and a later one finds the
+        // value the previous construction left. The canonical genesis and the
+        // checkpoint table must come out the same either way.
+        struct Restore {
+            const uint32_t activation{nKAWPOWActivationTime};
+            const BlockNetwork network{bNetwork};
+            ~Restore() { nKAWPOWActivationTime = activation; bNetwork = network; }
+        } restore;
+        bNetwork = BlockNetwork(); // mainnet hashing, whatever earlier tests selected
+        const uint256 genesis = uint256S("00000044d33c0c0ba019be5c0249730424a69cb4c222153322f68c6104484806");
+
+        // Round 0: the first construction in a process (activation still 0).
+        // Round 1: an unrelated value (0xFFFFFFFF, as testnet and regtest set).
+        // Round 2: the value the mainnet params of round 1 left behind.
+        std::vector<MapCheckpoints> tables;
+        nKAWPOWActivationTime = 0;
+        for (int round = 0; round < 3; ++round) {
+            if (round == 1) nKAWPOWActivationTime = 0xFFFFFFFF;
+            const auto params = CreateChainParams(CBaseChainParams::MAIN);
+            BOOST_CHECK_EQUAL(nKAWPOWActivationTime, params->GenesisBlock().nTime + 1);
+            BOOST_CHECK(params->GetConsensus().hashGenesisBlock == genesis);
+            BOOST_CHECK(params->GenesisBlock().GetHash() == genesis);
+            // The genesis is pinned by hashGenesisBlock; the table has no entry for it.
+            BOOST_CHECK_EQUAL(params->Checkpoints().mapCheckpoints.count(0), 0U);
+            tables.push_back(params->Checkpoints().mapCheckpoints);
+        }
+        BOOST_CHECK(tables[0] == tables[1]);
+        BOOST_CHECK(tables[1] == tables[2]);
+    }
+
     bool ReturnFalse()
     { return false; }
 

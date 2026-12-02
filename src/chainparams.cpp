@@ -239,6 +239,13 @@ public:
         nDefaultPort = 19000;
         nPruneAfterHeight = 100000;
 
+        // KAWPOW from the block after the genesis on. Must be set BEFORE any
+        // block hash below is computed: GetHash() picks the algorithm from the
+        // process-wide nKAWPOWActivationTime, which still holds 0 (KAWPOW for
+        // every header) the first time a process builds these params.
+        nKAAAWWWPOWActivationTime = nGenesisTime + 1;
+        nKAWPOWActivationTime = nKAAAWWWPOWActivationTime;
+
         genesis = CreateGenesisBlock(nGenesisTime, 7131026, 0x1e00ffff, 4, 50000 * COIN);
 
         consensus.hashGenesisBlock = genesis.GetX16RHash();
@@ -278,7 +285,10 @@ public:
    
 	checkpointData = (CCheckpointData) {
             {
-                { 0, genesis.GetHash()},
+                // No height-0 entry. The genesis is already pinned by
+                // hashGenesisBlock, no fork can be older than it, and a
+                // recognised genesis checkpoint would only narrow the block
+                // index PoW audit (RevalidateBlockIndexPoW) to height 0.
                 { 1000, uint256S("0x000002f94d6d13b28e16b63d31fc1ec8e239c24d984f016832ffd77d1d942be7")},
                 { 5000, uint256S("0x00000002c8e014859dcf88659b68bc8e7446f9f768b7ad58345abb0c5728baef")},
                 { 10000, uint256S("0x00000001189e35e795f531f86ded4adef83962035e602181355c935734bbf169")},
@@ -364,9 +374,8 @@ public:
         nAssetActivationHeight = 10; // Asset activated block height
         nMessagingActivationBlock = 10; // Messaging activated block height
         nRestrictedActivationBlock = 10; // Restricted activated block height
-	    
-        nKAAAWWWPOWActivationTime = nGenesisTime + 1;
-        nKAWPOWActivationTime = nKAAAWWWPOWActivationTime;
+
+        // The KAWPOW activation time itself is set before the genesis above.
         // First height at which a KAWPOW header's declared nHeight must match the
         // contextual chain height (see ContextualCheckBlockHeader, "bad-blk-height").
         // Production activation of the mandatory soft fork, coordinated ~2026-08-16
