@@ -9,6 +9,8 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
+
 namespace {
 
 const std::string TXID_A = "a2b016cd54fa1675ffd06deeb7cf3a7ac9541f83272a692449e343afa55af4b6";
@@ -162,6 +164,62 @@ BOOST_AUTO_TEST_CASE(rows_are_read_back_in_order_per_birth)
     BOOST_CHECK(same(found, row(2, 0xee, 181)));
     BOOST_REQUIRE(reader.Read(3, found));
     BOOST_CHECK(same(found, rows[2]));
+}
+
+BOOST_AUTO_TEST_CASE(sealed_chunks_are_counted_per_birth)
+{
+    const COutPoint poolA = Point(TXID_A, 3), poolB = Point(TXID_B, 0);
+    std::string error;
+    BOOST_REQUIRE(privacypoolindex::Init({TXID_A + ":3", TXID_B + ":0"}, error));
+
+    const auto chunk = [](unsigned char fill, int32_t height) {
+        privacypoolindex::Chunk out;
+        std::fill(out.hash.begin(), out.hash.end(), fill);
+        out.height = height;
+        out.block = uint256S(TXID_A);
+        return out;
+    };
+    const auto same = [](const privacypoolindex::Chunk& a, const privacypoolindex::Chunk& b) {
+        return a.hash == b.hash && a.height == b.height && a.block == b.block;
+    };
+    uint32_t sealed = 77;
+    privacypoolindex::Chunk found;
+    BOOST_CHECK(!privacypoolindex::ReadSealed(poolA, sealed));
+    BOOST_CHECK(!privacypoolindex::ReadChunk(poolA, 0, found));
+
+    // Chunk indexes on both sides of a byte boundary.
+    for (const uint32_t index : {0U, 1U, 255U, 256U}) BOOST_REQUIRE(privacypoolindex::WriteChunk(poolA, index, chunk(index & 0xff, 2000 + index)));
+    BOOST_REQUIRE(privacypoolindex::WriteChunk(poolB, 0, chunk(0xbb, 9)));
+
+    privacypoolindex::Shutdown();
+    BOOST_CHECK(!privacypoolindex::ReadSealed(poolA, sealed));
+    BOOST_REQUIRE(privacypoolindex::Init({TXID_A + ":3", TXID_B + ":0"}, error));
+
+    BOOST_REQUIRE(privacypoolindex::ReadSealed(poolA, sealed));
+    BOOST_CHECK_EQUAL(sealed, 257U);
+    BOOST_REQUIRE(privacypoolindex::ReadSealed(poolB, sealed));
+    BOOST_CHECK_EQUAL(sealed, 1U);
+    for (const uint32_t index : {0U, 1U, 255U, 256U}) {
+        BOOST_REQUIRE(privacypoolindex::ReadChunk(poolA, index, found));
+        BOOST_CHECK(same(found, chunk(index & 0xff, 2000 + index)));
+    }
+    BOOST_CHECK(!privacypoolindex::ReadChunk(poolA, 2, found));
+    BOOST_REQUIRE(privacypoolindex::ReadChunk(poolB, 0, found));
+    BOOST_CHECK(same(found, chunk(0xbb, 9)));
+    BOOST_CHECK(!privacypoolindex::ReadChunk(poolB, 1, found));
+
+    // Sealing an earlier chunk again takes the count back to it: the later records stay but are not counted.
+    BOOST_REQUIRE(privacypoolindex::WriteChunk(poolA, 1, chunk(0xee, 3000)));
+    BOOST_REQUIRE(privacypoolindex::ReadSealed(poolA, sealed));
+    BOOST_CHECK_EQUAL(sealed, 2U);
+    BOOST_REQUIRE(privacypoolindex::ReadChunk(poolA, 1, found));
+    BOOST_CHECK(same(found, chunk(0xee, 3000)));
+
+    // Nothing is kept for a birth that is not listed.
+    privacypoolindex::Shutdown();
+    BOOST_REQUIRE(privacypoolindex::Init({}, error));
+    BOOST_CHECK(!privacypoolindex::WriteChunk(poolA, 0, chunk(1, 1)));
+    BOOST_CHECK(!privacypoolindex::ReadSealed(poolA, sealed));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

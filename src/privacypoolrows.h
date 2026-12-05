@@ -32,11 +32,37 @@
 // A row is derived from the witness that spends the state. Nothing here checks
 // a proof or a contract: the transaction is confirmed, so consensus did. A
 // witness that does not have the layout of this profile yields no row.
+//
+// Chunks.
+//
+// The rows of a thread are also packed in chunks of CHUNK_ROWS consecutive
+// transitions. A chunk whose last transition is buried never changes, so it
+// can be handed out as a file by any server. It is named by its SHA-256 and
+// carries the hash of the chunk before it:
+//
+//     magic      4 bytes    "NPC1"
+//     layout     1 byte     length of the name of the row layout, then the name
+//     pool id    32 bytes   as serialized (the reverse of its hex form)
+//     index      4 bytes    little-endian; chunk i holds the transitions
+//                           i * rows + 1 to (i + 1) * rows
+//     previous   32 bytes   SHA-256 of the chunk before; zeros in chunk 0
+//     rows       4 bytes    little-endian
+//
+// and then, for each row:
+//
+//     height     4 bytes    little-endian, of the block that confirmed it
+//     txid       32 bytes   as serialized (the reverse of its hex form)
+//     length     2 bytes    little-endian
+//     row        `length` bytes
+//
+// A chunk does not depend on the row layout beyond its name, so a pool with
+// another layout can have chunks of the same form.
 
 #ifndef NEURAI_PRIVACYPOOLROWS_H
 #define NEURAI_PRIVACYPOOLROWS_H
 
 #include "primitives/transaction.h"
+#include "uint256.h"
 
 #include <string>
 #include <vector>
@@ -54,6 +80,25 @@ constexpr size_t MAX_ROW_BYTES = 1 + 4 + 32 + 3 * (32 + 148);
  * Returns false, with the reason, when the witness does not have the layout.
  */
 bool Extract(const CTransaction& tx, unsigned int input, std::vector<unsigned char>& row, std::string& error);
+
+/** Transitions in a chunk. */
+constexpr size_t CHUNK_ROWS = 1024;
+
+/** One transition of a chunk. */
+struct ChunkRow {
+    int32_t height;
+    uint256 txid;
+    std::vector<unsigned char> row;
+};
+
+/** Serialises chunk `index` of a pool. `previous` is the hash of the chunk before it, null for the first. */
+std::vector<unsigned char> EncodeChunk(const uint256& pool, uint32_t index, const uint256& previous, const std::vector<ChunkRow>& rows);
+
+/** SHA-256 of a chunk, in the order the hash function gives it. */
+uint256 ChunkHash(const std::vector<unsigned char>& chunk);
+
+/** A chunk hash as tools print it (sha256sum): the name a chunk is published under. */
+std::string ChunkHashHex(const uint256& hash);
 
 } // namespace privacypoolrows
 

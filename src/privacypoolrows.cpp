@@ -4,7 +4,12 @@
 
 #include "privacypoolrows.h"
 
+#include "crypto/sha256.h"
+#include "utilstrencodings.h"
+
 #include <algorithm>
+#include <cassert>
+#include <cstring>
 
 namespace privacypoolrows {
 
@@ -136,6 +141,48 @@ bool Extract(const CTransaction& tx, unsigned int input, std::vector<unsigned ch
         row.insert(row.end(), publication.begin() + at + KEPT_FROM, publication.begin() + at + KEPT_TO);
     }
     return true;
+}
+
+std::vector<unsigned char> EncodeChunk(const uint256& pool, uint32_t index, const uint256& previous, const std::vector<ChunkRow>& rows)
+{
+    static const unsigned char MAGIC[4] = {'N', 'P', 'C', '1'};
+    const size_t name = strlen(FORMAT);
+    assert(name < 256);
+    size_t size = sizeof(MAGIC) + 1 + name + 32 + 4 + 32 + 4;
+    for (const ChunkRow& row : rows) size += 4 + 32 + 2 + row.row.size();
+
+    Bytes out;
+    out.reserve(size);
+    const auto number = [&out](uint64_t value, size_t bytes) {
+        for (size_t i = 0; i < bytes; ++i) out.push_back(value >> (8 * i));
+    };
+    out.insert(out.end(), MAGIC, MAGIC + sizeof(MAGIC));
+    out.push_back(name);
+    out.insert(out.end(), FORMAT, FORMAT + name);
+    out.insert(out.end(), pool.begin(), pool.end());
+    number(index, 4);
+    out.insert(out.end(), previous.begin(), previous.end());
+    number(rows.size(), 4);
+    for (const ChunkRow& row : rows) {
+        assert(row.height >= 0 && row.row.size() < 65536);
+        number(row.height, 4);
+        out.insert(out.end(), row.txid.begin(), row.txid.end());
+        number(row.row.size(), 2);
+        out.insert(out.end(), row.row.begin(), row.row.end());
+    }
+    return out;
+}
+
+uint256 ChunkHash(const std::vector<unsigned char>& chunk)
+{
+    uint256 hash;
+    CSHA256().Write(chunk.data(), chunk.size()).Finalize(hash.begin());
+    return hash;
+}
+
+std::string ChunkHashHex(const uint256& hash)
+{
+    return HexStr(hash.begin(), hash.end());
 }
 
 } // namespace privacypoolrows

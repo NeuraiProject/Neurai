@@ -24,6 +24,8 @@ const char DB_SCHEMA = 'V';
 const char DB_POSITION = 'p'; // (birth, state) -> sequence
 const char DB_ROW = 'r';      // (birth, sequence) -> Row
 const char DB_PROGRESS = 't'; // birth -> Progress
+const char DB_CHUNK = 'c';    // (birth, chunk) -> Chunk
+const char DB_SEALED = 's';   // birth -> number of sealed chunks
 
 const size_t INDEX_CACHE_BYTES = 4 << 20;
 
@@ -44,6 +46,13 @@ using RowKey = std::pair<char, std::pair<COutPoint, uint64_t>>;
 RowKey KeyOf(const COutPoint& birth, int64_t sequence)
 {
     return std::make_pair(DB_ROW, std::make_pair(birth, htobe64(static_cast<uint64_t>(sequence))));
+}
+
+using ChunkKey = std::pair<char, std::pair<COutPoint, uint32_t>>;
+
+ChunkKey ChunkKeyOf(const COutPoint& birth, uint32_t index)
+{
+    return std::make_pair(DB_CHUNK, std::make_pair(birth, htobe32(index)));
 }
 
 fs::path IndexPath()
@@ -135,6 +144,26 @@ bool Write(const COutPoint& birth, const std::vector<Mark>& marks, const std::ve
 bool WriteRow(const COutPoint& birth, const Row& row)
 {
     return g_db && g_db->Write(KeyOf(birth, row.sequence), row);
+}
+
+bool ReadSealed(const COutPoint& birth, uint32_t& chunks)
+{
+    return g_db && g_db->Read(std::make_pair(DB_SEALED, birth), chunks);
+}
+
+bool ReadChunk(const COutPoint& birth, uint32_t index, Chunk& chunk)
+{
+    return g_db && g_db->Read(ChunkKeyOf(birth, index), chunk);
+}
+
+bool WriteChunk(const COutPoint& birth, uint32_t index, const Chunk& chunk)
+{
+    if (!g_db)
+        return false;
+    CDBBatch batch(*g_db);
+    batch.Write(ChunkKeyOf(birth, index), chunk);
+    batch.Write(std::make_pair(DB_SEALED, birth), index + 1);
+    return g_db->WriteBatch(batch);
 }
 
 RowReader::RowReader(const COutPoint& birth) : m_birth(birth) {}

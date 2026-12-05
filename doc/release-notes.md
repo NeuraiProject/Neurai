@@ -751,6 +751,12 @@ page is disabled on mainnet.
   restarts and its rows are served without reading transactions; without it a
   cursor more than 10000 transitions from birth is rejected once the node
   forgets it.
+  For a pool listed with that option, `getprivacypoolchunks` and
+  `getprivacypoolchunk` serve the rows of every 1024 consecutive transitions
+  as a chunk that is sealed when the last of them has 150 confirmations. A
+  sealed chunk does not change and is named by its SHA-256, so a wallet can
+  take it from any web server and check it against the list of a node it
+  trusts; `contrib/privacypool/export_chunks.py` writes the chunks to files.
   See [covenants.md](covenants.md#privacy-pool-history-rpc-prototype).
 - **GUI Privacy page:** deposit, private transfer and withdrawal for the C6
   XNA pool, with NeuraiZK/v2 identities derived from the recovery words and
@@ -939,7 +945,8 @@ New RPCs (53):
 - Post-quantum wallet: `listpqaddresses`, `dumpextkeypq`,
   `exportxpqpub count ( chain offset )`.
 - Privacy pool: `getprivacypoolinfo pool ( limit )`,
-  `getprivacypoolupdates pool ( cursor limit options )`.
+  `getprivacypoolupdates pool ( cursor limit options )`,
+  `getprivacypoolchunks pool ( sequence )`, `getprivacypoolchunk pool index`.
 - Other: `getpubkey "address"` (needs `-pubkeyindex`), `getibdstatus`.
 - Reward plans (NIP-048): `getdistributionplan "asset_name" snapshot_height
   "distribution_asset_name" amount ( "exception_addresses" {options} )`

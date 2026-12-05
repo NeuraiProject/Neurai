@@ -537,7 +537,7 @@ std::string HelpMessage(HelpMessageMode mode)
     strUsage += HelpMessageOpt("-pubkeyindex", strprintf(_("Maintain an index of revealed public keys from spending transactions, used for encryption purposes (default: %u)"), DEFAULT_PUBKEYINDEX));
     strUsage += HelpMessageOpt("-silentpaymentindex", strprintf(_("Maintain the NIP-047 silent payment index for light clients: public tweaks and v3 outputs of eligible transactions, served by getsilentpaymenttweaks and REST (default: %u)"), DEFAULT_SILENTPAYMENTINDEX));
     strUsage += HelpMessageOpt("-channelmessageindex", strprintf(_("Maintain an index of every asset channel message (owner and message channel tokens), independent of the wallet, served by getchannelmessages and REST (default: %u)"), DEFAULT_CHANNELMESSAGEINDEX));
-    strUsage += HelpMessageOpt("-privacypoolindex=<txid>:<vout>", _("Keep on disk the state thread of the privacy pool born at this output, so that getprivacypoolupdates cursors stay valid at any depth and across restarts. Needs -txindex and -spentindex. Can be specified multiple times."));
+    strUsage += HelpMessageOpt("-privacypoolindex=<txid>:<vout>", _("Keep on disk the state thread of the privacy pool born at this output, so that getprivacypoolupdates cursors stay valid at any depth and across restarts, its compact rows are served from the index and getprivacypoolchunks seals its history in chunks. Needs -txindex and -spentindex. Can be specified multiple times."));
     strUsage += HelpMessageOpt("-checksilentpaymentindex=<n>", strprintf(_("How many of the last blocks the startup check of -silentpaymentindex rebuilds and compares byte by byte (default: %u)"), DEFAULT_CHECKSILENTPAYMENTINDEX));
 
     strUsage += HelpMessageGroup(_("DePIN options:"));

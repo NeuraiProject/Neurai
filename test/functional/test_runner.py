@@ -143,6 +143,7 @@ BASE_SCRIPTS= [
     'rpc_privacypool.py',
     'rpc_privacypool_index.py',
     'rpc_privacypool_rows.py',
+    'rpc_privacypool_chunks.py',
     'feature_rawassettransactions.py',
     'feature_nip040_marker_migration.py',
     'feature_depin_transfer_state.py',

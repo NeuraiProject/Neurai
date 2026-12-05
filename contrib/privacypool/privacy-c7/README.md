@@ -12,7 +12,7 @@ This directory is the public reference. It contains:
 - the byte-level specification below;
 - an independent Python implementation (`c7_ref.py`);
 - the vector generator (`gen_c7_vectors.py`, writing `src/test/data/privacy_c7_vectors.json`);
-- the compact rows of the pool history and their vectors (`gen_compact_rows.py`, writing
+- the compact rows of the pool history, the chunks that pack them and their vectors (`gen_compact_rows.py`, writing
   `src/test/data/privacy_pool_rows.json`);
 - cross-checks against libsodium and the Zcash `fpe` crate;
 - the contract framing (`c7_contract.py`) and the birth tool (`deploy_c7.py`).
@@ -154,6 +154,19 @@ row = form (1) ‖ root index (u32le; absent in D0 and D1) ‖ nullifiers (32 ea
 
 The node's reader is `src/privacypoolrows.{h,cpp}`, tested by `src/test/privacypoolrows_tests.cpp` with these vectors
 and by `src/test/privacy_c7_tests.cpp` against the wallet's parser.
+
+The rows of 1024 consecutive transitions make a chunk, which the node seals once they are buried
+(`doc/covenants.md`, "Sealed chunks"). All integers are little-endian, and the pool id and the txids are stored as
+serialized, the reverse of their hex form:
+
+```text
+chunk = "NPC1" ‖ len(layout) (1) ‖ layout ‖ pool id (32) ‖ index (u32) ‖ SHA-256 of the chunk before (32) ‖ rows (u32)
+        ‖ for each row: height (u32) ‖ txid (32) ‖ len(row) (u16) ‖ row
+```
+
+`layout` is the name of the row layout, `c7-compact-v1`, and the first chunk has 32 zero bytes in place of a hash.
+The vectors hold two chunks that follow each other, with the rows of the nine forms: six in the first and three in
+the second. A real chunk has 1024.
 
 ## Consensus invariants
 

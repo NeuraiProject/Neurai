@@ -7,6 +7,7 @@
 // Each vector gives the public values of a transition. The test places them in
 // a witness with the layout of the pool contract and reads the row back.
 // privacy_c7_tests.cpp checks the same reader against the wallet's own parser.
+// The chunks of rows are compared with the chunks of the same vectors.
 
 #include "privacypoolrows.h"
 
@@ -18,6 +19,7 @@
 #include <boost/test/unit_test.hpp>
 #include <univalue.h>
 
+#include <cstring>
 #include <functional>
 #include <string>
 #include <vector>
@@ -216,6 +218,36 @@ BOOST_AUTO_TEST_CASE(a_row_keeps_what_the_wallet_reads_of_a_record)
             at += 148;
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE(a_chunk_has_the_bytes_of_the_vectors)
+{
+    UniValue v;
+    BOOST_REQUIRE(v.read(std::string(json_tests::privacy_pool_rows, json_tests::privacy_pool_rows + sizeof(json_tests::privacy_pool_rows))));
+    const std::vector<UniValue>& chunks = v["chunks"].getValues();
+    BOOST_REQUIRE_EQUAL(chunks.size(), 2U);
+    uint256 before; // the first chunk has none before it
+    for (size_t i = 0; i < chunks.size(); ++i) {
+        const UniValue& chunk = chunks[i];
+        BOOST_REQUIRE_EQUAL(chunk["index"].get_int64(), static_cast<int64_t>(i));
+        // The hash of a chunk is kept in the order SHA-256 gives it, as its hex is written.
+        const Bytes previous = ParseHex(chunk["previous"].get_str());
+        BOOST_REQUIRE_EQUAL(previous.size(), 32U);
+        BOOST_CHECK(std::equal(previous.begin(), previous.end(), before.begin()));
+        std::vector<privacypoolrows::ChunkRow> rows;
+        for (const UniValue& row : chunk["rows"].getValues())
+            rows.push_back({static_cast<int32_t>(row["height"].get_int64()), uint256S(row["txid"].get_str()), ParseHex(row["row"].get_str())});
+        const Bytes data = privacypoolrows::EncodeChunk(uint256S(chunk["pool_id"].get_str()), i, before, rows);
+        BOOST_CHECK_MESSAGE(data == ParseHex(chunk["chunk"].get_str()), "chunk " + std::to_string(i));
+        before = privacypoolrows::ChunkHash(data);
+        BOOST_CHECK_EQUAL(privacypoolrows::ChunkHashHex(before), chunk["hash"].get_str());
+    }
+    // A chunk says which one it follows: the same rows after another chunk are another chunk.
+    const Bytes first = ParseHex(chunks[0]["chunk"].get_str());
+    BOOST_CHECK(privacypoolrows::ChunkHash(first) != before);
+    BOOST_CHECK(privacypoolrows::EncodeChunk(uint256S(chunks[0]["pool_id"].get_str()), 0, before, {}) !=
+                privacypoolrows::EncodeChunk(uint256S(chunks[0]["pool_id"].get_str()), 0, uint256(), {}));
+    BOOST_CHECK_EQUAL(privacypoolrows::EncodeChunk(uint256(), 0, uint256(), {}).size(), 4 + 1 + strlen(privacypoolrows::FORMAT) + 32 + 4 + 32 + 4);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

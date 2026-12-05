@@ -14,6 +14,10 @@ row carries them, in 148 bytes, with what each scanner of the reference
 (c7_ref.py) makes of them. The negative records are there too, except the two
 that a row cannot carry: a record of another length or version.
 
+"chunks" has two chunks of rows as getprivacypoolchunk returns them, the
+second following the first. The node makes chunks of 1024 rows; these are
+shorter and have the same form.
+
     gen_compact_rows.py            compare with src/test/data/privacy_pool_rows.json
     gen_compact_rows.py --write    rewrite that file
 """
@@ -29,6 +33,8 @@ import gen_c7_vectors as g
 FORMAT = 'c7-compact-v1'
 FORMS = ['D0', 'D1', 'T1', 'T2', 'T3', 'W_partial_no_change', 'W_partial_change', 'W_full_no_change', 'J2']
 RECORD_BYTES = 230
+CHUNK_MAGIC = b'NPC1'
+CHUNK_ROWS = 1024
 VECTORS = Path(__file__).resolve().parents[3] / 'src/test/data/privacy_pool_rows.json'
 
 
@@ -57,6 +63,45 @@ def row(form, root_index, nullifiers, commitments, records):
     if root_index is not None:
         out += struct.pack('<I', root_index)
     return out + b''.join(nullifiers) + b''.join(commitments) + b''.join(compact_record(r) for r in records)
+
+
+def chunk(pool_id, index, previous, entries, layout=FORMAT):
+    """A chunk of rows. `entries` are (height, txid, row); the pool id and the txids are given as the RPC prints
+    them and stored as the node serializes them, byte-reversed. `previous` is the SHA-256 of the chunk before."""
+    assert len(previous) == 32 and len(layout) < 256
+    out = CHUNK_MAGIC + bytes([len(layout)]) + layout.encode() + bytes.fromhex(pool_id)[::-1]
+    out += struct.pack('<I', index) + previous + struct.pack('<I', len(entries))
+    for height, txid, payload in entries:
+        out += struct.pack('<I', height) + bytes.fromhex(txid)[::-1] + struct.pack('<H', len(payload)) + payload
+    return out
+
+
+def read_chunk(data):
+    """The members of a chunk, or ValueError when it is not one."""
+    def take(size):
+        nonlocal at
+        if at + size > len(data):
+            raise ValueError('chunk is cut short')
+        at += size
+        return data[at - size:at]
+
+    at = 0
+    if take(4) != CHUNK_MAGIC:
+        raise ValueError('not a chunk')
+    layout = take(take(1)[0]).decode('ascii')
+    pool_id = take(32)[::-1].hex()
+    index, = struct.unpack('<I', take(4))
+    previous = take(32)
+    count, = struct.unpack('<I', take(4))
+    entries = []
+    for _ in range(count):
+        height, = struct.unpack('<I', take(4))
+        txid = take(32)[::-1].hex()
+        length, = struct.unpack('<H', take(2))
+        entries.append((height, txid, take(length)))
+    if at != len(data):
+        raise ValueError('bytes after the last row')
+    return {'layout': layout, 'pool_id': pool_id, 'index': index, 'previous': previous, 'rows': entries}
 
 
 def field(label):
@@ -121,7 +166,27 @@ def vectors():
             'records': [v.hex() for v in records],
             'row': row(form, root_index, nullifiers, commitments, records).hex(),
         })
-    return {'format': FORMAT, 'rows': rows, 'records': note_records()}
+    return {'format': FORMAT, 'rows': rows, 'records': note_records(), 'chunks': chunks([bytes.fromhex(v['row']) for v in rows])}
+
+
+def chunks(payloads):
+    """Two chunks in a row. Heights and txids are arbitrary; one height uses its four bytes."""
+    pool_id = hashlib.sha256(b'pool').hexdigest()
+    heights = [1, 1, 258, 258, 70000, 70000, 0x01020304, 0x01020304, 0x7fffffff]
+    out, previous = [], bytes(32)
+    for index, (first, last) in enumerate(((0, 6), (6, 9))):
+        entries = [(heights[n], hashlib.sha256(b'txid/%d' % n).hexdigest(), payloads[n]) for n in range(first, last)]
+        data = chunk(pool_id, index, previous, entries)
+        out.append({
+            'pool_id': pool_id,
+            'index': index,
+            'previous': previous.hex(),
+            'rows': [{'height': h, 'txid': t, 'row': p.hex()} for h, t, p in entries],
+            'chunk': data.hex(),
+            'hash': hashlib.sha256(data).hexdigest(),
+        })
+        previous = hashlib.sha256(data).digest()
+    return out
 
 
 def render():

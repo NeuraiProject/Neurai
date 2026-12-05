@@ -30,6 +30,9 @@ constexpr size_t MAX_PAGE_BYTES = 1024 * 1024;
 constexpr size_t MAX_CURSOR_WALK = 10000;
 constexpr size_t MAX_CACHED_POSITIONS = 4096;
 constexpr size_t FOLLOW_BATCH = 2000;
+// A chunk of rows is sealed when its last transition has this many
+// confirmations: more than the deepest reorganisation a node accepts by default.
+constexpr int SEAL_CONFIRMATIONS = 150;
 constexpr uint32_t TERMINAL_VOUT = std::numeric_limits<uint32_t>::max();
 
 struct ConfirmedTx {
@@ -400,14 +403,20 @@ UniValue CursorJSON(const Pool& pool, const Position& position, const CBlockInde
     return cursor;
 }
 
+// The block at this height of the chain that ends in `tip`, if it has this hash.
+const CBlockIndex* InChain(int height, const uint256& hash, const CBlockIndex* tip)
+{
+    if (height < 0 || height > tip->nHeight) return nullptr;
+    const CBlockIndex* block = tip->GetAncestor(height);
+    return block && block->GetBlockHash() == hash ? block : nullptr;
+}
+
 // The block that confirmed a recorded row, if it is on the captured chain. A
 // block holds the same transactions on every chain, so the row then stands for
 // the transition that follows the state before it.
 const CBlockIndex* OnSnapshot(const privacypoolindex::Row& row, const CBlockIndex* snapshot)
 {
-    if (row.height < 0 || row.height > snapshot->nHeight) return nullptr;
-    const CBlockIndex* block = snapshot->GetAncestor(row.height);
-    return block && block->GetBlockHash() == row.block ? block : nullptr;
+    return InChain(row.height, row.block, snapshot);
 }
 
 // A position taken from a recorded row has no transaction until it is needed.
@@ -416,39 +425,78 @@ void Load(Position& position, const CBlockIndex* snapshot)
     if (!position.created.tx) position.created = ReadConfirmed(position.point.hash, snapshot);
 }
 
+// Steps through the compact rows of a thread. The rows of a listed pool come
+// from the index. A row that is not recorded, or whose block left the chain,
+// is read from its transaction as a raw page would, and recorded.
+class RowSource
+{
+public:
+    RowSource(const Pool& pool, const CBlockIndex* snapshot)
+        : m_pool(pool), m_snapshot(snapshot), m_tracked(privacypoolindex::Tracks(pool.birth)), m_recorded(pool.birth) {}
+
+    /** Finds the transition that follows `position`. False at the end of the thread on the snapshot. */
+    bool Find(Position& position)
+    {
+        m_block = nullptr;
+        if (m_tracked && !position.Terminal() && m_recorded.Read(position.sequence + 1, m_row)) m_block = OnSnapshot(m_row, m_snapshot);
+        if (m_block) {
+            m_next = {m_row.state, {nullptr, m_block}, m_row.sequence};
+            return true;
+        }
+        Load(position, m_snapshot);
+        return Next(m_pool, position, m_snapshot, m_next, m_input);
+    }
+
+    /**
+     * The row of the transition found, and `position` moved to the state it
+     * created. Null, with the reason, when that transition has no row.
+     */
+    const privacypoolindex::Row* Take(Position& position, std::string& why)
+    {
+        if (m_block) {
+            ++m_indexed;
+        } else {
+            if (!RowOf(m_next, m_input, m_row, why)) return nullptr;
+            if (m_tracked && !privacypoolindex::WriteRow(m_pool.birth, m_row))
+                throw JSONRPCError(RPC_DATABASE_ERROR, "Unable to write the privacy pool index");
+        }
+        position = m_next;
+        return &m_row;
+    }
+
+    /** Rows taken from the index. */
+    int Indexed() const { return m_indexed; }
+
+private:
+    const Pool& m_pool;
+    const CBlockIndex* const m_snapshot;
+    const bool m_tracked;
+    privacypoolindex::RowReader m_recorded;
+    privacypoolindex::Row m_row;
+    Position m_next;
+    unsigned int m_input = 0;
+    const CBlockIndex* m_block = nullptr; //!< of the row, when the index had it
+    int m_indexed = 0;
+};
+
 // A page of compact rows never reaches the byte limit of a page of transactions.
 static_assert(MAX_PAGE_LIMIT * privacypoolrows::MAX_ROW_BYTES <= MAX_PAGE_BYTES, "compact rows need a byte limit");
 
-// Fills a page with compact rows. The rows of a listed pool come from the
-// index. A row that is not recorded, or whose block left the chain, is read
-// from its transaction as a raw page would, and recorded.
+// Fills a page with compact rows.
 void Rows(const Pool& pool, Position& position, const CBlockIndex* snapshot, int limit, UniValue& updates, int& followed, bool& complete)
 {
-    const bool tracked = privacypoolindex::Tracks(pool.birth);
-    privacypoolindex::RowReader recorded(pool.birth);
+    RowSource source(pool, snapshot);
     const int64_t first = position.sequence + 1;
-    int indexed = 0;
     for (;;) {
         boost::this_thread::interruption_point();
-        privacypoolindex::Row row;
-        Position next;
-        unsigned int input = 0;
-        const CBlockIndex* block = nullptr;
-        if (tracked && !position.Terminal() && recorded.Read(position.sequence + 1, row)) block = OnSnapshot(row, snapshot);
-        if (block) {
-            next = {row.state, {nullptr, block}, row.sequence};
-        } else {
-            Load(position, snapshot);
-            if (!Next(pool, position, snapshot, next, input)) { complete = true; break; }
-        }
+        if (!source.Find(position)) { complete = true; break; }
+        // The limit comes before the row: a transition without one does not fail the page before it.
         if (followed >= limit) break;
-        if (!block) {
-            std::string why;
-            if (!RowOf(next, input, row, why))
-                throw JSONRPCError(RPC_MISC_ERROR, strprintf("Transition %d has no compact row (%s); read this pool in the raw format", next.sequence, why));
-            if (tracked && !privacypoolindex::WriteRow(pool.birth, row))
-                throw JSONRPCError(RPC_DATABASE_ERROR, "Unable to write the privacy pool index");
-        }
+        std::string why;
+        const privacypoolindex::Row* taken = source.Take(position, why);
+        if (!taken)
+            throw JSONRPCError(RPC_MISC_ERROR, strprintf("Transition %d has no compact row (%s); read this pool in the raw format", position.sequence + 1, why));
+        const privacypoolindex::Row& row = *taken;
         UniValue update(UniValue::VOBJ);
         update.pushKV("sequence", row.sequence);
         update.pushKV("txid", row.state.hash.GetHex());
@@ -456,15 +504,107 @@ void Rows(const Pool& pool, Position& position, const CBlockIndex* snapshot, int
         update.pushKV("row", HexStr(row.payload));
         updates.push_back(update);
         ++followed;
-        if (block) ++indexed;
-        position = next;
     }
     LogPrint(BCLog::RPC, "Privacy pool rows: %s:%u, %d from sequence %d, %d of them from the index\n",
-             pool.birth.hash.GetHex(), pool.birth.n, followed, first, indexed);
+             pool.birth.hash.GetHex(), pool.birth.n, followed, first, source.Indexed());
     Load(position, snapshot);
     // A row on the captured chain binds its state to the birth as a followed
     // step does, so the cursor of this page needs no lookup on the next call.
     Remember(pool, position);
+}
+
+// The state that transition `sequence` of a listed pool created, when its row
+// is recorded and its block is in the chain. Sequence 0 is the birth.
+bool Recorded(const Pool& pool, int64_t sequence, const CBlockIndex* tip, privacypoolindex::RowReader& rows, Position& position)
+{
+    if (sequence == 0) {
+        position = {pool.birth, pool.origin, 0};
+        return true;
+    }
+    privacypoolindex::Row row;
+    if (!rows.Read(sequence, row)) return false;
+    const CBlockIndex* block = OnSnapshot(row, tip);
+    if (!block) return false;
+    position = {row.state, {nullptr, block}, sequence};
+    return true;
+}
+
+// The chunk of the transitions that follow `start`. False, with the reason,
+// when one of them has no row.
+bool ChunkOf(const Pool& pool, uint32_t index, const uint256& previous, Position start, const CBlockIndex* tip, std::vector<unsigned char>& chunk, std::string& why)
+{
+    RowSource source(pool, tip);
+    std::vector<privacypoolrows::ChunkRow> rows;
+    rows.reserve(privacypoolrows::CHUNK_ROWS);
+    while (rows.size() < privacypoolrows::CHUNK_ROWS) {
+        boost::this_thread::interruption_point();
+        if (!source.Find(start)) throw JSONRPCError(RPC_MISC_ERROR, "Chain reorganized during privacy-pool query; retry");
+        std::string reason;
+        const privacypoolindex::Row* row = source.Take(start, reason);
+        if (!row) {
+            why = strprintf("transition %d has no compact row (%s)", start.sequence + 1, reason);
+            return false;
+        }
+        rows.push_back({row->height, row->state.hash, row->payload});
+    }
+    chunk = privacypoolrows::EncodeChunk(pool.id, index, previous, rows);
+    return true;
+}
+
+struct Sealed {
+    const CBlockIndex* tip;
+    uint32_t chunks;
+};
+
+// Seals the chunks of a listed pool that are complete and buried, and says how
+// many there are. A chunk is built once: the index keeps its hash. The chunks
+// of a thread end before the first transition that has no row.
+Sealed Seal(const Pool& pool)
+{
+    if (!privacypoolindex::Tracks(pool.birth))
+        throw JSONRPCError(RPC_MISC_ERROR, "Chunks are kept for the pools listed with -privacypoolindex");
+    Follow(pool);
+    LOCK(cs_follow);
+    const CBlockIndex* tip;
+    {
+        LOCK(cs_main);
+        tip = chainActive.Tip();
+    }
+    uint32_t chunks = 0;
+    privacypoolindex::ReadSealed(pool.birth, chunks);
+    // The block of the last transition of a chunk has every earlier transition
+    // of the thread behind it. While it is in the chain the chunk holds, and so
+    // do the chunks before it. Only a reorganisation deeper than the seal
+    // takes a chunk back.
+    privacypoolindex::Chunk chunk;
+    while (chunks > 0 && !(privacypoolindex::ReadChunk(pool.birth, chunks - 1, chunk) && InChain(chunk.height, chunk.block, tip))) --chunks;
+    privacypoolindex::RowReader rows(pool.birth);
+    const uint32_t before = chunks;
+    for (;;) {
+        boost::this_thread::interruption_point();
+        privacypoolindex::Row last;
+        Position start;
+        if (!rows.Read((int64_t{chunks} + 1) * privacypoolrows::CHUNK_ROWS, last) || !OnSnapshot(last, tip) ||
+            tip->nHeight - last.height + 1 < SEAL_CONFIRMATIONS ||
+            !Recorded(pool, int64_t{chunks} * privacypoolrows::CHUNK_ROWS, tip, rows, start)) break;
+        const uint256 previous = chunks ? chunk.hash : uint256();
+        std::vector<unsigned char> data;
+        std::string why;
+        if (!ChunkOf(pool, chunks, previous, start, tip, data, why)) {
+            LogPrint(BCLog::RPC, "Privacy pool chunks: %s:%u, chunk %d is not sealed: %s\n", pool.birth.hash.GetHex(), pool.birth.n, chunks, why);
+            break;
+        }
+        chunk.hash = privacypoolrows::ChunkHash(data);
+        chunk.height = last.height;
+        chunk.block = last.block;
+        if (!privacypoolindex::WriteChunk(pool.birth, chunks, chunk))
+            throw JSONRPCError(RPC_DATABASE_ERROR, "Unable to write the privacy pool index");
+        ++chunks;
+    }
+    if (chunks != before)
+        LogPrint(BCLog::RPC, "Privacy pool chunks: %s:%u, sealed %d to %d at height %d\n",
+                 pool.birth.hash.GetHex(), pool.birth.n, before, chunks - 1, tip->nHeight);
+    return {tip, chunks};
 }
 
 UniValue Query(const JSONRPCRequest& request, bool info)
@@ -583,14 +723,116 @@ UniValue Query(const JSONRPCRequest& request, bool info)
     if (!info) result.pushKV("updates", updates);
     return result;
 }
+
+UniValue Chunks(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() < 1 || request.params.size() > 2)
+        throw std::runtime_error(
+            "getprivacypoolchunks pool ( sequence )\n"
+            "\nList the sealed chunks of the compact rows of a pool listed with -privacypoolindex.\n"
+            "A chunk holds the rows of 1024 consecutive transitions, with the height and the txid of each.\n"
+            "It is sealed when its last transition has 150 confirmations and does not change afterwards,\n"
+            "so it can be kept and handed out as a file named by its hash. Read one with getprivacypoolchunk.\n"
+            "pool: {\"txid\": birth_txid, \"vout\": birth_output}\n"
+            "sequence: of the last transition the caller has (default 0). The chunks before the one that\n"
+            "          holds the next transition are left out of the list.\n"
+            "\nResult:\n"
+            "{\n"
+            "  \"pool_id\": \"hex\",\n"
+            "  \"format\": \"c7-compact-v1\",   (string) layout of the rows\n"
+            "  \"rows_per_chunk\": 1024,\n"
+            "  \"confirmations\": 150,          (numeric) of the last transition of a chunk when it is sealed\n"
+            "  \"snapshot\": {\"height\": n, \"hash\": \"hex\"},   (object) tip the list was made at\n"
+            "  \"chunks\": n,                   (numeric) sealed chunks of the pool\n"
+            "  \"first\": n,                    (numeric) index of the first hash listed\n"
+            "  \"hashes\": [\"hex\", ...],       (array) SHA-256 of each chunk from that index on\n"
+            "  \"tail_cursor\": {...}           (object) cursor of the state after the last sealed chunk, null when\n"
+            "                                 there is none: pass it to getprivacypoolupdates to read what follows\n"
+            "}\n");
+    const CBlockIndex* snapshot = Snapshot(UniValue());
+    const Pool pool = ReadPool(request.params[0], snapshot);
+    const int64_t sequence = request.params.size() > 1 && !request.params[1].isNull() ?
+        Integer(request.params[1], 0, std::numeric_limits<int64_t>::max() - 1, "sequence") : 0;
+    const int64_t from = sequence / static_cast<int64_t>(privacypoolrows::CHUNK_ROWS);
+    const Sealed sealed = Seal(pool);
+    UniValue hashes(UniValue::VARR);
+    for (int64_t index = from; index < sealed.chunks; ++index) {
+        privacypoolindex::Chunk chunk;
+        if (!privacypoolindex::ReadChunk(pool.birth, index, chunk))
+            throw JSONRPCError(RPC_DATABASE_ERROR, "Unable to read the privacy pool index");
+        hashes.push_back(privacypoolrows::ChunkHashHex(chunk.hash));
+    }
+    UniValue result(UniValue::VOBJ);
+    result.pushKV("pool_id", pool.id.GetHex());
+    result.pushKV("format", privacypoolrows::FORMAT);
+    result.pushKV("rows_per_chunk", static_cast<int64_t>(privacypoolrows::CHUNK_ROWS));
+    result.pushKV("confirmations", SEAL_CONFIRMATIONS);
+    result.pushKV("snapshot", BlockJSON(sealed.tip));
+    result.pushKV("chunks", static_cast<int64_t>(sealed.chunks));
+    result.pushKV("first", from);
+    result.pushKV("hashes", hashes);
+    privacypoolindex::RowReader rows(pool.birth);
+    Position end;
+    if (sealed.chunks && !Recorded(pool, int64_t{sealed.chunks} * privacypoolrows::CHUNK_ROWS, sealed.tip, rows, end))
+        throw JSONRPCError(RPC_MISC_ERROR, "Chain reorganized during privacy-pool query; retry");
+    // The block of that state is buried, so the cursor does not expire.
+    result.pushKV("tail_cursor", sealed.chunks ? CursorJSON(pool, end, end.created.block, true) : UniValue());
+    return result;
+}
+
+UniValue ChunkData(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() != 2)
+        throw std::runtime_error(
+            "getprivacypoolchunk pool index\n"
+            "\nReturn one sealed chunk of the compact rows of a pool listed with -privacypoolindex.\n"
+            "pool: {\"txid\": birth_txid, \"vout\": birth_output}\n"
+            "index: of the chunk, from 0; getprivacypoolchunks says how many there are.\n"
+            "\nResult:\n"
+            "{\n"
+            "  \"index\": n,\n"
+            "  \"hash\": \"hex\",          (string) SHA-256 of the chunk\n"
+            "  \"first_sequence\": n,    (numeric) sequence of its first transition\n"
+            "  \"rows\": 1024,\n"
+            "  \"data\": \"hex\"           (string) the chunk: a header with the row layout, the pool, the index and the\n"
+            "                          hash of the chunk before, then height, txid, length and row of each transition\n"
+            "}\n");
+    const CBlockIndex* snapshot = Snapshot(UniValue());
+    const Pool pool = ReadPool(request.params[0], snapshot);
+    const int64_t index = Integer(request.params[1], 0, std::numeric_limits<uint32_t>::max(), "index");
+    const Sealed sealed = Seal(pool);
+    if (index >= sealed.chunks)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("Chunk %d is not sealed: the pool has %d sealed chunks", index, sealed.chunks));
+    privacypoolindex::Chunk chunk, before;
+    privacypoolindex::RowReader rows(pool.birth);
+    Position start;
+    if (!privacypoolindex::ReadChunk(pool.birth, index, chunk) || (index && !privacypoolindex::ReadChunk(pool.birth, index - 1, before)) ||
+        !Recorded(pool, index * static_cast<int64_t>(privacypoolrows::CHUNK_ROWS), sealed.tip, rows, start))
+        throw JSONRPCError(RPC_DATABASE_ERROR, "Unable to read the privacy pool index");
+    std::vector<unsigned char> data;
+    std::string why;
+    if (!ChunkOf(pool, index, before.hash, start, sealed.tip, data, why) || privacypoolrows::ChunkHash(data) != chunk.hash)
+        throw JSONRPCError(RPC_DATABASE_ERROR, "Chunk differs from the one that was sealed; delete the privacy pool index to rebuild it");
+    UniValue result(UniValue::VOBJ);
+    result.pushKV("index", index);
+    result.pushKV("hash", privacypoolrows::ChunkHashHex(chunk.hash));
+    result.pushKV("first_sequence", index * static_cast<int64_t>(privacypoolrows::CHUNK_ROWS) + 1);
+    result.pushKV("rows", static_cast<int64_t>(privacypoolrows::CHUNK_ROWS));
+    result.pushKV("data", HexStr(data));
+    return result;
+}
 } // namespace
 
 static UniValue getprivacypoolinfo(const JSONRPCRequest& request) { return Query(request, true); }
 static UniValue getprivacypoolupdates(const JSONRPCRequest& request) { return Query(request, false); }
+static UniValue getprivacypoolchunks(const JSONRPCRequest& request) { return Chunks(request); }
+static UniValue getprivacypoolchunk(const JSONRPCRequest& request) { return ChunkData(request); }
 
 static const CRPCCommand commands[] = {
     { "blockchain", "getprivacypoolinfo", &getprivacypoolinfo, {"pool", "limit"} },
     { "blockchain", "getprivacypoolupdates", &getprivacypoolupdates, {"pool", "cursor", "limit", "options"} },
+    { "blockchain", "getprivacypoolchunks", &getprivacypoolchunks, {"pool", "sequence"} },
+    { "blockchain", "getprivacypoolchunk", &getprivacypoolchunk, {"pool", "index"} },
 };
 
 void RegisterPrivacyPoolRPCCommands(CRPCTable& table)

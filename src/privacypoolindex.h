@@ -30,6 +30,14 @@
 // is served only while its block is in the chain being read, and is written
 // again when it is not.
 //
+// For each chunk of rows that was sealed (privacypoolrows.h) the index keeps
+// its hash and the block of its last transition:
+//
+//     (birth, chunk) -> hash, block
+//
+// The rows of a sealed chunk are buried deeper than a node reorganises, so the
+// chunk is built once. Its record holds while that block is in the chain.
+//
 // Only listed births are recorded. Any AuthScript output can be queried as a
 // birth, including every state of an existing thread, so recording whatever a
 // caller names would let callers grow the database without bound.
@@ -105,6 +113,23 @@ struct Row {
     }
 };
 
+/** A sealed chunk of rows. */
+struct Chunk {
+    uint256 hash;       //!< SHA-256 of the chunk
+    int32_t height = 0; //!< block that confirmed its last transition
+    uint256 block;
+
+    ADD_SERIALIZE_METHODS;
+
+    template <typename Stream, typename Operation>
+    inline void SerializationOp(Stream& s, Operation ser_action)
+    {
+        READWRITE(hash);
+        READWRITE(height);
+        READWRITE(block);
+    }
+};
+
 /** Parses a birth written as "<txid>:<vout>". */
 bool ParseBirth(const std::string& text, COutPoint& birth);
 
@@ -121,6 +146,12 @@ bool ReadProgress(const COutPoint& birth, Progress& progress);
 /** Records followed states, their rows and the progress reached, in one write. */
 bool Write(const COutPoint& birth, const std::vector<Mark>& marks, const std::vector<Row>& rows, const Progress& progress);
 bool WriteRow(const COutPoint& birth, const Row& row);
+
+/** How many chunks of a thread were sealed. */
+bool ReadSealed(const COutPoint& birth, uint32_t& chunks);
+bool ReadChunk(const COutPoint& birth, uint32_t index, Chunk& chunk);
+/** Records chunk `index` and that the thread has `index + 1` sealed chunks. */
+bool WriteChunk(const COutPoint& birth, uint32_t index, const Chunk& chunk);
 
 /** Reads the rows of one thread. Cheapest when asked for consecutive sequences. */
 class RowReader

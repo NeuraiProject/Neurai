@@ -1410,6 +1410,93 @@ the whole history took 1370 calls, 2.9 GB of replies and 24 s of node CPU as
 transactions without the `witness` member. As rows from the index it took 100
 calls, 77 MB and 0.8 s, and 2.8 s for a pool that is not listed.
 
+#### Sealed chunks
+
+A wallet that opens for the first time reads the whole history, and most of
+that history no longer changes. For a pool listed with `-privacypoolindex` the
+node packs the rows of every 1024 consecutive transitions in a chunk: chunk
+`i` holds the transitions `1024 i + 1` to `1024 (i + 1)`. A chunk is sealed
+when its last transition has 150 confirmations, more than the deepest
+reorganisation a node accepts by default (`-maxreorg`). A sealed chunk has the
+same bytes on every node and for every caller, so it can be kept as a file
+and handed out by any web server.
+
+A chunk is a header followed by its rows. Integers are little-endian:
+
+| Field | Bytes | Content |
+|-------|-------|---------|
+| magic | 4 | `NPC1` |
+| layout | 1 + n | length and ASCII name of the row layout, `c7-compact-v1` |
+| pool id | 32 | `pool_id` as serialized: the reverse of its hex form |
+| index | 4 | index of the chunk |
+| previous | 32 | SHA-256 of the chunk before; zeros in chunk 0 |
+| rows | 4 | number of rows that follow, 1024 |
+
+and for each row:
+
+| Field | Bytes | Content |
+|-------|-------|---------|
+| height | 4 | height of the block that confirmed the transition |
+| txid | 32 | as serialized: the reverse of its hex form |
+| length | 2 | length of the row |
+| row | `length` | the compact row |
+
+A chunk is named by the SHA-256 of its bytes, one pass, written as `sha256sum`
+prints it. It takes 77 to 630 kB, and about 370 kB with the usual mix of
+forms. The header does not depend on the row layout beyond its name.
+
+`getprivacypoolchunks pool ( sequence )` seals the chunks that are due and
+lists them:
+
+| Member | Content |
+|--------|---------|
+| `pool_id`, `format` | the pool and the layout of its rows |
+| `rows_per_chunk`, `confirmations` | 1024 and 150 |
+| `snapshot` | the tip the reply was computed at |
+| `chunks` | number of sealed chunks |
+| `first`, `hashes` | the names of the chunks `first` to `chunks - 1` |
+| `tail_cursor` | cursor at the state after the last sealed chunk; null when no chunk is sealed |
+
+`sequence` is the number of transitions the caller already has, 0 by default.
+The list starts at the chunk that holds the next one (`first = sequence /
+1024`), so a wallet that is near the tip gets a short reply and one that is
+past the last chunk an empty list. `getprivacypoolchunk pool index` returns
+`{"index", "hash", "first_sequence", "rows", "data"}`, with the bytes of a
+sealed chunk in hex. The rows after the last chunk are read with
+`getprivacypoolupdates` from `tail_cursor`, in either format.
+
+`contrib/privacypool/export_chunks.py` writes every sealed chunk of a pool to
+`<directory>/<hash>.bin` and skips the ones that are already there, so it can
+run from a timer. The files are static: a chunk does not change after it was
+sealed, and a new chunk has a new name.
+
+The index keeps the hash of each sealed chunk and the block of its last
+transition. The bytes of a chunk are put together from the rows when it is
+asked for, and must have the recorded hash. A sealed chunk holds while that
+block is in the active chain. A reorganisation that reaches the rows of a
+chunk, which is deeper than a node accepts by default, makes the node take
+that chunk and the ones after it back and seal them again from the new rows,
+under other names. An index that is deleted loses nothing: the next call
+follows the thread and seals the same chunks. A transition that has no row
+ends the chunks of its pool: the chunk that would hold it is not sealed, nor
+any after it. The chunks before it are served as usual, and the rest of the
+thread is read in the raw format.
+
+A wallet takes the list from a node it trusts, as it takes a page of rows.
+It checks every chunk it got elsewhere against the name in the list, and it
+binds the rows of the chunks to the chain as it binds the rows of pages:
+through the transaction of the last row it applied.
+
+On the thread of 100000 transitions measured above, with 40 transitions per
+block, 91 chunks were sealed at the tip and 97 once the thread had rested for
+150 blocks: 36 MB of files of 371 kB. Sealing took 1.3 ms per chunk, once, and
+the list call 0.6 ms after that. A new wallet that had the chunks as files
+asked the node for the list and for the 6816 rows after the last chunk: 8
+calls, 5.2 MB and 0.06 s of node CPU, where pages of rows took 100 calls,
+77 MB and 0.6 s in the same run. With the thread at rest it took 2 calls and
+0.5 MB. Reading the chunks from the node took 99 calls, 73 MB and 0.4 s: hex
+doubles a chunk, and the node builds no JSON object per row.
+
 If a spending transaction has no matching successor, the method includes that
 transaction and returns `continuation = "not_found"`, a null current state and
 a terminal transport cursor. This describes the end of the recognizable
@@ -1429,6 +1516,9 @@ byte limits, fixed snapshots, suffix-only refreshes, restart and reorg recovery.
 `test/functional/rpc_privacypool_rows.py` compares every page of rows with the
 raw page of the same cursor, for each form, and covers the index across
 restarts, its deletion and reorganisations.
+`test/functional/rpc_privacypool_chunks.py` compares every sealed chunk with
+the bytes it builds from the transitions it sent, and covers the sealing
+depth, restarts, a deleted index and a reorganisation deeper than the seal.
 `contrib/privacypool/review_c6.py` checks exact raw/witness equality and real
 reorganizations on disposable clones of previously validated C6 XNA and asset
 chains. Benchmark reports distinguish localhost measurements from deliberately
