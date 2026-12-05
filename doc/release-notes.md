@@ -737,9 +737,15 @@ page is disabled on mainnet.
   `OP_POSEIDON`.
 - **RPC prototype:** `getprivacypoolinfo` and `getprivacypoolupdates` return
   the public history of a pool given its birth outpoint, with no registry,
-  new index or consensus rule. They need `-spentindex` and `-txindex`. Pages
-  hold 1 to 1000 transitions (default 100) and at most 1 MiB of raw
-  transactions. See [covenants.md](covenants.md#privacy-pool-history-rpc-prototype).
+  new consensus rule. They need `-spentindex` and `-txindex`. Pages hold 1 to
+  1000 transitions (default 100) and at most 1 MiB of raw transactions.
+  `getprivacypoolupdates` takes `options = {"witness": false}` to leave out the
+  witness stacks, which are already inside each raw transaction: the reply is
+  about half the size. `-privacypoolindex=<txid>:<vout>` keeps the positions of
+  one pool on disk, so that its cursors stay valid at any depth and across
+  restarts; without it a cursor more than 10000 transitions from birth is
+  rejected once the node forgets it.
+  See [covenants.md](covenants.md#privacy-pool-history-rpc-prototype).
 - **GUI Privacy page:** deposit, private transfer and withdrawal for the C6
   XNA pool, with NeuraiZK/v2 identities derived from the recovery words and
   `tnzk` addresses. Proofs are generated inside the wallet (Groth16 on the
@@ -827,7 +833,8 @@ New options:
 
 - Indexes: `-pubkeyindex`, `-silentpaymentindex`,
   `-checksilentpaymentindex=<n>`, `-channelmessageindex` (NIP-048; not with
-  `-prune`).
+  `-prune`), `-privacypoolindex=<txid>:<vout>` (repeatable; needs `-txindex`
+  and `-spentindex`).
 - Wallet: `-addresstype=<type>` (`legacy`, `pq` or `ecdsa`; default
   `legacy`), `-mixsilentpayments` (default 0).
 - DePIN service: `-depinmsg`, `-depinmsgtoken=<token>`, `-depinwallet=<file>`,
@@ -926,7 +933,7 @@ New RPCs (53):
 - Post-quantum wallet: `listpqaddresses`, `dumpextkeypq`,
   `exportxpqpub count ( chain offset )`.
 - Privacy pool: `getprivacypoolinfo pool ( limit )`,
-  `getprivacypoolupdates pool ( cursor limit )`.
+  `getprivacypoolupdates pool ( cursor limit options )`.
 - Other: `getpubkey "address"` (needs `-pubkeyindex`), `getibdstatus`.
 - Reward plans (NIP-048): `getdistributionplan "asset_name" snapshot_height
   "distribution_asset_name" amount ( "exception_addresses" {options} )`
@@ -1020,6 +1027,9 @@ Result changes:
   return -32600).
 - `listtransactions`, `listsinceblock`, `gettransaction`: the
   `bip125-replaceable` field was removed (it always said `"no"`).
+- RPC server: the listening socket sets `TCP_NODELAY`. A client on the same
+  host that keeps its connection open no longer waits about 40 ms for every
+  reply longer than 16 kB. Clients on other hosts were not affected.
 
 Removed RPCs: `bumpfee`, which already failed on every call ("bumpfee has
 been deprecated").

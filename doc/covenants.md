@@ -1270,7 +1270,7 @@ state-transition integration test, not a private pool or an audited application.
 ### Privacy pool history RPC prototype
 
 `getprivacypoolinfo pool (limit)` and
-`getprivacypoolupdates pool (cursor limit)` provide public state-thread history
+`getprivacypoolupdates pool (cursor limit options)` provide public state-thread history
 without registering pools, listing them in a public directory, or sending a
 viewing key. A caller supplies `pool = {"txid": birth_txid, "vout": birth_output}`
 from its locally pinned deployment. Each birth outpoint has a distinct `pool_id`
@@ -1289,8 +1289,8 @@ protocol. Wallets still pin the deployment and interpret its complete witnesses.
 
 Both methods require `-spentindex` and `-txindex` with readable historical
 transactions. They reuse the existing confirmed indexes, without a new on-chain
-registry, consensus rule or disk index. `indexed_height` is the captured active
-chain height covered by those synchronous indexes. Mempool spends are excluded.
+registry or consensus rule. `indexed_height` is the captured active chain height
+covered by those synchronous indexes. Mempool spends are excluded.
 
 `getprivacypoolinfo` reports the birth, immutable commitment, optional thread
 asset, captured snapshot and current public state. Queries default to 100
@@ -1305,16 +1305,37 @@ have a 1 MiB budget for raw transaction bytes; JSON hex and duplicated witness
 fields make wire responses larger. A single larger transaction is rejected by
 this prototype rather than silently omitted.
 
+The witness stacks are already inside `raw`. A caller that parses the raw
+transaction can pass `options = {"witness": false}` to leave the `witness`
+member out of every update, which makes the reply about half the size. Nothing
+else in the reply changes.
+
 Pass `next_cursor` unchanged to the next query. While `has_more` is true, pages
 share one fixed chain snapshot and exclude transitions confirmed above it.
 After a completed page, its cursor starts an incremental query at the latest
 tip. Unknown fields, unrelated births, fabricated positions or sequence numbers,
 and reorganized snapshots are rejected. The node checks ancestry on a cache
 miss, including after restart; it does not trust a caller-selected state just
-because the commitment matches. This prototype bounds that validation to 10000
-transitions and caches up to 4096 verified positions in memory. A persistent
-index would remove that fallback cost for long histories. Wallet checkpoints
-must retain canonical block anchors and recover from reorgs independently.
+because the commitment matches. Wallet checkpoints must retain canonical block
+anchors and recover from reorgs independently.
+
+By default that check walks at most 10000 transitions from birth and keeps up to
+4096 verified positions in memory, so a longer thread rejects a saved cursor
+after a restart or once the memory is emptied. Start the node with
+`-privacypoolindex=<txid>:<vout>`, naming the birth output, to keep the positions
+of that pool on disk instead (`indexes/privacypool` in the data directory). Its
+cursors are then valid at any depth and across restarts. The option can be
+given several times and needs `-txindex` and `-spentindex`.
+
+The index is filled the first time a cursor needs it and afterwards only follows
+the states added since. Each record says that a state is a given number of
+transitions away from the birth. That is a property of the transactions, true on
+any chain, so records are never removed and a reorganisation needs no undo; a
+record is used only for a state whose transaction is in the active chain. It
+takes about 7 MB per 100000 transitions and can be deleted while the node is
+stopped. Only the listed births are recorded: every state of a thread can be
+queried as a birth, and recording all of them would let callers grow the index
+without bound.
 
 If a spending transaction has no matching successor, the method includes that
 transaction and returns `continuation = "not_found"`, a null current state and

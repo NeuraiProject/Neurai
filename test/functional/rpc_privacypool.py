@@ -127,6 +127,19 @@ class PrivacyPoolTest(NeuraiTestFramework):
             check('cursor and completion flags use JSON booleans', type(first['next_cursor']['complete']) is bool and type(first['has_more']) is bool)
             check('same-block state order and arbitrary spending input', first['updates'][0]['height'] == first['updates'][1]['height'] and first['updates'][0]['input_index'] == 1)
             check('witnesses and raw bytes are exact', all(r['raw'] == rows[i]['raw'] and r['witness'][-1] == rows[i]['stack'] for i, r in enumerate(first['updates'])))
+            lean = node.getprivacypoolupdates(pool, None, 2, {'witness': False})
+            check('witness member can be left out and nothing else changes',
+                  all('witness' not in r for r in lean['updates']) and
+                  lean['updates'] == [{k: v for k, v in r.items() if k != 'witness'} for r in first['updates']] and
+                  {k: v for k, v in lean.items() if k != 'updates'} == {k: v for k, v in first.items() if k != 'updates'})
+            assert_equal(node.getprivacypoolupdates(pool, None, 2, {'witness': True}), first)
+            assert_equal(node.getprivacypoolupdates(pool, None, 2, {}), first)
+            assert_equal(node.getprivacypoolupdates(pool, None, 2, None), first)
+            assert_raises_rpc_error(-8, 'unknown', node.getprivacypoolupdates, pool, None, 2, {'witnesses': False})
+            assert_raises_rpc_error(-8, 'boolean', node.getprivacypoolupdates, pool, None, 2, {'witness': 0})
+            assert_raises_rpc_error(-8, 'must be an object', node.getprivacypoolupdates, pool, None, 2, [False])
+            assert_raises_rpc_error(-1, 'getprivacypoolinfo', node.getprivacypoolinfo, pool, 2, {'witness': False})
+            check('options are validated and belong to updates only', True)
             limited_info = node.getprivacypoolinfo(pool, 3)
             check('bounded info never labels a partial state as current', limited_info['has_more'] and limited_info['current_state'] is None and limited_info['transitions_followed'] == 3)
 
@@ -172,6 +185,8 @@ class PrivacyPoolTest(NeuraiTestFramework):
             check('CLI and named JSON parameters work', node.cli.getprivacypoolinfo(json.dumps(pool))['pool_id'] == empty['pool_id'])
             named = node.cli.getprivacypoolupdates(pool=json.dumps(pool), cursor='null', limit=2)
             assert_equal(len(named['updates']), 2)
+            named = node.cli.getprivacypoolupdates(pool=json.dumps(pool), cursor='null', limit=2, options=json.dumps({'witness': False}))
+            assert_equal([sorted(r) for r in named['updates']], [sorted(k for k in r if k != 'witness') for r in first['updates']])
 
             resume_cursor = refreshed['next_cursor']
             self.stop_node(0)

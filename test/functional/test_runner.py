@@ -141,6 +141,7 @@ BASE_SCRIPTS= [
     'rpc_spentindex.py',
     'feature_silentpaymentindex.py',
     'rpc_privacypool.py',
+    'rpc_privacypool_index.py',
     'feature_rawassettransactions.py',
     'feature_nip040_marker_migration.py',
     'feature_depin_transfer_state.py',

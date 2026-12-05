@@ -141,6 +141,7 @@ NEURAI_TESTS =\
   test/block_work_tests.cpp \
   test/data/mainnet_dgw_history.h \
   test/prevector_tests.cpp \
+  test/privacypoolindex_tests.cpp \
   test/kawpow_tests.cpp \
   test/kawpow_admission_tests.cpp \
   test/kawpow_index_tests.cpp \

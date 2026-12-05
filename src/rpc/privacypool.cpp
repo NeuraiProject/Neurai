@@ -6,6 +6,7 @@
 #include "coins.h"
 #include "core_io.h"
 #include "hash.h"
+#include "privacypoolindex.h"
 #include "rpc/server.h"
 #include "script/standard.h"
 #include "sync.h"
@@ -27,6 +28,7 @@ constexpr int MAX_PAGE_LIMIT = 1000;
 constexpr size_t MAX_PAGE_BYTES = 1024 * 1024;
 constexpr size_t MAX_CURSOR_WALK = 10000;
 constexpr size_t MAX_CACHED_POSITIONS = 4096;
+constexpr size_t FOLLOW_BATCH = 2000;
 constexpr uint32_t TERMINAL_VOUT = std::numeric_limits<uint32_t>::max();
 
 struct ConfirmedTx {
@@ -232,6 +234,75 @@ bool Next(const Pool& pool, const Position& position, const CBlockIndex* snapsho
     return true;
 }
 
+CCriticalSection cs_follow;
+
+bool Resume(const privacypoolindex::Mark& mark, const CBlockIndex* tip, Position& position)
+{
+    if (mark.IsNull()) return false;
+    try {
+        position = {mark.point, ReadConfirmed(mark.point.hash, tip), mark.sequence};
+    } catch (const UniValue&) {
+        // Reorganised away since it was recorded.
+        return false;
+    }
+    return true;
+}
+
+// Brings the recorded states of a listed pool (-privacypoolindex) up to the
+// active tip. The walk resumes where the previous one stopped, so each state
+// is followed once however many cursors are checked against it.
+void Follow(const Pool& pool)
+{
+    LOCK(cs_follow);
+    const CBlockIndex* tip;
+    {
+        LOCK(cs_main);
+        tip = chainActive.Tip();
+    }
+    privacypoolindex::Progress progress;
+    privacypoolindex::ReadProgress(pool.birth, progress);
+    if (progress.height == tip->nHeight && progress.hash == tip->GetBlockHash()) return;
+
+    // A state deeper than any reorganisation the node accepts is a safe place
+    // to resume from when the last one followed is no longer in the chain.
+    const int depth = GetParams().MaxReorganizationDepth(tip->nHeight);
+    const auto buried = [&](const Position& state) {
+        return depth > 0 && tip->nHeight - state.created.block->nHeight >= depth;
+    };
+    std::vector<privacypoolindex::Mark> marks;
+    Position position;
+    if (!Resume(progress.last, tip, position) && !Resume(progress.buried, tip, position)) {
+        position = {pool.birth, pool.origin, 0};
+        progress.buried = privacypoolindex::Mark();
+        marks.push_back({0, pool.birth});
+    }
+    if (buried(position)) progress.buried = {position.sequence, position.point};
+    const int64_t resumed = position.sequence;
+
+    const auto record = [&](bool complete) {
+        progress.last = {position.sequence, position.point};
+        progress.height = complete ? tip->nHeight : -1;
+        progress.hash = complete ? tip->GetBlockHash() : uint256();
+        if (!privacypoolindex::Write(pool.birth, marks, progress))
+            throw JSONRPCError(RPC_DATABASE_ERROR, "Unable to write the privacy pool index");
+        marks.clear();
+    };
+    for (;;) {
+        Position next;
+        unsigned int input;
+        if (!Next(pool, position, tip, next, input)) break;
+        position = next;
+        marks.push_back({position.sequence, position.point});
+        if (buried(position)) progress.buried = marks.back();
+        if (marks.size() >= FOLLOW_BATCH) record(false);
+    }
+    // The end of the thread is only known for a tip that is still active.
+    CheckSnapshot(tip);
+    record(true);
+    LogPrint(BCLog::RPC, "Privacy pool index: %s:%u followed from sequence %d to %d at height %d\n",
+             pool.birth.hash.GetHex(), pool.birth.n, resumed, position.sequence, tip->nHeight);
+}
+
 Position Start(const Pool& pool, const UniValue& cursor, const CBlockIndex* snapshot)
 {
     Position position{pool.birth, pool.origin, 0};
@@ -258,6 +329,18 @@ Position Start(const Pool& pool, const UniValue& cursor, const CBlockIndex* snap
             return {point, created, sequence};
         }
     }
+    if (privacypoolindex::Tracks(pool.birth)) {
+        // Every state followed from a listed birth is on disk. A miss means the
+        // thread has grown since it was last followed, or the state is foreign.
+        int64_t known;
+        if (!privacypoolindex::ReadPosition(pool.birth, point, known)) {
+            Follow(pool);
+            if (!privacypoolindex::ReadPosition(pool.birth, point, known))
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "Cursor is not a descendant of pool birth");
+        }
+        if (known != sequence) throw JSONRPCError(RPC_INVALID_PARAMETER, "Cursor sequence mismatch");
+        return {point, created, sequence};
+    }
     // Never accept a caller-selected state just because its commitment matches.
     // Prove it descends from this exact birth, including for unregistered pools.
     for (size_t n = 0; n < MAX_CURSOR_WALK && position.point != point; ++n) {
@@ -269,7 +352,7 @@ Position Start(const Pool& pool, const UniValue& cursor, const CBlockIndex* snap
         if (position.sequence > sequence) break;
     }
     if (position.point != point || position.sequence != sequence)
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "Cursor is not a descendant of pool birth with the claimed sequence, or exceeds 10000-step prototype validation limit");
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Cursor is not a descendant of pool birth with the claimed sequence, or exceeds the 10000-step validation limit of pools without -privacypoolindex");
     return position;
 }
 
@@ -300,7 +383,7 @@ UniValue CursorJSON(const Pool& pool, const Position& position, const CBlockInde
 
 UniValue Query(const JSONRPCRequest& request, bool info)
 {
-    const int maxParams = info ? 2 : 3;
+    const int maxParams = info ? 2 : 4;
     if (request.fHelp || request.params.size() < 1 || request.params.size() > static_cast<size_t>(maxParams))
         throw std::runtime_error(info ?
             "getprivacypoolinfo pool ( limit )\n"
@@ -310,11 +393,16 @@ UniValue Query(const JSONRPCRequest& request, bool info)
             "limit: maximum transitions to follow (default 100, maximum 1000).\n"
             "history_complete=false means current_state is unknown; continue with next_cursor.\n"
             "The reported profile describes the transport, not an audited privacy circuit.\n" :
-            "getprivacypoolupdates pool ( cursor limit )\n"
+            "getprivacypoolupdates pool ( cursor limit options )\n"
             "\nReturn confirmed public pool transactions, including complete witnesses, in state-thread order.\n"
             "pool: {\"txid\": birth_txid, \"vout\": birth_output}; no registry or viewing key.\n"
             "cursor: null for birth, otherwise the unchanged next_cursor from a previous query.\n"
             "limit: maximum updates (default 100, maximum 1000); pages also have a 1 MiB raw-byte limit.\n"
+            "options: {\"witness\": false} leaves out the witness member of every update. The same\n"
+            "         bytes are inside raw, so the reply is about half the size (default true).\n"
+            "Cursors of a pool listed with -privacypoolindex are checked against a disk index: they\n"
+            "stay valid at any depth and across restarts. Other pools are limited to 10000 transitions\n"
+            "beyond what the node remembers in memory.\n"
             "Pages pin one chain snapshot; a completed cursor refreshes to the current tip.\n"
             "A reorganized snapshot or foreign/tampered cursor is rejected. Mempool spends are excluded.\n"
             "No matching successor ends this transport; it does not prove the contract is closed.\n");
@@ -322,6 +410,16 @@ UniValue Query(const JSONRPCRequest& request, bool info)
     const size_t limitParam = info ? 1 : 2;
     const int limit = request.params.size() > limitParam && !request.params[limitParam].isNull() ?
         Integer(request.params[limitParam], 1, MAX_PAGE_LIMIT, "limit") : DEFAULT_PAGE_LIMIT;
+    bool witness = true;
+    if (!info && request.params.size() > 3 && !request.params[3].isNull()) {
+        const UniValue& options = request.params[3];
+        ObjectFields(options, {"witness"}, "options");
+        const UniValue& value = find_value(options, "witness");
+        if (!value.isNull()) {
+            if (!value.isBool()) throw JSONRPCError(RPC_INVALID_PARAMETER, "options witness must be boolean");
+            witness = value.get_bool();
+        }
+    }
     const CBlockIndex* snapshot = Snapshot(cursor);
     const Pool pool = ReadPool(request.params[0], snapshot);
     Position position = Start(pool, cursor, snapshot);
@@ -349,13 +447,15 @@ UniValue Query(const JSONRPCRequest& request, bool info)
             update.pushKV("spent", PointJSON(position.point));
             update.pushKV("state", StateJSON(next));
             update.pushKV("raw", EncodeHexTx(*next.created.tx));
-            UniValue witnesses(UniValue::VARR);
-            for (const auto& vin : next.created.tx->vin) {
-                UniValue stack(UniValue::VARR);
-                for (const auto& item : vin.scriptWitness.stack) stack.push_back(HexStr(item));
-                witnesses.push_back(stack);
+            if (witness) {
+                UniValue witnesses(UniValue::VARR);
+                for (const auto& vin : next.created.tx->vin) {
+                    UniValue stack(UniValue::VARR);
+                    for (const auto& item : vin.scriptWitness.stack) stack.push_back(HexStr(item));
+                    witnesses.push_back(stack);
+                }
+                update.pushKV("witness", witnesses);
             }
-            update.pushKV("witness", witnesses);
             updates.push_back(update);
         }
         bytes += txBytes;
@@ -391,7 +491,7 @@ static UniValue getprivacypoolupdates(const JSONRPCRequest& request) { return Qu
 
 static const CRPCCommand commands[] = {
     { "blockchain", "getprivacypoolinfo", &getprivacypoolinfo, {"pool", "limit"} },
-    { "blockchain", "getprivacypoolupdates", &getprivacypoolupdates, {"pool", "cursor", "limit"} },
+    { "blockchain", "getprivacypoolupdates", &getprivacypoolupdates, {"pool", "cursor", "limit", "options"} },
 };
 
 void RegisterPrivacyPoolRPCCommands(CRPCTable& table)

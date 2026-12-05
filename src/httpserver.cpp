@@ -338,6 +338,14 @@ static bool HTTPBindAddresses(struct evhttp* http)
         LogPrint(BCLog::HTTP, "Binding RPC on address %s port %i\n", i->first, i->second);
         evhttp_bound_socket *bind_handle = evhttp_bind_socket_with_handle(http, i->first.empty() ? nullptr : i->first.c_str(), i->second);
         if (bind_handle) {
+            // libevent sends a reply in writes of at most 16 kB. With Nagle's
+            // algorithm a short last write waits until the peer acknowledges the
+            // previous one. Over loopback each write fits in one segment and the
+            // peer delays that acknowledgement, so a longer reply took about 40 ms
+            // on a persistent connection. Accepted connections inherit the option.
+            const SOCKET listening = evhttp_bound_socket_get_fd(bind_handle);
+            if (!SetSocketNoDelay(listening))
+                LogPrintf("WARNING: unable to set TCP_NODELAY on the RPC socket, continuing anyway\n");
             boundSockets.push_back(bind_handle);
         } else {
             LogPrintf("Binding RPC on address %s port %i failed.\n", i->first, i->second);

@@ -41,6 +41,7 @@
 #include "scheduler.h"
 #include "silentpaymentindex.h"
 #include "channelmessageindex.h"
+#include "privacypoolindex.h"
 #include "timedata.h"
 #include "txdb.h"
 #include "txmempool.h"
@@ -297,6 +298,7 @@ void PrepareShutdown()
         pblocktree = nullptr;
 
         channelmessages::ShutdownIndex();
+        privacypoolindex::Shutdown();
 
         /** XNA START */
         delete passets;
@@ -535,6 +537,7 @@ std::string HelpMessage(HelpMessageMode mode)
     strUsage += HelpMessageOpt("-pubkeyindex", strprintf(_("Maintain an index of revealed public keys from spending transactions, used for encryption purposes (default: %u)"), DEFAULT_PUBKEYINDEX));
     strUsage += HelpMessageOpt("-silentpaymentindex", strprintf(_("Maintain the NIP-047 silent payment index for light clients: public tweaks and v3 outputs of eligible transactions, served by getsilentpaymenttweaks and REST (default: %u)"), DEFAULT_SILENTPAYMENTINDEX));
     strUsage += HelpMessageOpt("-channelmessageindex", strprintf(_("Maintain an index of every asset channel message (owner and message channel tokens), independent of the wallet, served by getchannelmessages and REST (default: %u)"), DEFAULT_CHANNELMESSAGEINDEX));
+    strUsage += HelpMessageOpt("-privacypoolindex=<txid>:<vout>", _("Keep on disk the state thread of the privacy pool born at this output, so that getprivacypoolupdates cursors stay valid at any depth and across restarts. Needs -txindex and -spentindex. Can be specified multiple times."));
     strUsage += HelpMessageOpt("-checksilentpaymentindex=<n>", strprintf(_("How many of the last blocks the startup check of -silentpaymentindex rebuilds and compares byte by byte (default: %u)"), DEFAULT_CHECKSILENTPAYMENTINDEX));
 
     strUsage += HelpMessageGroup(_("DePIN options:"));
@@ -1909,6 +1912,14 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
     fChannelMessageIndex = gArgs.GetBoolArg("-channelmessageindex", DEFAULT_CHANNELMESSAGEINDEX);
     if (fChannelMessageIndex && gArgs.GetArg("-prune", 0))
         return InitError(_("Prune mode is incompatible with -channelmessageindex."));
+    {
+        const std::vector<std::string> pools = gArgs.GetArgs("-privacypoolindex");
+        if (!pools.empty() && (!gArgs.GetBoolArg("-txindex", DEFAULT_TXINDEX) || !gArgs.GetBoolArg("-spentindex", DEFAULT_SPENTINDEX)))
+            return InitError(_("-privacypoolindex requires -txindex and -spentindex."));
+        std::string strPoolIndexError;
+        if (!privacypoolindex::Init(pools, strPoolIndexError))
+            return InitError(strPoolIndexError);
+    }
 
     // block tree db settings
     size_t dbMaxFileSize = gArgs.GetArg("-dbmaxfilesize", DEFAULT_DB_MAX_FILE_SIZE) << 20;
