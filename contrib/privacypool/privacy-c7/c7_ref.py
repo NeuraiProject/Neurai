@@ -516,7 +516,9 @@ MAX_AMOUNT = 2_100_000_000_000_000_000
 ADDRESS_VERSION = 3
 RECORD_VERSION = 2
 RECORD_BYTES = 230
+COMPACT_RECORD_BYTES = 148
 NOTE_BYTES = 169
+NOTE_HEAD_BYTES = 65
 DIVERSIFIER_BYTES = 11
 DST_GD = b"NeuraiZKv3-gd"
 AAD_LABEL = b"NIP043/note/CP2"
@@ -745,15 +747,30 @@ def seal_note(recipient, amount, rho, instance, *, esk=None, note_owner=None, no
             "key": key, "plaintext": plaintext, "ct": ct, "record": record}
 
 
-def scan_receive(record, cm, view, check_vtag=True):
-    """Receive-only scanner (plan section 4.5, steps 1 to 8). check_vtag=False is
-    the brute-force mode of the tests: it must find exactly the same notes."""
-    inst = view.instance
+def compact_record(record):
+    """What a compact row keeps of a record: the view tag, the ephemeral key and
+    the ciphertext of everything after the constant head of the note."""
     if len(record) != RECORD_BYTES:
         raise C7Error("record-length")
     if record[0] != RECORD_VERSION:
         raise C7Error("record-version")
-    tag, epk, ct = record[1], record[2:34], record[34:]
+    return record[1:34] + record[34 + NOTE_HEAD_BYTES:RECORD_BYTES - 16]
+
+
+def scan_receive(record, cm, view, check_vtag=True):
+    """Receive-only scanner (plan section 4.5, steps 1 to 8). check_vtag=False is
+    the brute-force mode of the tests: it must find exactly the same notes.
+    Takes a record of 230 bytes or the 148 bytes of a compact row."""
+    inst = view.instance
+    compact = len(record) == COMPACT_RECORD_BYTES
+    if compact:
+        tag, epk, ct = record[0], record[1:33], record[33:]
+    else:
+        if len(record) != RECORD_BYTES:
+            raise C7Error("record-length")
+        if record[0] != RECORD_VERSION:
+            raise C7Error("record-version")
+        tag, epk, ct = record[1], record[2:34], record[34:]
     try:
         epk_point = ristretto_decode(epk)
     except C7Error:
@@ -763,7 +780,16 @@ def scan_receive(record, cm, view, check_vtag=True):
     shared = ristretto_encode(point_mul(view.ivk, epk_point))
     if check_vtag and view_tag(shared, epk) != tag:
         raise C7Error("vtag-mismatch")
-    plaintext = aead_decrypt(note_kdf(shared, epk), NONCE, ct, note_aad(inst.domain, cm))
+    key = note_kdf(shared, epk)
+    if compact:
+        # There is no tag to check. The key stream continues at byte 65 of the
+        # plaintext: block counter 2, one byte in. The head of the note is the
+        # instance's own, and steps 5 to 8 accept only the bytes the sender wrote.
+        skip = NOTE_HEAD_BYTES % 64
+        tail = chacha20_xor(key, 1 + NOTE_HEAD_BYTES // 64, NONCE, bytes(skip) + ct)[skip:]
+        plaintext = b"\1" + inst.domain + inst.asset_id + tail
+    else:
+        plaintext = aead_decrypt(key, NONCE, ct, note_aad(inst.domain, cm))
     note, d = plaintext[:NOTE_BYTES], plaintext[NOTE_BYTES:]
     fields = decode_note(note, inst.domain, inst.asset_id)
     j = index_from_diversifier(view.dk, d)

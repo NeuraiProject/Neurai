@@ -203,6 +203,7 @@ NEURAI_CORE_H = \
   script/standard.h \
   channelmessageindex.h \
   privacypoolindex.h \
+  privacypoolrows.h \
   silentpaymentindex.h \
   silentpayments.h \
   script/ismine.h \
@@ -314,6 +315,7 @@ libneurai_server_a_SOURCES = \
   script/ismine.cpp \
   channelmessageindex.cpp \
   privacypoolindex.cpp \
+  privacypoolrows.cpp \
   silentpaymentindex.cpp \
   timedata.cpp \
   torcontrol.cpp \

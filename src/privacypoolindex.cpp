@@ -4,6 +4,7 @@
 
 #include "privacypoolindex.h"
 
+#include "compat/endian.h"
 #include "dbwrapper.h"
 #include "fs.h"
 #include "util.h"
@@ -17,10 +18,11 @@ namespace privacypoolindex {
 namespace {
 
 /** Storage schema of the records; a change empties the index. */
-const uint8_t INDEX_SCHEMA = 1;
+const uint8_t INDEX_SCHEMA = 2;
 
 const char DB_SCHEMA = 'V';
 const char DB_POSITION = 'p'; // (birth, state) -> sequence
+const char DB_ROW = 'r';      // (birth, sequence) -> Row
 const char DB_PROGRESS = 't'; // birth -> Progress
 
 const size_t INDEX_CACHE_BYTES = 4 << 20;
@@ -34,6 +36,14 @@ using PositionKey = std::pair<char, std::pair<COutPoint, COutPoint>>;
 PositionKey KeyOf(const COutPoint& birth, const COutPoint& point)
 {
     return std::make_pair(DB_POSITION, std::make_pair(birth, point));
+}
+
+using RowKey = std::pair<char, std::pair<COutPoint, uint64_t>>;
+
+// The sequence is stored big-endian, so that the rows of a thread are in order.
+RowKey KeyOf(const COutPoint& birth, int64_t sequence)
+{
+    return std::make_pair(DB_ROW, std::make_pair(birth, htobe64(static_cast<uint64_t>(sequence))));
 }
 
 fs::path IndexPath()
@@ -109,15 +119,44 @@ bool ReadProgress(const COutPoint& birth, Progress& progress)
     return g_db && g_db->Read(std::make_pair(DB_PROGRESS, birth), progress);
 }
 
-bool Write(const COutPoint& birth, const std::vector<Mark>& marks, const Progress& progress)
+bool Write(const COutPoint& birth, const std::vector<Mark>& marks, const std::vector<Row>& rows, const Progress& progress)
 {
     if (!g_db)
         return false;
     CDBBatch batch(*g_db);
     for (const Mark& mark : marks)
         batch.Write(KeyOf(birth, mark.point), mark.sequence);
+    for (const Row& row : rows)
+        batch.Write(KeyOf(birth, row.sequence), row);
     batch.Write(std::make_pair(DB_PROGRESS, birth), progress);
     return g_db->WriteBatch(batch);
+}
+
+bool WriteRow(const COutPoint& birth, const Row& row)
+{
+    return g_db && g_db->Write(KeyOf(birth, row.sequence), row);
+}
+
+RowReader::RowReader(const COutPoint& birth) : m_birth(birth) {}
+RowReader::~RowReader() {}
+
+bool RowReader::Read(int64_t sequence, Row& row)
+{
+    if (!g_db)
+        return false;
+    const RowKey wanted = KeyOf(m_birth, sequence);
+    if (!m_rows)
+        m_rows.reset(g_db->NewIterator());
+    if (m_next != sequence)
+        m_rows->Seek(wanted);
+    m_next = -1;
+    RowKey found;
+    if (!m_rows->Valid() || !m_rows->GetKey(found) || found != wanted || !m_rows->GetValue(row))
+        return false;
+    row.sequence = sequence;
+    m_rows->Next();
+    m_next = sequence + 1;
+    return true;
 }
 
 } // namespace privacypoolindex

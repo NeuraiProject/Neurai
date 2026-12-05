@@ -3,7 +3,8 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Tests of the C7 reference: published primitive vectors, the v2 base, the
-instance derivation, frozen vectors, negatives with their reason and the two scanners."""
+instance derivation, frozen vectors, negatives with their reason, the two scanners
+and the records of compact rows."""
 import hashlib
 import json
 import unittest
@@ -12,6 +13,7 @@ from unittest import mock
 
 import c7_ref as c
 import gen_c7_vectors as g
+import gen_compact_rows as rows
 from rfc_vectors import (DIGITS, FF1_KEYS, FF1_SAMPLES, RISTRETTO_BAD, RISTRETTO_MAP, RISTRETTO_MULTIPLES,
                          XMD_DST, XMD_SHA512)
 
@@ -333,6 +335,82 @@ class Scheme(unittest.TestCase):
         nfs = [x["nf"] for x in j2["j2_inputs"]] + [j2["full_scan"]["nf"]]
         self.assertEqual(len(set(nfs)), 3)
         self.assertEqual(j2["j2_inputs"][1]["nf"], notes["n2"]["full_scan"]["nf"])
+
+
+class CompactRecords(unittest.TestCase):
+    """A compact row keeps 148 of the 230 bytes of a record and no authentication tag."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.vectors = load_vectors()
+        cls.compact = json.loads(rows.VECTORS.read_text())
+        cls.accounts = g.accounts()
+
+    def test_vectors_are_frozen(self):
+        self.assertEqual(rows.vectors(), self.compact)
+
+    def test_row_layout(self):
+        self.assertEqual([len(h(v["row"])) for v in self.compact["rows"]], [181, 181, 217, 397, 577, 37, 217, 37, 249])
+        for v in self.compact["rows"]:
+            row, at = h(v["row"]), 1
+            self.assertEqual(rows.FORMS[row[0]], v["form"])
+            if v["nullifiers"]:
+                self.assertEqual(int.from_bytes(row[1:5], "little"), v["root_index"])
+                at = 5
+            for value in v["nullifiers"] + v["commitments"]:
+                self.assertEqual(row[at:at + 32].hex(), value)
+                at += 32
+            for record in v["records"]:
+                self.assertEqual(row[at:at + 148], c.compact_record(h(record)))
+                at += 148
+            self.assertEqual(at, len(row))
+
+    def test_the_note_of_the_whole_record_is_found(self):
+        for n in self.vectors["notes"]:
+            acc = self.accounts[n["to"]["account"]]
+            record, cm = h(n["record"]), h(n["cm"])
+            compact = c.compact_record(record)
+            self.assertEqual(compact, bytes([n["vtag"]]) + h(n["epk"]) + h(n["ct"])[65:180])
+            self.assertEqual(c.scan_receive(compact, cm, acc.view_key()), c.scan_receive(record, cm, acc.view_key()))
+            self.assertEqual(c.scan_full(compact, cm, acc), c.scan_full(record, cm, acc))
+            self.assertEqual(c.scan_receive(compact, cm, acc.view_key(), check_vtag=False),
+                             c.scan_receive(record, cm, acc.view_key()))
+
+    def test_no_negative_is_accepted_without_the_tag(self):
+        compact = {v["name"]: v for v in self.compact["records"]}
+        changed = {}
+        for v in self.vectors["negatives"]:
+            if v["name"] in ("record-length", "record-version"):
+                # A row cannot carry them, and the node gives no row for their transition.
+                self.assertRaises(c.C7Error, c.compact_record, h(v["record"]))
+                self.assertNotIn(v["name"], compact)
+                continue
+            found = compact[v["name"]]
+            if (found["receive"], found["full"]) != (v["receive"], v["full"]):
+                changed[v["name"]] = found["receive"]
+                self.assertEqual(found["receive"], found["full"])
+                self.assertNotIn(found["receive"], ("received", "owned"))
+        # Without the tag the same records are refused by the checks of the note itself.
+        self.assertEqual(changed, {"ct-altered": "cm-mismatch", "cm-other-in-publication": "cm-mismatch",
+                                   "note-other-instance": "cm-mismatch", "vtag-collision": "note-malformed"})
+
+    def test_every_byte_of_a_compact_record_is_checked(self):
+        n = self.vectors["notes"][0]
+        acc, cm = self.accounts[n["to"]["account"]], h(n["cm"])
+        compact = c.compact_record(h(n["record"]))
+        self.assertEqual(reason(lambda: c.scan_full(compact, cm, acc)), "owned")
+        reasons = set()
+        for at in range(len(compact)):
+            altered = bytearray(compact)
+            altered[at] ^= 1 << (at % 8)
+            why = reason(lambda: c.scan_full(bytes(altered), cm, acc))
+            self.assertNotIn(why, ("received", "owned"), at)
+            reasons.add(why)
+        self.assertLessEqual({"vtag-mismatch", "cm-mismatch", "pk_d-mismatch", "epk-mismatch"}, reasons)
+        other = h(self.vectors["notes"][1]["cm"])
+        self.assertEqual(reason(lambda: c.scan_full(compact, other, acc)), "cm-mismatch")
+        for size in (147, 149, 229):
+            self.assertEqual(reason(lambda: c.scan_full(compact.ljust(size, b"\0")[:size], cm, acc)), "record-length")
 
 
 if __name__ == "__main__":

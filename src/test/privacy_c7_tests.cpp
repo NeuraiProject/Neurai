@@ -8,10 +8,13 @@
 // records, both scanners, and the negative cases with their reason.
 
 #include "crypto/public_tree_transition.h"
+#include "hash.h"
+#include "privacy/c6_scan.h"
 #include "privacy/c6_wallet.h"
 #include "privacy/c6_world.h"
 #include "privacy/c7.h"
 #include "privacy/publication.h"
+#include "privacypoolrows.h"
 
 #include "data/privacy_c7_vectors.json.h"
 #include "test/test_neurai.h"
@@ -486,6 +489,135 @@ BOOST_AUTO_TEST_CASE(c7_pool_account_recovers_notes)
     records.resize(2);
     pool->Update(records);
     BOOST_CHECK_EQUAL(pool->Notes().size(), 2U);
+}
+
+// The node cuts compact rows from pool transactions without the wallet library
+// or the deployment (privacypoolrows.h). Here the wallet's world writes the
+// transcript of every form, and the row must hold what the wallet's own parser
+// reads from the same witness.
+BOOST_AUTO_TEST_CASE(compact_rows_hold_what_the_wallet_parser_reads)
+{
+    // Leaf arguments as deploy_c7.py pins them; scripts and control blocks only have to differ.
+    const std::vector<std::string> withNotes = {"tree0", "tree1", "tree2", "tree3", "tree4", "proof", "vk", "chunk1", "chunk2", "R", "prevouts"};
+    const std::vector<std::string> withoutNotes = {"tree0", "tree1", "tree2", "tree3", "tree4", "proof", "vk", "nf", "R", "prevouts"};
+    privacy::C6Config config;
+    config.c7 = true;
+    for (int i = 0; i < 9; ++i) {
+        privacy::C6Leaf leaf;
+        leaf.form = privacy::C6_FORMS[i];
+        leaf.script = {0x51, static_cast<uint8_t>(i)};
+        leaf.control = {1, static_cast<uint8_t>(i)};
+        leaf.args = leaf.form.find("no_change") != std::string::npos ? withoutNotes : withNotes;
+        if (leaf.form[0] == 'D') leaf.args[9] = "amount";
+        config.leaves.push_back(leaf);
+    }
+
+    uint32_t counter = 0;
+    // A nonzero canonical field element, different on every call.
+    const auto field = [&]() {
+        Bytes32 out;
+        CSHA256().Write(reinterpret_cast<const unsigned char*>(&++counter), sizeof(counter)).Finalize(out.data());
+        out[0] = out[31] = 0;
+        return out;
+    };
+    const auto record = [&]() {
+        Bytes out(RECORD_SIZE);
+        for (size_t i = 0; i < out.size(); ++i) out[i] = static_cast<uint8_t>(31 * ++counter + i);
+        out[0] = RECORD_VERSION;
+        return out;
+    };
+
+    struct Step {
+        const char* form;
+        int64_t rootIndex;
+    };
+    // Every form, in an order the reserve mode allows.
+    const std::vector<Step> steps = {{"D0", -1}, {"D1", -1}, {"T1", 0}, {"T2", 1}, {"T3", 2}, {"W_partial_no_change", 3},
+                                     {"W_partial_change", 4}, {"J2", 0}, {"W_full_no_change", 5}};
+    privacy::C6World world;
+    std::set<std::string> covered;
+    for (const Step& step : steps) {
+        const std::string form = step.form;
+        const privacy::C6Leaf* leaf = config.Leaf(form);
+        BOOST_REQUIRE(leaf);
+        const bool deposit = form[0] == 'D', join = form == "J2";
+        privacy::C6Event event;
+        event.form = form;
+        event.rootIndex = step.rootIndex;
+        const size_t created = deposit || join || form == "W_partial_change" ? 1 : form[0] == 'T' ? form[1] - '0' : 0;
+        for (size_t i = 0; i < (deposit ? 0 : join ? 2 : 1); ++i) event.nfs.push_back(field());
+        std::vector<Bytes> records;
+        for (size_t i = 0; i < created; ++i) {
+            event.cms.push_back(field());
+            records.push_back(record());
+        }
+        Bytes transcript;
+        std::string error;
+        BOOST_REQUIRE_MESSAGE(world.Transition(event, transcript, error), form + ": " + error);
+
+        std::map<std::string, Bytes> args;
+        for (size_t i = 0; i < 5; ++i) {
+            const size_t from = std::min(transcript.size(), i * 3072), to = std::min(transcript.size(), (i + 1) * 3072);
+            args["tree" + std::to_string(i)] = Bytes(transcript.begin() + from, transcript.begin() + to);
+        }
+        args["proof"] = Bytes(128, 7);
+        args["vk"] = Bytes(300, 8);
+        args["amount"] = Bytes(4, 9);
+        args["prevouts"] = Bytes(72, 10);
+        const Bytes32 root = field();
+        args["R"] = Bytes(root.begin(), root.end());
+        if (!event.nfs.empty()) args["nf"] = Bytes(event.nfs[0].begin(), event.nfs[0].end());
+        if (created) {
+            Bytes blob;
+            if (join) {
+                blob = {3, 1};
+                for (const Bytes32& nf : event.nfs) blob.insert(blob.end(), nf.begin(), nf.end());
+                blob.insert(blob.end(), event.cms[0].begin(), event.cms[0].end());
+                blob.insert(blob.end(), records[0].begin(), records[0].end());
+                blob.resize(privacy::PUBLICATION_SIZE);
+            } else {
+                privacy::Publication publication;
+                publication.cms = event.cms;
+                publication.records = records;
+                if (!deposit) publication.nf = event.nfs[0];
+                const std::string layout = deposit ? "D0" : form == "W_partial_change" ? "T1" : form;
+                BOOST_REQUIRE_MESSAGE(privacy::EncodePublication(layout, publication, blob, error, privacy::RecordFormat::C7), error);
+            }
+            args["chunk1"] = Bytes(blob.begin(), blob.begin() + 2048);
+            args["chunk2"] = Bytes(blob.begin() + 2048, blob.end());
+        }
+        CMutableTransaction mtx;
+        mtx.nVersion = 3;
+        mtx.vin.resize(1);
+        auto& stack = mtx.vin[0].scriptWitness.stack;
+        stack.push_back({0x10});
+        for (const std::string& name : leaf->args) stack.push_back(args.at(name));
+        stack.push_back(leaf->script);
+        stack.push_back(leaf->control);
+        const CTransaction tx(mtx);
+
+        privacy::C6Event parsed;
+        Bytes parsedTranscript;
+        std::vector<Bytes> parsedRecords;
+        Bytes32 parsedRoot{};
+        BOOST_REQUIRE_MESSAGE(privacy::ParseC6Transition(config, tx, parsed, parsedTranscript, parsedRecords, parsedRoot, error), form + ": " + error);
+        BOOST_CHECK(parsedTranscript == transcript && parsedRecords == records);
+
+        Bytes expected = {static_cast<uint8_t>(privacy::C6FormIndex(parsed.form))};
+        if (parsed.rootIndex >= 0)
+            for (int i = 0; i < 4; ++i) expected.push_back(static_cast<uint8_t>(parsed.rootIndex >> (8 * i)));
+        for (const Bytes32& nf : parsed.nfs) expected.insert(expected.end(), nf.begin(), nf.end());
+        for (const Bytes32& cm : parsed.cms) expected.insert(expected.end(), cm.begin(), cm.end());
+        for (const Bytes& r : parsedRecords) {
+            expected.insert(expected.end(), r.begin() + 1, r.begin() + 34);
+            expected.insert(expected.end(), r.begin() + 34 + 65, r.begin() + 34 + 180);
+        }
+        Bytes row;
+        BOOST_REQUIRE_MESSAGE(privacypoolrows::Extract(tx, 0, row, error), form + ": " + error);
+        BOOST_CHECK_MESSAGE(row == expected, form);
+        covered.insert(form);
+    }
+    BOOST_CHECK_EQUAL(covered.size(), 9U);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

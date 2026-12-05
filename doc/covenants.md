@@ -1331,11 +1331,84 @@ The index is filled the first time a cursor needs it and afterwards only follows
 the states added since. Each record says that a state is a given number of
 transitions away from the birth. That is a property of the transactions, true on
 any chain, so records are never removed and a reorganisation needs no undo; a
-record is used only for a state whose transaction is in the active chain. It
-takes about 7 MB per 100000 transitions and can be deleted while the node is
-stopped. Only the listed births are recorded: every state of a thread can be
-queried as a birth, and recording all of them would let callers grow the index
-without bound.
+record is used only for a state whose transaction is in the active chain.
+These records take about 7 MB per 100000 transitions; the compact rows of a
+note pool, described below, are kept in the same index and take more. The
+index can be deleted while the node is stopped. Only the listed births are
+recorded: every state of a thread can be queried as a birth, and recording all
+of them would let callers grow the index without bound.
+
+#### Compact rows
+
+A wallet that follows the XNA note pool reads little of each transition: the
+notes it spent (nullifiers), the notes it created (commitments), the encrypted
+record of each new note and the index of the historical root the spend was
+proved against. `options = {"format": "compact"}` makes `getprivacypoolupdates`
+return that and nothing else. The reply then has `format = "c7-compact-v1"` and
+each update is `{"sequence", "txid", "height", "row"}`. `"format": "raw"`, the
+default, gives the reply described above.
+
+A row takes 37 to 577 bytes, given in hex:
+
+| Field | Bytes | Content |
+|-------|-------|---------|
+| form | 1 | 0 `D0`, 1 `D1`, 2 `T1`, 3 `T2`, 4 `T3`, 5 `W_partial_no_change`, 6 `W_partial_change`, 7 `W_full_no_change`, 8 `J2` |
+| root index | 4 | little-endian; absent in the deposits (`D0`, `D1`) |
+| nullifiers | 32 each | none in deposits, two in `J2`, otherwise one |
+| commitments | 32 each | one per created note: zero to three, fixed by the form |
+| records | 148 each | one per commitment, in the same order |
+
+The form fixes the length of the row. A published note record takes 230 bytes:
+version (1), view tag (1), ephemeral key (32) and a ChaCha20-Poly1305
+ciphertext (196). The first 65 bytes of the plaintext are the same in every
+note of a pool (note version, domain and asset id), and the last 16 bytes of
+the ciphertext are the authentication tag. A row keeps the view tag, the
+ephemeral key and bytes 65 to 180 of the ciphertext, that is
+`record[1:34] ‖ record[99:214]`. A wallet decrypts those bytes with the
+ChaCha20 key stream at that offset, puts back the head it already knows and
+runs the checks it runs on a whole record. The published commitment covers the
+note, the keys the wallet derives from the note cover the diversifier and the
+ephemeral key, and the view tag follows from that key. A record that was
+altered is therefore still a note the wallet does not find.
+`contrib/privacypool/privacy-c7/README.md` gives the steps and
+`src/test/data/privacy_pool_rows.json` the vectors.
+
+Rows use the cursors, the snapshot and the page limit of the raw format, and
+the other members of the reply are the same, so a caller may change format
+from one page to the next. A page of rows never reaches the byte limit. The
+`witness` option has no effect on rows.
+
+The node reads a row from the witness that spends the state. It checks the
+layout of that witness (transcript, publication and their lengths for the
+form, as in the profile `C7-XNA-TEST-v1`) and nothing else. It runs no proof
+and no contract: the transaction is confirmed, so consensus did. A transition
+with another layout has no row, and the call fails with
+`Transition N has no compact row (reason); read this pool in the raw format`.
+The raw format still serves that thread.
+
+A pool listed with `-privacypoolindex` has its rows in the index, next to the
+positions. Rows are written as the index follows the thread, and when a page
+needs one that is missing. Each row is stored with the block that confirmed
+its transaction and is served only while that block is in the chain of the
+page's snapshot. Otherwise the node reads the transaction again and replaces
+the row, so rows need no undo after a reorganisation either. With rows, the
+index of a note pool takes about 55 MB per 100000 transitions. The rows of a
+pool that is not listed are read from its transactions at every call.
+
+Nothing in a row proves it to the caller. A wallet binds the rows it read to
+the chain through the last one. It reads the transaction of that row
+(`getrawtransaction` with its `txid`), which opens the state of the pool after
+it: the root and the size of the note tree and the counts of nullifiers and
+historical roots. The rows applied in order must give exactly that state, and
+its output must be the unspent state the node reports (`gettxout`). The bytes
+of a record are not covered by this, nor by a raw page read without its
+block: a txid does not cover witnesses. An altered record is a note the wallet
+does not find.
+
+On a thread of 100000 transitions of 14.2 kB (regtest, one machine), reading
+the whole history took 1370 calls, 2.9 GB of replies and 24 s of node CPU as
+transactions without the `witness` member. As rows from the index it took 100
+calls, 77 MB and 0.8 s, and 2.8 s for a pool that is not listed.
 
 If a spending transaction has no matching successor, the method includes that
 transaction and returns `continuation = "not_found"`, a null current state and
@@ -1353,6 +1426,9 @@ metadata or prove history completeness against a malicious RPC provider.
 `test/functional/rpc_privacypool.py` tests unregistered threads, unrelated births
 with identical code, nonzero input/output indexes, exact witnesses, count and
 byte limits, fixed snapshots, suffix-only refreshes, restart and reorg recovery.
+`test/functional/rpc_privacypool_rows.py` compares every page of rows with the
+raw page of the same cursor, for each form, and covers the index across
+restarts, its deletion and reorganisations.
 `contrib/privacypool/review_c6.py` checks exact raw/witness equality and real
 reorganizations on disposable clones of previously validated C6 XNA and asset
 chains. Benchmark reports distinguish localhost measurements from deliberately

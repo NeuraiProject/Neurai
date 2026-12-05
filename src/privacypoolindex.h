@@ -21,6 +21,15 @@
 // and a reorganisation needs no undo. The RPC uses a record only for a state
 // whose transaction it has found in the active chain.
 //
+// The index also keeps the compact row of each transition (privacypoolrows.h):
+//
+//     (birth, sequence) -> state created, confirming block, row
+//
+// A row is tied to the block that confirmed its transaction. After a
+// reorganisation the same sequence can belong to another transaction, so a row
+// is served only while its block is in the chain being read, and is written
+// again when it is not.
+//
 // Only listed births are recorded. Any AuthScript output can be queried as a
 // birth, including every state of an existing thread, so recording whatever a
 // caller names would let callers grow the database without bound.
@@ -32,8 +41,11 @@
 #include "serialize.h"
 #include "uint256.h"
 
+#include <memory>
 #include <string>
 #include <vector>
+
+class CDBIterator;
 
 namespace privacypoolindex {
 
@@ -73,6 +85,26 @@ struct Progress {
     }
 };
 
+/** The transition that created one state of a thread. */
+struct Row {
+    int64_t sequence = 0; //!< of the state created; kept in the key
+    COutPoint state;
+    int32_t height = 0;   //!< block that confirmed the transition
+    uint256 block;
+    std::vector<unsigned char> payload;
+
+    ADD_SERIALIZE_METHODS;
+
+    template <typename Stream, typename Operation>
+    inline void SerializationOp(Stream& s, Operation ser_action)
+    {
+        READWRITE(state);
+        READWRITE(height);
+        READWRITE(block);
+        READWRITE(payload);
+    }
+};
+
 /** Parses a birth written as "<txid>:<vout>". */
 bool ParseBirth(const std::string& text, COutPoint& birth);
 
@@ -86,8 +118,23 @@ bool Tracks(const COutPoint& birth);
 bool ReadPosition(const COutPoint& birth, const COutPoint& point, int64_t& sequence);
 bool ReadProgress(const COutPoint& birth, Progress& progress);
 
-/** Records followed states and the progress reached, in one write. */
-bool Write(const COutPoint& birth, const std::vector<Mark>& marks, const Progress& progress);
+/** Records followed states, their rows and the progress reached, in one write. */
+bool Write(const COutPoint& birth, const std::vector<Mark>& marks, const std::vector<Row>& rows, const Progress& progress);
+bool WriteRow(const COutPoint& birth, const Row& row);
+
+/** Reads the rows of one thread. Cheapest when asked for consecutive sequences. */
+class RowReader
+{
+public:
+    explicit RowReader(const COutPoint& birth);
+    ~RowReader();
+    bool Read(int64_t sequence, Row& row);
+
+private:
+    const COutPoint m_birth;
+    std::unique_ptr<CDBIterator> m_rows;
+    int64_t m_next = -1; //!< sequence the iterator is placed on
+};
 
 } // namespace privacypoolindex
 

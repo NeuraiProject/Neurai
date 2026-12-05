@@ -12,6 +12,8 @@ This directory is the public reference. It contains:
 - the byte-level specification below;
 - an independent Python implementation (`c7_ref.py`);
 - the vector generator (`gen_c7_vectors.py`, writing `src/test/data/privacy_c7_vectors.json`);
+- the compact rows of the pool history and their vectors (`gen_compact_rows.py`, writing
+  `src/test/data/privacy_pool_rows.json`);
 - cross-checks against libsodium and the Zcash `fpe` crate;
 - the contract framing (`c7_contract.py`) and the birth tool (`deploy_c7.py`).
 
@@ -117,6 +119,42 @@ as spendable balance.
 checks `owner` (`owner-mismatch`). The note is then owned, with `nf = PoseidonBytes("NIP043/nf/CP1" ‖ domain ‖ nk ‖
 rho ‖ cm)`.
 
+## Compact record (148 bytes)
+
+`getprivacypoolupdates` with `options = {"format": "compact"}` returns each transition of the pool as a row
+(`doc/covenants.md`, "Compact rows"). A row carries each note record in 148 bytes:
+
+```text
+compact = vtag ‖ epk ‖ ct[65, 180)        that is  record[1, 34) ‖ record[99, 214)
+```
+
+It leaves out the version byte, the ciphertext of `0x01 ‖ domain ‖ assetId` (65 bytes that are the same in every note
+of an instance) and the 16-byte Poly1305 tag. ChaCha20-Poly1305 encrypts with the ChaCha20 key stream from block
+counter 1, so the bytes that are kept start one byte into block 2:
+
+```text
+tail     = ct[65, 180) XOR ChaCha20(K, nonce 0^12, counter 2)[1, 116)
+note ‖ d = 0x01 ‖ domain ‖ assetId ‖ tail
+```
+
+A scanner reads a compact record with the steps of the previous section, except that step 4 decrypts this way and has
+no tag to check: `aead-failed` and `note-instance` do not occur. Steps 5 to 8 accept only the bytes the sender wrote.
+`cm` covers the note, `pk_d` covers `d`, the key derived from `rho` covers `epk`, and the view tag follows from `epk`.
+A scanner that skips the view tag (brute force) accepts any value in that byte and finds the same notes.
+
+`privacy_pool_rows.json` has the 9 notes of the C7 vectors as compact records, with the result of both scanners, and
+the 20 negative records a row can carry (all but `record-length` and `record-version`). Every negative is still
+refused. Four of them are refused for another reason: `ct-altered`, `cm-other-in-publication` and
+`note-other-instance` give `cm-mismatch`, and `vtag-collision` gives `note-malformed`. The same file has one row per
+form of the contract:
+
+```text
+row = form (1) ‖ root index (u32le; absent in D0 and D1) ‖ nullifiers (32 each) ‖ commitments (32 each) ‖ compact records
+```
+
+The node's reader is `src/privacypoolrows.{h,cpp}`, tested by `src/test/privacypoolrows_tests.cpp` with these vectors
+and by `src/test/privacy_c7_tests.cpp` against the wallet's parser.
+
 ## Consensus invariants
 
 The profile 3 predicate (`src/crypto/portable_tree_transition.cpp`) does not read note records. C7 circuits must keep:
@@ -187,6 +225,7 @@ in git, and the wallet checks each one against the digests in the config.
 contrib/privacypool/privacy-c7/run-tests.sh
 ```
 
-The script needs Docker. It checks that the vectors file is up to date, runs the unit tests, recomputes the vectors with
-libsodium (C) and OpenSSL, and compares 216 diversifiers with the `fpe` crate used by the Zcash `orchard` crate. To
-regenerate the vectors after a deliberate change, run `python3 gen_c7_vectors.py --write`.
+The script needs Docker. It checks that both vectors files are up to date, runs the unit tests, recomputes the vectors
+with libsodium (C) and OpenSSL, and compares 216 diversifiers with the `fpe` crate used by the Zcash `orchard` crate.
+To regenerate the vectors after a deliberate change, run `python3 gen_c7_vectors.py --write` and then
+`python3 gen_compact_rows.py --write`.

@@ -7,6 +7,7 @@
 #include "core_io.h"
 #include "hash.h"
 #include "privacypoolindex.h"
+#include "privacypoolrows.h"
 #include "rpc/server.h"
 #include "script/standard.h"
 #include "sync.h"
@@ -234,6 +235,18 @@ bool Next(const Pool& pool, const Position& position, const CBlockIndex* snapsho
     return true;
 }
 
+// The compact row of the transition that created `state`, with the block that
+// confirmed it. False when the witness does not have a known layout.
+bool RowOf(const Position& state, unsigned int input, privacypoolindex::Row& row, std::string& error)
+{
+    if (!privacypoolrows::Extract(*state.created.tx, input, row.payload, error)) return false;
+    row.sequence = state.sequence;
+    row.state = state.point;
+    row.height = state.created.block->nHeight;
+    row.block = state.created.block->GetBlockHash();
+    return true;
+}
+
 CCriticalSection cs_follow;
 
 bool Resume(const privacypoolindex::Mark& mark, const CBlockIndex* tip, Position& position)
@@ -248,9 +261,10 @@ bool Resume(const privacypoolindex::Mark& mark, const CBlockIndex* tip, Position
     return true;
 }
 
-// Brings the recorded states of a listed pool (-privacypoolindex) up to the
-// active tip. The walk resumes where the previous one stopped, so each state
-// is followed once however many cursors are checked against it.
+// Brings the recorded states of a listed pool (-privacypoolindex), and their
+// compact rows, up to the active tip. The walk resumes where the previous one
+// stopped, so each state is followed once however many cursors are checked
+// against it.
 void Follow(const Pool& pool)
 {
     LOCK(cs_follow);
@@ -270,6 +284,7 @@ void Follow(const Pool& pool)
         return depth > 0 && tip->nHeight - state.created.block->nHeight >= depth;
     };
     std::vector<privacypoolindex::Mark> marks;
+    std::vector<privacypoolindex::Row> rows;
     Position position;
     if (!Resume(progress.last, tip, position) && !Resume(progress.buried, tip, position)) {
         position = {pool.birth, pool.origin, 0};
@@ -283,9 +298,10 @@ void Follow(const Pool& pool)
         progress.last = {position.sequence, position.point};
         progress.height = complete ? tip->nHeight : -1;
         progress.hash = complete ? tip->GetBlockHash() : uint256();
-        if (!privacypoolindex::Write(pool.birth, marks, progress))
+        if (!privacypoolindex::Write(pool.birth, marks, rows, progress))
             throw JSONRPCError(RPC_DATABASE_ERROR, "Unable to write the privacy pool index");
         marks.clear();
+        rows.clear();
     };
     for (;;) {
         Position next;
@@ -293,6 +309,9 @@ void Follow(const Pool& pool)
         if (!Next(pool, position, tip, next, input)) break;
         position = next;
         marks.push_back({position.sequence, position.point});
+        privacypoolindex::Row row;
+        std::string unused;
+        if (RowOf(position, input, row, unused)) rows.push_back(std::move(row));
         if (buried(position)) progress.buried = marks.back();
         if (marks.size() >= FOLLOW_BATCH) record(false);
     }
@@ -381,6 +400,73 @@ UniValue CursorJSON(const Pool& pool, const Position& position, const CBlockInde
     return cursor;
 }
 
+// The block that confirmed a recorded row, if it is on the captured chain. A
+// block holds the same transactions on every chain, so the row then stands for
+// the transition that follows the state before it.
+const CBlockIndex* OnSnapshot(const privacypoolindex::Row& row, const CBlockIndex* snapshot)
+{
+    if (row.height < 0 || row.height > snapshot->nHeight) return nullptr;
+    const CBlockIndex* block = snapshot->GetAncestor(row.height);
+    return block && block->GetBlockHash() == row.block ? block : nullptr;
+}
+
+// A position taken from a recorded row has no transaction until it is needed.
+void Load(Position& position, const CBlockIndex* snapshot)
+{
+    if (!position.created.tx) position.created = ReadConfirmed(position.point.hash, snapshot);
+}
+
+// A page of compact rows never reaches the byte limit of a page of transactions.
+static_assert(MAX_PAGE_LIMIT * privacypoolrows::MAX_ROW_BYTES <= MAX_PAGE_BYTES, "compact rows need a byte limit");
+
+// Fills a page with compact rows. The rows of a listed pool come from the
+// index. A row that is not recorded, or whose block left the chain, is read
+// from its transaction as a raw page would, and recorded.
+void Rows(const Pool& pool, Position& position, const CBlockIndex* snapshot, int limit, UniValue& updates, int& followed, bool& complete)
+{
+    const bool tracked = privacypoolindex::Tracks(pool.birth);
+    privacypoolindex::RowReader recorded(pool.birth);
+    const int64_t first = position.sequence + 1;
+    int indexed = 0;
+    for (;;) {
+        boost::this_thread::interruption_point();
+        privacypoolindex::Row row;
+        Position next;
+        unsigned int input = 0;
+        const CBlockIndex* block = nullptr;
+        if (tracked && !position.Terminal() && recorded.Read(position.sequence + 1, row)) block = OnSnapshot(row, snapshot);
+        if (block) {
+            next = {row.state, {nullptr, block}, row.sequence};
+        } else {
+            Load(position, snapshot);
+            if (!Next(pool, position, snapshot, next, input)) { complete = true; break; }
+        }
+        if (followed >= limit) break;
+        if (!block) {
+            std::string why;
+            if (!RowOf(next, input, row, why))
+                throw JSONRPCError(RPC_MISC_ERROR, strprintf("Transition %d has no compact row (%s); read this pool in the raw format", next.sequence, why));
+            if (tracked && !privacypoolindex::WriteRow(pool.birth, row))
+                throw JSONRPCError(RPC_DATABASE_ERROR, "Unable to write the privacy pool index");
+        }
+        UniValue update(UniValue::VOBJ);
+        update.pushKV("sequence", row.sequence);
+        update.pushKV("txid", row.state.hash.GetHex());
+        update.pushKV("height", row.height);
+        update.pushKV("row", HexStr(row.payload));
+        updates.push_back(update);
+        ++followed;
+        if (block) ++indexed;
+        position = next;
+    }
+    LogPrint(BCLog::RPC, "Privacy pool rows: %s:%u, %d from sequence %d, %d of them from the index\n",
+             pool.birth.hash.GetHex(), pool.birth.n, followed, first, indexed);
+    Load(position, snapshot);
+    // A row on the captured chain binds its state to the birth as a followed
+    // step does, so the cursor of this page needs no lookup on the next call.
+    Remember(pool, position);
+}
+
 UniValue Query(const JSONRPCRequest& request, bool info)
 {
     const int maxParams = info ? 2 : 4;
@@ -400,6 +486,11 @@ UniValue Query(const JSONRPCRequest& request, bool info)
             "limit: maximum updates (default 100, maximum 1000); pages also have a 1 MiB raw-byte limit.\n"
             "options: {\"witness\": false} leaves out the witness member of every update. The same\n"
             "         bytes are inside raw, so the reply is about half the size (default true).\n"
+            "         {\"format\": \"compact\"} returns, for each update, its sequence, txid, height and a\n"
+            "         row of 37 to 577 bytes with what a wallet of the XNA note pool reads from the\n"
+            "         transaction: form, root index, nullifiers, commitments and note records. The\n"
+            "         reply names the row layout in its format member. A pool listed with\n"
+            "         -privacypoolindex has its rows on disk; others are read from the transactions.\n"
             "Cursors of a pool listed with -privacypoolindex are checked against a disk index: they\n"
             "stay valid at any depth and across restarts. Other pools are limited to 10000 transitions\n"
             "beyond what the node remembers in memory.\n"
@@ -410,14 +501,20 @@ UniValue Query(const JSONRPCRequest& request, bool info)
     const size_t limitParam = info ? 1 : 2;
     const int limit = request.params.size() > limitParam && !request.params[limitParam].isNull() ?
         Integer(request.params[limitParam], 1, MAX_PAGE_LIMIT, "limit") : DEFAULT_PAGE_LIMIT;
-    bool witness = true;
+    bool witness = true, compact = false;
     if (!info && request.params.size() > 3 && !request.params[3].isNull()) {
         const UniValue& options = request.params[3];
-        ObjectFields(options, {"witness"}, "options");
+        ObjectFields(options, {"witness", "format"}, "options");
         const UniValue& value = find_value(options, "witness");
         if (!value.isNull()) {
             if (!value.isBool()) throw JSONRPCError(RPC_INVALID_PARAMETER, "options witness must be boolean");
             witness = value.get_bool();
+        }
+        const UniValue& format = find_value(options, "format");
+        if (!format.isNull()) {
+            if (!format.isStr() || (format.get_str() != "raw" && format.get_str() != "compact"))
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "options format must be \"raw\" or \"compact\"");
+            compact = format.get_str() == "compact";
         }
     }
     const CBlockIndex* snapshot = Snapshot(cursor);
@@ -427,7 +524,8 @@ UniValue Query(const JSONRPCRequest& request, bool info)
     size_t bytes = 0;
     int followed = 0;
     bool complete = false;
-    for (;;) {
+    if (compact) Rows(pool, position, snapshot, limit, updates, followed, complete);
+    while (!compact) {
         Position next;
         unsigned int input;
         if (!Next(pool, position, snapshot, next, input)) { complete = true; break; }
@@ -481,6 +579,7 @@ UniValue Query(const JSONRPCRequest& request, bool info)
     result.pushKV("last_state", StateJSON(position));
     result.pushKV("transitions_followed", followed);
     result.pushKV("next_cursor", CursorJSON(pool, position, snapshot, complete));
+    if (compact) result.pushKV("format", privacypoolrows::FORMAT);
     if (!info) result.pushKV("updates", updates);
     return result;
 }

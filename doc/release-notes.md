@@ -741,10 +741,16 @@ page is disabled on mainnet.
   1000 transitions (default 100) and at most 1 MiB of raw transactions.
   `getprivacypoolupdates` takes `options = {"witness": false}` to leave out the
   witness stacks, which are already inside each raw transaction: the reply is
-  about half the size. `-privacypoolindex=<txid>:<vout>` keeps the positions of
-  one pool on disk, so that its cursors stay valid at any depth and across
-  restarts; without it a cursor more than 10000 transitions from birth is
-  rejected once the node forgets it.
+  about half the size. `options = {"format": "compact"}` returns, in place of
+  each transaction, a row of 37 to 577 bytes with what a wallet of the XNA
+  note pool reads from it (form, root index, nullifiers, commitments and note
+  records without their constant head and tag); the wallet checks the rows
+  against the transaction of the last one.
+  `-privacypoolindex=<txid>:<vout>` keeps the positions and the rows of one
+  pool on disk, so that its cursors stay valid at any depth and across
+  restarts and its rows are served without reading transactions; without it a
+  cursor more than 10000 transitions from birth is rejected once the node
+  forgets it.
   See [covenants.md](covenants.md#privacy-pool-history-rpc-prototype).
 - **GUI Privacy page:** deposit, private transfer and withdrawal for the C6
   XNA pool, with NeuraiZK/v2 identities derived from the recovery words and

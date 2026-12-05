@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the C7 reference checks in containers: vectors file, unit tests, libsodium and OpenSSL,
+# Run the C7 reference checks in containers: vectors files, unit tests, libsodium and OpenSSL,
 # and the Zcash fpe crate. Needs Docker; writes nothing in the repository.
 set -eu
 cd "$(dirname "$0")/../../.."
@@ -7,6 +7,7 @@ IMAGE=neurai-c7-ref:1
 docker build -q -t "$IMAGE" contrib/privacypool/privacy-c7 >/dev/null
 RUN="docker run --rm -u $(id -u):$(id -g) -e PYTHONDONTWRITEBYTECODE=1 -v $PWD:/repo:ro -w /repo/contrib/privacypool/privacy-c7"
 $RUN "$IMAGE" python3 gen_c7_vectors.py
+$RUN "$IMAGE" python3 gen_compact_rows.py
 $RUN "$IMAGE" python3 -m unittest test_c7_ref
 $RUN "$IMAGE" python3 xcheck_libsodium.py
 TMP=$(mktemp -d)

@@ -46,7 +46,10 @@ BOOST_AUTO_TEST_CASE(nothing_is_kept_without_a_listed_birth)
     std::string error;
     BOOST_REQUIRE(privacypoolindex::Init({}, error));
     BOOST_CHECK(!privacypoolindex::Tracks(Point(TXID_A, 3)));
-    BOOST_CHECK(!privacypoolindex::Write(Point(TXID_A, 3), {{1, Point(TXID_B, 0)}}, privacypoolindex::Progress()));
+    BOOST_CHECK(!privacypoolindex::Write(Point(TXID_A, 3), {{1, Point(TXID_B, 0)}}, {}, privacypoolindex::Progress()));
+    privacypoolindex::Row row;
+    BOOST_CHECK(!privacypoolindex::WriteRow(Point(TXID_A, 3), row));
+    BOOST_CHECK(!privacypoolindex::RowReader(Point(TXID_A, 3)).Read(1, row));
 
     BOOST_CHECK(!privacypoolindex::Init({TXID_A + ":3", "not-an-outpoint"}, error));
     BOOST_CHECK(error.find("not-an-outpoint") != std::string::npos);
@@ -75,9 +78,9 @@ BOOST_AUTO_TEST_CASE(records_survive_a_restart_and_stay_apart_per_birth)
     progress.buried = {1, state1};
     progress.height = 1547;
     progress.hash = uint256S(TXID_A);
-    BOOST_REQUIRE(privacypoolindex::Write(poolA, {{0, poolA}, {1, state1}, {2, state2}, {3, terminal}}, progress));
+    BOOST_REQUIRE(privacypoolindex::Write(poolA, {{0, poolA}, {1, state1}, {2, state2}, {3, terminal}}, {}, progress));
     // The same state under another birth is a different record.
-    BOOST_REQUIRE(privacypoolindex::Write(poolB, {{7, state1}}, privacypoolindex::Progress()));
+    BOOST_REQUIRE(privacypoolindex::Write(poolB, {{7, state1}}, {}, privacypoolindex::Progress()));
 
     privacypoolindex::Shutdown();
     BOOST_CHECK(!privacypoolindex::ReadPosition(poolA, state1, sequence));
@@ -97,6 +100,68 @@ BOOST_AUTO_TEST_CASE(records_survive_a_restart_and_stay_apart_per_birth)
     BOOST_CHECK(stored.height == 1547 && stored.hash == uint256S(TXID_A));
     BOOST_REQUIRE(privacypoolindex::ReadProgress(poolB, stored));
     BOOST_CHECK(stored.last.IsNull() && stored.height == -1);
+}
+
+BOOST_AUTO_TEST_CASE(rows_are_read_back_in_order_per_birth)
+{
+    const COutPoint poolA = Point(TXID_A, 3), poolB = Point(TXID_B, 0);
+    std::string error;
+    BOOST_REQUIRE(privacypoolindex::Init({TXID_A + ":3", TXID_B + ":0"}, error));
+
+    const auto row = [](int64_t sequence, unsigned char fill, size_t size) {
+        privacypoolindex::Row out;
+        out.sequence = sequence;
+        out.state = Point(TXID_B, static_cast<uint32_t>(sequence));
+        out.height = 1500 + static_cast<int32_t>(sequence);
+        out.block = uint256S(TXID_A);
+        out.payload.assign(size, fill);
+        return out;
+    };
+    const auto same = [](const privacypoolindex::Row& a, const privacypoolindex::Row& b) {
+        return a.sequence == b.sequence && a.state == b.state && a.height == b.height && a.block == b.block && a.payload == b.payload;
+    };
+    // Sequences on both sides of a byte boundary: the order on disk must be numeric.
+    std::vector<privacypoolindex::Row> rows;
+    for (const int64_t sequence : {1, 2, 3, 255, 256, 257, 65536}) rows.push_back(row(sequence, static_cast<unsigned char>(sequence), 37 + sequence % 5));
+    BOOST_REQUIRE(privacypoolindex::Write(poolA, {}, rows, privacypoolindex::Progress()));
+    BOOST_REQUIRE(privacypoolindex::WriteRow(poolB, row(2, 0xbb, 577)));
+
+    privacypoolindex::Shutdown();
+    BOOST_REQUIRE(privacypoolindex::Init({TXID_A + ":3", TXID_B + ":0"}, error));
+
+    privacypoolindex::Row found;
+    {
+        privacypoolindex::RowReader reader(poolA);
+        for (const privacypoolindex::Row& expected : rows) {
+            BOOST_REQUIRE(reader.Read(expected.sequence, found));
+            BOOST_CHECK(same(found, expected));
+        }
+        // Gaps, the end of the thread and going back.
+        BOOST_CHECK(!reader.Read(4, found));
+        BOOST_CHECK(!reader.Read(65537, found));
+        BOOST_CHECK(!reader.Read(0, found));
+        BOOST_REQUIRE(reader.Read(256, found));
+        BOOST_CHECK(same(found, rows[4]));
+        BOOST_REQUIRE(reader.Read(257, found));
+        BOOST_CHECK(same(found, rows[5]));
+        BOOST_REQUIRE(reader.Read(2, found));
+        BOOST_CHECK(same(found, rows[1]));
+    }
+    {
+        // The rows of another birth are not reached by reading on.
+        privacypoolindex::RowReader reader(poolB);
+        BOOST_CHECK(!reader.Read(1, found));
+        BOOST_REQUIRE(reader.Read(2, found));
+        BOOST_CHECK(same(found, row(2, 0xbb, 577)));
+        BOOST_CHECK(!reader.Read(3, found));
+    }
+    // A row is replaced when its sequence is written again.
+    BOOST_REQUIRE(privacypoolindex::WriteRow(poolA, row(2, 0xee, 181)));
+    privacypoolindex::RowReader reader(poolA);
+    BOOST_REQUIRE(reader.Read(2, found));
+    BOOST_CHECK(same(found, row(2, 0xee, 181)));
+    BOOST_REQUIRE(reader.Read(3, found));
+    BOOST_CHECK(same(found, rows[2]));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
