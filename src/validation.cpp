@@ -36,6 +36,8 @@
 #include "script/standard.h"
 #include "silentpaymentindex.h"
 #include "channelmessageindex.h"
+#include "depinkemindex.h"
+#include "depinpoolkey.h"
 #include "timedata.h"
 #include "tinyformat.h"
 #include "txdb.h"
@@ -3973,6 +3975,15 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
             return AbortNode(state, "Failed to write channel message index");
     }
 
+    // DePIN reception keys (NKEM), with the public key index. In the PQ mode a
+    // first registration changes the directory of the pool like a first key
+    // reveal does in the classic mode.
+    if (!ignoreAddressIndex && fPubKeyIndex && pindex->nHeight >= depinkem::IndexStartHeight(chainparams)) {
+        if (!depinkem::IndexConnectedBlock(block, blockundo, pindex,
+                                           depinRevealedKeys && IsDepinPQMode() ? depinRevealedKeys : nullptr))
+            return AbortNode(state, "Failed to write DePIN KEM index");
+    }
+
     if (AreMessagesDeployed() && fMessaging && setMessages.size()) {
         LOCK(cs_messaging);
         for (auto message : setMessages) {
@@ -4378,7 +4389,9 @@ bool static DisconnectTip(CValidationState& state, const CChainParams& chainpara
         assert(view.GetBestBlock() == pindexDelete->GetBlockHash());
         if (DisconnectBlock(block, pindexDelete, view, &assetCache, /*ignoreAddressIndex=*/false, /*databaseMessaging=*/true, /*updateSpentIndex=*/true) != DISCONNECT_OK)
             return error("DisconnectTip(): DisconnectBlock %s failed", pindexDelete->GetBlockHash().ToString());
-        depinMembershipChanged = DepinMembershipAffected(assetCache);
+        // A registration that leaves the active chain changes the PQ directory
+        depinMembershipChanged = DepinMembershipAffected(assetCache) ||
+            (IsDepinPQMode() && IsDepinMembershipTracking() && depinkem::BlockHasRegistrations(pindexDelete->GetBlockHash()));
         bool flushed = view.Flush();
         assert(flushed);
 

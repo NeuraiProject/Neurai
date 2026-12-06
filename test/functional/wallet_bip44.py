@@ -23,8 +23,8 @@ class Bip44Test(NeuraiTestFramework):
         self.num_nodes = 6
         self.extra_args = [['-bip44=1', '-mnemonic=' + MNEMONIC_0, '-mnemonicpassphrase=' + MNEMONIC_PASS_0], # BIP44 wallet with user-generated 12-words and passphrase
                            ['-bip44=1', '-mnemonic=' + MNEMONIC_1], # BIP44 wallet with user-generated 12-words, but no passphrase
-                           ['-bip44=1', '-mnemonicpassphrase=' + MNEMONIC_PASS_2], # BIP44 wallet with auto-generated 12-words but user-generated passphrase
-                           ['-bip44=1'],    # BIP44 wallet with auto-generated 12-words and no passphrase
+                           ['-bip44=1', '-mnemonicpassphrase=' + MNEMONIC_PASS_2], # BIP44 wallet with auto-generated 24-words but user-generated passphrase
+                           ['-bip44=1'],    # BIP44 wallet with auto-generated 24-words and no passphrase
                            ['-bip44=0'],    # BIP44 wallet disabled but supplied with words and passphrase
                            ['-bip44=0']]    # BIP44 wallet disabled
 
@@ -46,13 +46,13 @@ class Bip44Test(NeuraiTestFramework):
         assert_equal(nodes[1].getmywords()['word_list'], MNEMONIC_1) # Word list matches
         assert_does_not_contain(str(nodes[1].getmywords()), 'passphrase') # Passphrase does not exist
 
-        # Node 2 was not created with specific 12 words (using random-auto-generated), and a passphrase
-        assert_equal(len(nodes[2].getmywords()['word_list'].split(' ')), 12) # Contains 12 words
+        # Node 2 was not created with specific words (using random-auto-generated), and a passphrase
+        assert_equal(len(nodes[2].getmywords()['word_list'].split(' ')), 24) # New wallets get 24 words
         assert(nodes[2].getmywords()['word_list'] != nodes[3].getmywords()['word_list']) # auto-generated word-lists should not match
         assert_equal(nodes[2].getmywords()['passphrase'], MNEMONIC_PASS_2)
 
-        # Node 3 was not created with specific 12 words (using random-auto-generated), and no passphrase
-        assert_equal(len(nodes[3].getmywords()['word_list'].split(' ')), 12) # Contains 12 words
+        # Node 3 was not created with specific words (using random-auto-generated), and no passphrase
+        assert_equal(len(nodes[3].getmywords()['word_list'].split(' ')), 24) # New wallets get 24 words
         assert_does_not_contain(str(nodes[3].getmywords()), 'passphrase') # Passphrase does not exist
 
         # Nodes 4 & 5 are not BIP44 and should not have 12-words or passphrase

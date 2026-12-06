@@ -17,15 +17,24 @@
 #include "version.h"
 #include "validation.h"
 
+#include <atomic>
 #include <map>
 
 namespace {
 
+std::atomic<int> g_depinMode{static_cast<int>(DepinMode::CLASSIC)};
 CCriticalSection cs_depinPoolKey;
 bool g_havePoolKey = false;
 CKey g_poolKey;
 CPubKey g_poolPubKey;
 std::string g_poolKeyWallet;
+// PQ mode
+std::string g_poolAddress;
+uint32_t g_poolSlot = 0;
+std::string g_poolPath;
+std::vector<unsigned char> g_transportKey;
+SecureVector g_transportSecret;
+uint256 g_transportKeyId;
 
 std::string Sha256Hex(const std::string& data)
 {
@@ -35,6 +44,96 @@ std::string Sha256Hex(const std::string& data)
 }
 
 } // namespace
+
+void SetDepinMode(DepinMode mode)
+{
+    g_depinMode = static_cast<int>(mode);
+}
+
+DepinMode GetDepinMode()
+{
+    return static_cast<DepinMode>(g_depinMode.load());
+}
+
+bool IsDepinPQMode()
+{
+    return GetDepinMode() == DepinMode::PQ;
+}
+
+std::string DepinModeName(DepinMode mode)
+{
+    return mode == DepinMode::PQ ? "pq" : "classic";
+}
+
+bool ParseDepinMode(const std::string& name, DepinMode& mode)
+{
+    if (name == "classic") { mode = DepinMode::CLASSIC; return true; }
+    if (name == "pq") { mode = DepinMode::PQ; return true; }
+    return false;
+}
+
+int DepinActiveProtocol()
+{
+    return IsDepinPQMode() ? DEPIN_RPC_PROTOCOL_VERSION_PQ : DEPIN_RPC_PROTOCOL_VERSION;
+}
+
+void SetDepinPoolIdentityPQ(const CKey& signingKey, const std::string& address, uint32_t slot,
+                            const std::vector<unsigned char>& kemPublicKey, const SecureVector& kemSecretKey,
+                            const std::string& walletName, const std::string& path)
+{
+    LOCK(cs_main);
+    {
+        LOCK(cs_depinPoolKey);
+        g_poolKey = signingKey;
+        g_poolPubKey = signingKey.GetPubKey();
+        g_poolKeyWallet = walletName;
+        g_poolAddress = address;
+        g_poolSlot = slot;
+        g_poolPath = path;
+        g_transportKey = kemPublicKey;
+        g_transportSecret = kemSecretKey;
+        CSHA256().Write(kemPublicKey.data(), kemPublicKey.size()).Finalize(g_transportKeyId.begin());
+        g_havePoolKey = signingKey.IsValid() && !address.empty() && !kemPublicKey.empty() && !kemSecretKey.empty();
+    }
+    ResetDepinRpcInstance();
+}
+
+bool GetDepinPoolAddress(std::string& address)
+{
+    LOCK(cs_depinPoolKey);
+    if (!g_havePoolKey) return false;
+    address = g_poolAddress.empty() ? EncodeDestination(g_poolPubKey.GetID()) : g_poolAddress;
+    return true;
+}
+
+bool GetDepinPoolTransportKey(std::vector<unsigned char>& ek, uint256& keyId)
+{
+    LOCK(cs_depinPoolKey);
+    if (!g_havePoolKey || g_transportKey.empty()) return false;
+    ek = g_transportKey;
+    keyId = g_transportKeyId;
+    return true;
+}
+
+bool GetDepinPoolTransportSecret(SecureVector& dk)
+{
+    LOCK(cs_depinPoolKey);
+    if (!g_havePoolKey || g_transportSecret.empty()) return false;
+    dk = g_transportSecret;
+    return true;
+}
+
+uint32_t GetDepinPoolSlot()
+{
+    LOCK(cs_depinPoolKey);
+    return g_poolSlot;
+}
+
+std::string GetDepinPoolPath()
+{
+    LOCK(cs_depinPoolKey);
+    return g_poolPath;
+}
 
 void SetDepinPoolKey(const CKey& key, const std::string& walletName)
 {
@@ -58,6 +157,12 @@ void ClearDepinPoolKey()
         g_poolKey = CKey();
         g_poolPubKey = CPubKey();
         g_poolKeyWallet.clear();
+        g_poolAddress.clear();
+        g_poolSlot = 0;
+        g_poolPath.clear();
+        g_transportKey.clear();
+        g_transportSecret.clear();
+        g_transportKeyId.SetNull();
     }
     ResetDepinRpcInstance();
 }

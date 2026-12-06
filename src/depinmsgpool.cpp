@@ -5,6 +5,9 @@
 #include "depinmsgpool.h"
 #include "depinchallenge.h"
 #include "depinecies.h"
+#include "depinkemindex.h"
+#include "depinpoolkey.h"
+#include "depinpq.h"
 #include "validation.h"
 #include "assets/assets.h"
 #include "assets/assetdb.h"
@@ -25,6 +28,7 @@
 
 #ifdef ENABLE_WALLET
 #include "wallet/wallet.h"
+#include "wallet/depinkemwallet.h"
 #endif
 
 #include <algorithm>
@@ -71,13 +75,23 @@ bool CheckDepinServiceReady(std::string& error)
     return true;
 }
 
+size_t DepinMessageWireLimit()
+{
+    return IsDepinPQMode() ? MAX_DEPIN_MESSAGE_WIRE_BYTES_PQ : MAX_DEPIN_MESSAGE_WIRE_BYTES;
+}
+
+size_t DepinMessageSignatureLimit()
+{
+    return IsDepinPQMode() ? MAX_DEPIN_SIGNATURE_BYTES_PQ : MAX_DEPIN_SIGNATURE_BYTES;
+}
+
 bool DecodeDepinMessage(const std::vector<unsigned char>& bytes, CDepinMessage& message, std::string& error)
 {
     try {
-        if (bytes.size() > MAX_DEPIN_MESSAGE_WIRE_BYTES) throw std::ios_base::failure("message exceeds wire budget");
+        if (bytes.size() > DepinMessageWireLimit()) throw std::ios_base::failure("message exceeds wire budget");
         CDataStream stream(bytes, SER_NETWORK, PROTOCOL_VERSION);
         CDepinMessage decoded;
-        ReadDepinMessageBounded(stream, decoded);
+        ReadDepinMessageBounded(stream, decoded, DepinMessageWireLimit(), DepinMessageSignatureLimit());
         if (!stream.empty()) throw std::ios_base::failure("trailing message bytes");
         message = std::move(decoded);
         return true;
@@ -108,7 +122,13 @@ std::string DepinServiceDisabledMessage()
     return "DePIN messaging pool is not running: " + g_depinServiceFailure;
 }
 
+bool CDepinMessage::IsKemFormat() const {
+    return encryptedPayload.empty() ? IsDepinPQMode() : IsDepinKemEnvelope(encryptedPayload);
+}
+
 uint256 CDepinMessage::GetContext() const {
+    if (IsKemFormat())
+        return DepinMessageContextV4(DepinNetworkId(), token, senderAddress, timestamp, messageType);
     return DepinMessageContext(token, senderAddress, timestamp, messageType);
 }
 
@@ -290,7 +310,9 @@ bool CDepinMsgPool::CheckAdmission(const CDepinMessage& message, CDepinMessage& 
 
     if (storageFault) { error = "DePIN storage unavailable"; return false; }
     const int64_t timestampFloor = minimumTimestamp;
-    if (message.token.size() > 128 || message.senderAddress.size() > 64 || message.signature.size() > 80) {
+    const bool pq = IsDepinPQMode();
+    if (message.token.size() > 128 || message.senderAddress.size() > 64 ||
+        message.signature.size() > DepinMessageSignatureLimit()) {
         error = "DePIN message field exceeds size budget"; return false;
     }
 
@@ -330,25 +352,35 @@ bool CDepinMsgPool::CheckAdmission(const CDepinMessage& message, CDepinMessage& 
         return false;
     }
 
-    // Bound ECIES wire bytes, then enforce the configured plaintext length
-    // and per-recipient overhead separately during strict decoding.
-    const size_t MAX_TOTAL_SIZE = DepinECIESWireLimit(nMaxMessageSize, nMaxRecipients);
+    // Bound the envelope bytes, then enforce the configured plaintext length
+    // and per-recipient overhead separately during strict decoding. The mode
+    // of the pool fixes the format: 3 (classic) or 4 (PQ).
+    const size_t MAX_TOTAL_SIZE = pq ? DepinKemWireLimit(nMaxMessageSize, nMaxRecipients)
+                                     : DepinECIESWireLimit(nMaxMessageSize, nMaxRecipients);
     if (message.encryptedPayload.size() > MAX_TOTAL_SIZE) {
         error = strprintf("Message payload too large (%d bytes), maximum is %d",
                          message.encryptedPayload.size(), MAX_TOTAL_SIZE);
         return false;
     }
 
-    CECIESEncryptedMessage eciesProbe;
-    if (!DecodeDepinECIES(message.encryptedPayload, nMaxMessageSize, nMaxRecipients, eciesProbe, error))
-        return false;
     std::vector<DepinRecipient> recipients;
-    for (const auto& entry : eciesProbe.recipientKeys) recipients.push_back(entry.first);
+    if (pq) {
+        CDepinKemEnvelope kemProbe;
+        if (!DecodeDepinKemEnvelope(message.encryptedPayload, nMaxMessageSize, nMaxRecipients, kemProbe, error))
+            return false;
+        for (const auto& entry : kemProbe.entries) recipients.push_back(entry.first);
+    } else {
+        CECIESEncryptedMessage eciesProbe;
+        if (!DecodeDepinECIES(message.encryptedPayload, nMaxMessageSize, nMaxRecipients, eciesProbe, error))
+            return false;
+        for (const auto& entry : eciesProbe.recipientKeys) recipients.push_back(entry.first);
+    }
 
     admitted = message;
     // Restored v2 messages have already been checked against their saved key.
     if (!skipSignatureCheck) {
-        if (!VerifyDepinMessageSignature(message, &admitted.verifiedSenderKey)) {
+        if (pq ? !VerifyDepinMessageSignatureV4(message, message.GetContext())
+               : !VerifyDepinMessageSignature(message, &admitted.verifiedSenderKey)) {
             error = "Invalid message signature";
             return false;
         }
@@ -369,6 +401,18 @@ bool CDepinMsgPool::CheckAdmission(const CDepinMessage& message, CDepinMessage& 
             if (!HasDepinSectionAccess(address, message.token, activeToken, accessError)) {
                 if (admissionError) *admissionError = DepinAdmissionError::RECIPIENT_NOT_AUTHORIZED;
                 error = strprintf("Recipient not authorized: %s: %s", address, accessError);
+                return false;
+            }
+            // PQ mode: the entry is encrypted to a key the recipient published
+            bool registered = !pq;
+            if (pq) {
+                LOCK(cs_main); // already held by AuthorizeMessage
+                depinkem::Registration registration;
+                registered = depinkem::GetRegistration(id, registration);
+            }
+            if (!registered) {
+                if (admissionError) *admissionError = DepinAdmissionError::RECIPIENT_NOT_AUTHORIZED;
+                error = strprintf("Recipient not authorized: %s: no confirmed ML-KEM-768 reception key", address);
                 return false;
             }
         }
@@ -496,8 +540,13 @@ bool ShouldDeliverDepinMessageToAddress(const CDepinMessage& msg, const std::str
     }
 
     try {
-        CECIESEncryptedMessage eciesMsg;
         std::string error;
+        if (msg.IsKemFormat()) {
+            CDepinKemEnvelope envelope;
+            return DecodeDepinKemEnvelope(msg.encryptedPayload, MAX_DEPIN_MESSAGE_SIZE, MAX_DEPIN_RECIPIENTS,
+                                          envelope, error) && envelope.entries.count(*recipient) > 0;
+        }
+        CECIESEncryptedMessage eciesMsg;
         if (!DecodeDepinECIES(msg.encryptedPayload, MAX_DEPIN_MESSAGE_SIZE, MAX_DEPIN_RECIPIENTS, eciesMsg, error))
             return false;
         return eciesMsg.recipientKeys.count(*recipient) > 0;
@@ -525,7 +574,7 @@ std::vector<CDepinMessage> CDepinMsgPool::GetMessagesForAddress(const std::strin
     LOCK(cs_depinmsgpool);
 
     DepinRecipient recipient;
-    const DepinRecipient* hashPtr = DepinRecipient::FromAddress(address, recipient) ? &recipient : nullptr;
+    const DepinRecipient* hashPtr = DepinRecipient::FromAddress(address, recipient, IsDepinPQMode()) ? &recipient : nullptr;
 
     // Collect pointers in chronological order (mapByTime, oldest first) rather
     // than hash order, then let the free function above apply the delivery
@@ -994,6 +1043,15 @@ bool VerifyDepinMessageSignature(const CDepinMessage& message, CPubKey* verified
     return false;
 }
 
+bool VerifyDepinMessageSignatureV4(const CDepinMessage& message, const uint256& context) {
+    DepinRecipient sender;
+    if (message.signature.empty() || !DepinRecipient::FromAddress(message.senderAddress, sender, /*allowPQ=*/true))
+        return false;
+    const uint256 digest = DepinMessageHash(context, message.encryptedPayload);
+    return VerifyMessageHash(DecodeDestination(message.senderAddress),
+                             DepinChallengeSigningHash(DepinMessageSigningText(digest)), message.signature);
+}
+
 bool SignDepinMessage(CDepinMessage& message, const std::string& senderAddress, CWallet* wallet) {
 #ifdef ENABLE_WALLET
     // Get wallet
@@ -1005,8 +1063,9 @@ bool SignDepinMessage(CDepinMessage& message, const std::string& senderAddress, 
     LOCK(pwallet->cs_wallet);
 
     // Decode address
+    const bool v4 = message.IsKemFormat();
     CKeyID keyID;
-    if (!GetDepinKeyID(*pwallet, senderAddress, keyID)) {
+    if (!GetDepinKeyID(*pwallet, senderAddress, keyID, /*allowPQ=*/v4)) {
         LogPrintf("SignDepinMessage: Invalid sender address format\n");
         return false;
     }
@@ -1026,6 +1085,16 @@ bool SignDepinMessage(CDepinMessage& message, const std::string& senderAddress, 
     // Sign the message identifier (GetHash). messageType is covered by the
     // hash, so it must already hold its final value when signing.
     uint256 messageHash = message.GetHash();
+
+    // Format 4: the message signature of the address (ECDSA or ML-DSA-44)
+    if (v4) {
+        if (!SignMessageHash(privKey, DecodeDestination(senderAddress),
+                             DepinChallengeSigningHash(DepinMessageSigningText(messageHash)), message.signature)) {
+            LogPrintf("SignDepinMessage: Failed to sign message\n");
+            return false;
+        }
+        return true;
+    }
 
     // Sign
     if (!privKey.Sign(messageHash, message.signature)) {
@@ -1507,11 +1576,22 @@ bool GetDepinAncestorRecipients(const std::string& token,
             continue;  // deliberately no public-key lookup for a dropped address
         }
 
-        // (c) and (d): the public key, and only then.
+        // (c) and (d): the public key, and only then. In the PQ mode, the
+        // registered reception key instead: the envelope is encrypted to it.
         CPubKey pubkey;
+        std::string keyId;
         std::string pubkeyError;
         gDepinAncestorRecipientsStats.pubkeyQueries++;
-        if (!CheckAddressHasPublicKey(address, pubkey, pubkeyError) ||
+        if (IsDepinPQMode()) {
+            DepinRecipient id;
+            depinkem::Registration registration;
+            if (!DepinRecipient::FromAddress(address, id, /*allowPQ=*/true) ||
+                !depinkem::GetRegistration(id, registration)) {
+                result.skippedNoPubKey++;
+                continue;
+            }
+            keyId = DepinKemKeyIdHex(registration.ek);
+        } else if (!CheckAddressHasPublicKey(address, pubkey, pubkeyError) ||
             !DepinPubKeyMatchesAddress(address, pubkey)) {
             result.skippedNoPubKey++;
             continue;
@@ -1528,6 +1608,7 @@ bool GetDepinAncestorRecipients(const std::string& token,
         CDepinRecipient recipient;
         recipient.address = address;
         recipient.pubkey = pubkey;
+        recipient.keyId = keyId;
         result.recipients.push_back(recipient);
     }
 
@@ -1546,6 +1627,34 @@ bool EncryptMessageForAllRecipients(const std::string& message,
     if (recipientAddresses.empty()) {
         error = "No recipients provided";
         return false;
+    }
+
+    // PQ mode: one ML-KEM-768 encapsulation to the registered key of each recipient
+    if (IsDepinPQMode()) {
+        std::map<DepinRecipient, std::vector<unsigned char>> keys;
+        {
+            LOCK(cs_main);
+            for (const auto& address : recipientAddresses) {
+                DepinRecipient id;
+                depinkem::Registration registration;
+                if (!DepinRecipient::FromAddress(address, id, /*allowPQ=*/true) ||
+                    !depinkem::GetRegistration(id, registration)) {
+                    LogPrintf("Warning: Skipping recipient %s: no confirmed ML-KEM-768 reception key\n", address);
+                    continue;
+                }
+                keys[id] = registration.ek;
+            }
+        }
+        if (keys.empty()) {
+            error = "No valid recipients with reception keys";
+            return false;
+        }
+        CDepinKemEnvelope envelope;
+        if (!DepinKemEncrypt(message, keys, context, envelope, error)) return false;
+        CDataStream ss(SER_NETWORK, PROTOCOL_VERSION);
+        ss << envelope;
+        encryptedData.assign(ss.begin(), ss.end());
+        return true;
     }
 
     // Build map of all recipients with their public keys
@@ -1594,6 +1703,27 @@ bool DecryptMessageForAddress(const CDepinMessage& message,
     }
     CWallet* const pwallet = wallet ? wallet : vpwallets[0];
     LOCK(pwallet->cs_wallet);
+
+    // Format 4: the reception key the wallet derives for the address
+    if (message.IsKemFormat()) {
+        DepinRecipient recipient;
+        if (!DepinRecipient::FromAddress(address, recipient, /*allowPQ=*/true)) {
+            error = "Invalid address format";
+            return false;
+        }
+        CDepinKemEnvelope envelope;
+        if (!DecodeDepinKemEnvelope(message.encryptedPayload, MAX_DEPIN_MESSAGE_SIZE, MAX_DEPIN_RECIPIENTS, envelope, error))
+            return false;
+        if (!envelope.entries.count(recipient)) {
+            if (failure) *failure = DepinOpenFailure::NOT_RECIPIENT;
+            error = "Required recipient missing";
+            return false;
+        }
+        std::vector<unsigned char> ek;
+        SecureVector dk;
+        if (!GetDepinWalletKemKeys(*pwallet, address, ek, dk, error)) return false;
+        return DepinKemOpen(envelope, recipient, ek, dk, message.GetContext(), decryptedMessage, error, failure);
+    }
 
     // Decode address
     CKeyID keyID;
@@ -1676,6 +1806,40 @@ DepinReadStage ReadDepinMessage(const CDepinMessage& message, const CPubKey& sen
     }
     DepinOpenFailure failure;
     if (ECIESDecryptFor(envelope, recipientKey, recipient, context, plaintext, error, &failure))
+        return DepinReadStage::OK;
+    switch (failure) {
+    case DepinOpenFailure::NOT_RECIPIENT: return DepinReadStage::RECIPIENT;
+    case DepinOpenFailure::UNWRAP: return DepinReadStage::UNWRAP;
+    case DepinOpenFailure::COMMITMENT: return DepinReadStage::COMMITMENT;
+    case DepinOpenFailure::DECRYPT: return DepinReadStage::DECRYPT;
+    case DepinOpenFailure::NONE:
+    case DepinOpenFailure::INVALID_KEY: break;
+    }
+    return DepinReadStage::KEY;
+}
+
+DepinReadStage ReadDepinMessagePQ(const CDepinMessage& message, const std::vector<unsigned char>& ek,
+                                  const SecureVector& dk, const DepinRecipient& recipient,
+                                  std::string& plaintext, std::string& error,
+                                  const std::string* scope, const std::vector<unsigned char>* network)
+{
+    plaintext.clear();
+    CDepinKemEnvelope envelope;
+    if (!DecodeDepinKemEnvelope(message.encryptedPayload, MAX_DEPIN_MESSAGE_SIZE, MAX_DEPIN_RECIPIENTS, envelope, error))
+        return DepinReadStage::FORMAT;
+    if (scope && !IsDepinSectionOrRoot(message.token, *scope)) {
+        error = strprintf("Message of section %s is not in %s", message.token, *scope);
+        return DepinReadStage::EXPECTED;
+    }
+    const uint256 context = DepinMessageContextV4(network ? *network : DepinNetworkId(), message.token,
+                                                  message.senderAddress, message.timestamp, message.messageType,
+                                                  envelope.suite);
+    if (!VerifyDepinMessageSignatureV4(message, context)) {
+        error = "Invalid message signature";
+        return DepinReadStage::SIGNATURE;
+    }
+    DepinOpenFailure failure;
+    if (DepinKemOpen(envelope, recipient, ek, dk, context, plaintext, error, &failure))
         return DepinReadStage::OK;
     switch (failure) {
     case DepinOpenFailure::NOT_RECIPIENT: return DepinReadStage::RECIPIENT;

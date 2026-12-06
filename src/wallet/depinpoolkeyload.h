@@ -7,6 +7,10 @@
 
 #include "key.h"
 #include "pubkey.h"
+#include "support/allocators/secure.h"
+
+#include <cstdint>
+#include <vector>
 
 #include <string>
 
@@ -36,5 +40,21 @@ CWallet* SelectDepinServiceWallet(const std::string& requestedName, std::string&
  * Every failure names the exact condition.
  */
 bool LoadDepinPoolKey(CWallet* pwallet, std::string& error);
+
+/**
+ * The identity of a pool in the PQ mode (doc/depin-pq-mode.md): the strict PQ
+ * address of m_pq/100'/C'/200'/0'/slot' of the wallet seed, its ML-DSA-44 key,
+ * and the ML-KEM-768 key that address derives with receive/v1 (the transport
+ * key, announced in the signed descriptor).
+ */
+bool DeriveDepinPoolIdentityPQ(CWallet* pwallet, uint32_t slot, CKey& signingKey, std::string& address,
+                               std::vector<unsigned char>& kemPublicKey, SecureVector& kemSecretKey,
+                               std::string& derivationPath, std::string& error);
+
+/**
+ * Startup check + load for the PQ mode: the wallet must be HD (BIP39 seed), PQ
+ * and not encrypted. On success the identity is installed with SetDepinPoolIdentityPQ().
+ */
+bool LoadDepinPoolIdentityPQ(CWallet* pwallet, uint32_t slot, std::string& error);
 
 #endif // NEURAI_WALLET_DEPINPOOLKEYLOAD_H

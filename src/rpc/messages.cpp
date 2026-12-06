@@ -45,6 +45,8 @@
 #include "depinecies.h"
 #include "depinmsgpool.h"
 #include "depinpoolkey.h"
+#include "depinpq.h"
+#include "wallet/depinkemwallet.h"
 #ifdef ENABLE_WALLET
 #include "wallet/depinpoolkeyload.h"
 #endif
@@ -598,14 +600,26 @@ UniValue DepinMsgInfo(const CDepinServiceStatus& status)
     obj.push_back(Pair("stream_id", pDepinMsgPool->GetStreamId().ToString()));
     obj.push_back(Pair("admission_sequence", int64_t(pDepinMsgPool->GetHighWater())));
     obj.push_back(Pair("tombstones", int64_t(pDepinMsgPool->GetTombstoneCount())));
-    obj.push_back(Pair("state_format", 3));
+    obj.push_back(Pair("state_format", IsDepinPQMode() ? 4 : 3));
     obj.push_back(Pair("sequence_rpc", "depinreceiveseq"));
-    obj.push_back(Pair("max_message_wire_bytes", int64_t(MAX_DEPIN_MESSAGE_WIRE_BYTES)));
+    obj.push_back(Pair("max_message_wire_bytes", int64_t(DepinMessageWireLimit())));
+    obj.push_back(Pair("max_signature_bytes", int64_t(DepinMessageSignatureLimit())));
     obj.push_back(Pair("max_reply_plaintext_bytes", int64_t(MAX_DEPIN_REPLY_PLAINTEXT)));
-    obj.push_back(Pair("protocol", DEPIN_RPC_PROTOCOL_VERSION));
+    obj.push_back(Pair("protocol", DepinActiveProtocol()));
+    obj.push_back(Pair("mode", DepinModeName(GetDepinMode())));
     CKey poolKey;
     CPubKey poolPubKey;
-    if (GetDepinPoolKey(poolKey, poolPubKey)) {
+    if (IsDepinPQMode()) {
+        std::string poolAddress;
+        std::vector<unsigned char> transportKey;
+        uint256 transportKeyId;
+        if (GetDepinPoolAddress(poolAddress) && GetDepinPoolTransportKey(transportKey, transportKeyId)) {
+            obj.push_back(Pair("depinpooladdress", poolAddress));
+            obj.push_back(Pair("depinpoolslot", int64_t(GetDepinPoolSlot())));
+            obj.push_back(Pair("transport_key_id", HexStr(transportKeyId.begin(), transportKeyId.end())));
+            obj.push_back(Pair("depinwallet", GetDepinPoolKeyWalletName()));
+        }
+    } else if (GetDepinPoolKey(poolKey, poolPubKey)) {
         obj.push_back(Pair("depinpoolpkey", HexStr(poolPubKey.begin(), poolPubKey.end())));
         obj.push_back(Pair("depinpoolkeyaddress", EncodeDestination(poolPubKey.GetID())));
         obj.push_back(Pair("depinwallet", GetDepinPoolKeyWalletName()));
@@ -924,9 +938,6 @@ UniValue depinopenmsg(const JSONRPCRequest& request)
 
     const std::string address = request.params[0].get_str();
     const UniValue& served = request.params[1].get_obj();
-    DepinRecipient recipient;
-    if (!DepinRecipient::FromAddress(address, recipient))
-        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Legacy or strict ECDSA address required");
 
     const auto field = [&](const std::string& name) -> const UniValue& {
         const UniValue& value = find_value(served, name);
@@ -947,11 +958,46 @@ UniValue depinopenmsg(const JSONRPCRequest& request)
     if (type != "private" && type != "group")
         throw JSONRPCError(RPC_INVALID_PARAMETER, "message_type must be private or group");
     message.messageType = type == "private" ? 0x01 : 0x02;
-    message.encryptedPayload = hex("encrypted_payload_hex", MAX_DEPIN_MESSAGE_WIRE_BYTES);
-    message.signature = hex("signature_hex", 80);
+    message.encryptedPayload = hex("encrypted_payload_hex", MAX_DEPIN_MESSAGE_WIRE_BYTES_PQ);
+    // Format 4 (PQ mode) carries the message signature of the address, which
+    // includes its key: no lookup, and strict PQ addresses take part
+    const bool v4 = IsDepinKemEnvelope(message.encryptedPayload);
+    if (!v4 && message.encryptedPayload.size() > MAX_DEPIN_MESSAGE_WIRE_BYTES)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Message field encrypted_payload_hex exceeds its budget or is not hex");
+    message.signature = hex("signature_hex", v4 ? MAX_DEPIN_SIGNATURE_BYTES_PQ : MAX_DEPIN_SIGNATURE_BYTES);
+    DepinRecipient recipient;
+    if (!DepinRecipient::FromAddress(address, recipient, /*allowPQ=*/v4))
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, v4 ? "Legacy, strict PQ or strict ECDSA address required"
+                                                          : "Legacy or strict ECDSA address required");
 
     LOCK2(cs_main, pwallet->cs_wallet);
     EnsureWalletIsUnlocked(pwallet);
+
+    if (v4) {
+        std::vector<unsigned char> ek;
+        SecureVector dk;
+        std::string plaintext, error;
+        if (!GetDepinWalletKemKeys(*pwallet, address, ek, dk, error)) throw JSONRPCError(RPC_WALLET_ERROR, error);
+        switch (ReadDepinMessagePQ(message, ek, dk, recipient, plaintext, error)) {
+        case DepinReadStage::OK:
+            return UniValue(plaintext);
+        case DepinReadStage::FORMAT:
+            throw JSONRPCError(RPC_DESERIALIZATION_ERROR, error);
+        case DepinReadStage::RECIPIENT:
+            throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Invalid KEM envelope: required recipient missing");
+        case DepinReadStage::SIGNER:
+        case DepinReadStage::SIGNATURE:
+            throw JSONRPCError(RPC_VERIFY_ERROR, error);
+        case DepinReadStage::UNWRAP:
+        case DepinReadStage::COMMITMENT:
+        case DepinReadStage::DECRYPT:
+            throw JSONRPCError(RPC_VERIFY_ERROR, strprintf("Message is addressed to %s and is not authentic: %s", address, error));
+        case DepinReadStage::EXPECTED:
+        case DepinReadStage::KEY:
+            break;
+        }
+        throw JSONRPCError(RPC_WALLET_ERROR, error);
+    }
 
     CPubKey senderKey;
     const UniValue& givenKey = find_value(served, "sender_pubkey_hex");
@@ -1414,7 +1460,10 @@ UniValue depingetancestorrecipients(const JSONRPCRequest& request)
     for (const CDepinRecipient& recipient : recipients.recipients) {
         UniValue entry(UniValue::VOBJ);
         entry.push_back(Pair("address", recipient.address));
-        entry.push_back(Pair("pubkey", HexStr(recipient.pubkey.begin(), recipient.pubkey.end())));
+        // PQ mode: the key_id of the registered reception key (not the key:
+        // the answer stays bounded with 10,000 recipients; depingetkemkeys has them)
+        if (IsDepinPQMode()) entry.push_back(Pair("key_id", recipient.keyId));
+        else entry.push_back(Pair("pubkey", HexStr(recipient.pubkey.begin(), recipient.pubkey.end())));
         entries.push_back(entry);
     }
 
@@ -1456,6 +1505,17 @@ UniValue depinpoolpkey(const JSONRPCRequest& request)
                 "  \"address\": \"address\",      (string) Corresponding Neurai address\n"
                 "  \"path\": \"derivation_path\"  (string) BIP44 derivation path used\n"
                 "}\n"
+                "\nWith -depinmode=pq the pool is the strict PQ address of m_pq/100'/C'/200'/0'/slot'\n"
+                "(C = 1900 on mainnet, 1 elsewhere; slot from -depinidentityslot), see doc/depin-pq-mode.md:\n"
+                "{\n"
+                "  \"mode\": \"pq\",\n"
+                "  \"address\": \"address\",      (string) Strict PQ address of the pool\n"
+                "  \"pubkey\": \"hex\",           (string) Its ML-DSA-44 public key\n"
+                "  \"slot\": n,                 (numeric) Identity slot\n"
+                "  \"path\": \"derivation_path\", (string) Derivation path used\n"
+                "  \"transport_kem_suite\": \"ML-KEM-768\",\n"
+                "  \"transport_key_id\": \"hex\"  (string) SHA256 of the transport key the descriptor announces\n"
+                "}\n"
                 "\nExamples:\n"
                 + HelpExampleCli("depinpoolpkey", "")
                 + HelpExampleRpc("depinpoolpkey", "")
@@ -1471,6 +1531,26 @@ UniValue depinpoolpkey(const JSONRPCRequest& request)
     CKey privKey;
     std::string derivationPath;
     std::string error;
+
+    // PQ mode: the strict PQ address of the pool, its ML-DSA-44 key and its transport key
+    if (IsDepinPQMode()) {
+        std::string address;
+        std::vector<unsigned char> ek;
+        SecureVector dk;
+        const uint32_t slot = HaveDepinPoolKey() ? GetDepinPoolSlot() : uint32_t(gArgs.GetArg("-depinidentityslot", 0));
+        if (!DeriveDepinPoolIdentityPQ(pwallet, slot, privKey, address, ek, dk, derivationPath, error))
+            throw JSONRPCError(RPC_WALLET_ERROR, error);
+        pubkey = privKey.GetPubKey();
+        UniValue result(UniValue::VOBJ);
+        result.push_back(Pair("mode", "pq"));
+        result.push_back(Pair("address", address));
+        result.push_back(Pair("pubkey", HexStr(pubkey.begin(), pubkey.end())));
+        result.push_back(Pair("slot", int64_t(slot)));
+        result.push_back(Pair("path", derivationPath));
+        result.push_back(Pair("transport_kem_suite", DepinKemSuiteName(DEPIN_KEM_SUITE)));
+        result.push_back(Pair("transport_key_id", DepinKemKeyIdHex(ek)));
+        return result;
+    }
 
     if (!DeriveDepinPoolKeys(pwallet, privKey, pubkey, derivationPath, error)) {
         throw JSONRPCError(RPC_WALLET_ERROR, error);

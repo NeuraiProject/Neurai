@@ -1280,7 +1280,8 @@ bool CHDChain::SetMnemonic(const SecureString& ssMnemonic, const SecureString& s
 
     // empty mnemonic i.e. "generate a new one"
     if (ssMnemonic.empty()) {
-        ssMnemonicTmp = CMnemonic::Generate(bUse_bip44 ? 128 : 256);
+        // 24 words: 256 bits, enough for the PQ keys derived from the seed (FIPS 203/204 ask for 192)
+        ssMnemonicTmp = CMnemonic::Generate(256);
     }
     // NOTE: default mnemonic passphrase is an empty string
     if (!CMnemonic::Check(ssMnemonicTmp)) {

@@ -178,6 +178,8 @@ BASE_SCRIPTS= [
     'feature_depin_request_signatures.py',
     'feature_depin_membership.py',
     'feature_depin_ecdsa.py',
+    'feature_depin_kem_registration.py',
+    'feature_depin_pq.py',
     'feature_depin_pool_state.py',
     'wallet_importmulti.py',
     'wallet_labels.py',

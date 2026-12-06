@@ -200,6 +200,12 @@ Purge mode/age, read cursor/filter and the submission privacy envelope are all
 covered by the signature. Content, replies and submissions use envelope
 format 3 with [typed destinations](depin-ecdsa.md) for both address families.
 
+This is the classic mode, the default. A pool started with `-depinmode=pq`
+serves RPC protocol 7 and envelope format 4 instead: ML-KEM-768 reception keys
+published on chain, requests sealed to the pool transport key, and strict PQ
+addresses as members and as the pool identity. See
+[the PQ mode](depin-pq-mode.md).
+
 The pool does not decrypt user content. Its signature does not prove that a
 malicious directory lists eligible recipients: clients need independent
 verification and their own recipient policy. A freeze denies current access,
@@ -598,5 +604,6 @@ a DePIN recipient list.
 - [Authorization](depin-authorization.md)
 - [Membership epochs](depin-membership.md)
 - [Legacy and strict ECDSA messaging](depin-ecdsa.md)
+- [PQ mode: ML-KEM-768, RPC protocol 7 and envelope format 4](depin-pq-mode.md)
 - [Pool state](depin-pool-state.md)
 - [DEPIN assets: rules an operator should know](depin-assets.md)

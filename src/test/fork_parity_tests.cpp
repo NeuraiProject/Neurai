@@ -236,9 +236,14 @@ BOOST_AUTO_TEST_CASE(op_return_limit_follows_the_fork_height)
     SetSignatureOpcodeCandidateHeight(49);
     BOOST_CHECK_EQUAL(GetMaxOPReturnRelay(), MAX_OP_RETURN_RELAY);
     BOOST_CHECK_EQUAL(GetMaxDatacarrierBytes(), MAX_OP_RETURN_RELAY);
+    BOOST_CHECK_EQUAL(GetMaxNullDataRelay(), MAX_OP_RETURN_RELAY);
     SetSignatureOpcodeCandidateHeight(50);
     BOOST_CHECK_EQUAL(GetMaxOPReturnRelay(), MAX_OP_RETURN_RELAY_FORK);
-    BOOST_CHECK_EQUAL(GetMaxDatacarrierBytes(), MAX_OP_RETURN_RELAY_FORK);
+    // Plain data carrier scripts get their own, larger limit; restricted asset
+    // data keeps 512.
+    BOOST_CHECK_EQUAL(GetMaxNullDataRelay(), MAX_NULL_DATA_RELAY_FORK);
+    BOOST_CHECK_EQUAL(GetMaxDatacarrierBytes(), MAX_NULL_DATA_RELAY_FORK);
+    BOOST_CHECK_EQUAL(MAX_NULL_DATA_RELAY_FORK, 1600U);
 
     // -datacarriersize wins on both sides of the fork.
     fMaxDatacarrierBytesSet = true;

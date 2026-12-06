@@ -9,6 +9,9 @@
 #include "depinecies.h"
 #include "depinmsgpool.h"
 #include "depinpoolkey.h"
+#include "depinkemindex.h"
+#include "depinpq.h"
+#include "crypto/mlkem.h"
 #include "random.h"
 #include "rpc/protocol.h"
 #include "streams.h"
@@ -31,8 +34,9 @@ void Fixed(Bytes& out, const std::string& hex) { const auto b=ParseHex(hex);out.
 std::string Digest(const Bytes& bytes) { unsigned char hash[32];CSHA256().Write(bytes.data(),bytes.size()).Finalize(hash);return HexStr(hash,hash+32); }
 [[noreturn]] void Bad(const std::string& reason)
 {
-    throw DepinRpcError(RPC_INVALID_PARAMETER,reason.find("unsupported_protocol")==0?"unsupported_protocol":"invalid_parameters","DePIN v"+std::to_string(DEPIN_RPC_PROTOCOL_VERSION)+": "+reason);
+    throw DepinRpcError(RPC_INVALID_PARAMETER,reason.find("unsupported_protocol")==0?"unsupported_protocol":"invalid_parameters","DePIN v"+std::to_string(DepinActiveProtocol())+": "+reason);
 }
+const std::string Z32(64,'0');
 void Keys(const UniValue& o, const std::set<std::string>& allowed, const std::set<std::string>& required = {})
 {
     if (!o.isObject()) Bad("expected object");
@@ -81,37 +85,60 @@ std::string RandomId() { unsigned char bytes[32];GetStrongRandBytes(bytes,32);re
 UniValue DepinRpcError(int code, const std::string& reason, const std::string& message)
 {
     auto error=JSONRPCError(code,message);UniValue data(UniValue::VOBJ);
-    data.pushKV("depin_error",reason);data.pushKV("expected_protocol",DEPIN_RPC_PROTOCOL_VERSION);error.pushKV("data",data);return error;
+    data.pushKV("depin_error",reason);data.pushKV("expected_protocol",DepinActiveProtocol());
+    data.pushKV("mode",DepinModeName(GetDepinMode()));error.pushKV("data",data);return error;
 }
 
 std::vector<unsigned char> DepinRpcRequest::Bytes() const
 {
     std::vector<unsigned char> out;
+    if (protocol==DEPIN_RPC_PROTOCOL_VERSION_PQ) {
+        // R7: the pool address instead of its key, and the outer_hash of the encapsulation
+        Text(out,"Neurai/DePIN/RPC/request");Number(out,protocol,2);Text(out,method);Number(out,kind,1);
+        Fixed(out,target.network);Text(out,target.poolAddress);Text(out,target.root);Fixed(out,target.instance);
+        Fixed(out,outerHash);Fixed(out,target.membership.revision);
+        Fixed(out,id);Number(out,uint64_t(timestamp),8);Text(out,token);Text(out,address);Blob(out,ParseHex(nonce));Blob(out,argumentBytes);
+        return out;
+    }
     Text(out,"Neurai/DePIN/RPC/request");Number(out,DEPIN_RPC_PROTOCOL_VERSION,2);Text(out,method);Number(out,kind,1);
     Fixed(out,target.network);Blob(out,ParseHex(target.poolKey));Text(out,target.root);Fixed(out,target.instance);Fixed(out,target.membership.revision);
     Fixed(out,id);Number(out,uint64_t(timestamp),8);Text(out,token);Text(out,address);Blob(out,ParseHex(nonce));Blob(out,argumentBytes);
     return out;
 }
 std::string DepinRpcRequest::Hash() const { return Digest(Bytes()); }
-std::string DepinRpcRequest::Preimage() const { return "DEPIN-RPC-REQUEST-v"+std::to_string(DEPIN_RPC_PROTOCOL_VERSION)+"|"+Hash(); }
+std::string DepinRpcRequest::Preimage() const { return "DEPIN-RPC-REQUEST-v"+std::to_string(protocol)+"|"+Hash(); }
 
 DepinRpcRequest ParseDepinRpcRequest(const std::string& method, const UniValue& o)
 {
     DepinRpcRequest r;r.method=method;
-    if (!o.isObject() || !o.exists("protocol") || !o["protocol"].isNum() || Integer(o["protocol"])!=DEPIN_RPC_PROTOCOL_VERSION)
-        Bad("unsupported_protocol: protocol "+std::to_string(DEPIN_RPC_PROTOCOL_VERSION)+" required; legacy signatures are not accepted");
+    const int protocol=o.isObject() && o.exists("protocol") && o["protocol"].isNum()?Integer(o["protocol"]):-1;
+    if (protocol!=DEPIN_RPC_PROTOCOL_VERSION && protocol!=DEPIN_RPC_PROTOCOL_VERSION_PQ)
+        Bad("unsupported_protocol: protocol "+std::to_string(DEPIN_RPC_PROTOCOL_VERSION)+" (classic mode) or "+
+            std::to_string(DEPIN_RPC_PROTOCOL_VERSION_PQ)+" (PQ mode) required; legacy signatures are not accepted");
+    r.protocol=protocol;const bool pq=protocol==DEPIN_RPC_PROTOCOL_VERSION_PQ;
     if (method=="depingetmsginfo") {
         Keys(o,{"protocol","request_id","timestamp_ms"},{"protocol","request_id","timestamp_ms"});
         r.bootstrap=true;r.target.network=r.target.instance=r.target.membership.revision=std::string(64,'0');
     } else {
-        Keys(o,{"protocol","network","pool_pubkey","pool_root","instance_id","membership_revision","request_id","timestamp_ms","token","address","challenge","args","signature"},
-               {"protocol","network","pool_pubkey","pool_root","instance_id","membership_revision","request_id","timestamp_ms","token","address","challenge","args","signature"});
+        if (pq) {
+            Keys(o,{"protocol","network","pool_address","pool_root","instance_id","outer_hash","membership_revision","request_id","timestamp_ms","token","address","challenge","args","signature"},
+                   {"protocol","network","pool_address","pool_root","instance_id","outer_hash","membership_revision","request_id","timestamp_ms","token","address","challenge","args","signature"});
+            r.target.poolAddress=String(o["pool_address"],90);DepinRecipient pool;
+            if (!DepinRecipient::FromAddress(r.target.poolAddress,pool,/*allowPQ=*/true) || !pool.IsPQ()) Bad("pool_address must be a canonical strict PQ address");
+            r.outerHash=Hex(o["outer_hash"],32);
+            // A PQ signature with its key takes about 4,990 characters of Base64
+            r.signature=String(o["signature"],5000);
+        } else {
+            Keys(o,{"protocol","network","pool_pubkey","pool_root","instance_id","membership_revision","request_id","timestamp_ms","token","address","challenge","args","signature"},
+                   {"protocol","network","pool_pubkey","pool_root","instance_id","membership_revision","request_id","timestamp_ms","token","address","challenge","args","signature"});
+            r.target.poolKey=Hex(o["pool_pubkey"],33);const auto key=ParseHex(r.target.poolKey);
+            if (!CPubKey(key).IsFullyValid() || !CPubKey(key).IsCompressed()) Bad("invalid pool public key");
+            r.signature=String(o["signature"],128);
+        }
         r.target.network=Hex(o["network"],32);r.target.instance=Hex(o["instance_id"],32);
         r.target.membership.revision=Hex(o["membership_revision"],32);
-        r.target.poolKey=Hex(o["pool_pubkey"],33);const auto key=ParseHex(r.target.poolKey);
-        if (!CPubKey(key).IsFullyValid() || !CPubKey(key).IsCompressed()) Bad("invalid pool public key");
         r.target.root=String(o["pool_root"],128);r.token=String(o["token"],128);r.address=String(o["address"],64);
-        r.nonce=Hex(o["challenge"],32,true);r.signature=String(o["signature"],128);
+        r.nonce=Hex(o["challenge"],32,true);
         if (!o["args"].isObject()) Bad("args must be an object");
     }
     r.id=Hex(o["request_id"],32);r.timestamp=Integer(o["timestamp_ms"]);if (r.timestamp<0) Bad("negative timestamp_ms");
@@ -151,6 +178,22 @@ DepinRpcRequest ParseDepinRpcRequest(const std::string& method, const UniValue& 
         const int64_t hours=mode=="hours"?OptionalInt(a,"hours",0,0,INT64_MAX/3600):0;
         if (r.token.empty()) r.token=r.target.root;
         r.args.pushKV("mode",mode);r.args.pushKV("hours",hours);Number(b,mode=="hours"?2:mode=="all"?1:0,1);Number(b,hours,8);
+    } else if (method=="depinsubmitmsg" && pq) {
+        // Protocol 7: the message itself, inside the sealed request
+        r.kind=1;Keys(a,{"message"},{"message"});
+        if (!r.token.empty()) Bad("submit token must remain inside the message");
+        const auto message=String(a["message"],2*MAX_DEPIN_MESSAGE_WIRE_BYTES_PQ);
+        if (message.empty() || !IsHex(message) || std::any_of(message.begin(),message.end(),[](char c){return c>='A' && c<='F';})) Bad("invalid message hex");
+        r.args.pushKV("message",message);Blob(b,ParseHex(message));
+    } else if (method=="depingetkemkeys") {
+        // Protocol 7: the registered reception keys of up to 50 addresses
+        if (!pq) Bad("depingetkemkeys is a method of protocol 7");
+        Keys(a,{"addresses"},{"addresses"});
+        const UniValue& list=a["addresses"];
+        if (!list.isArray() || list.empty() || list.size()>MAX_DEPIN_RECIPIENTS) Bad("addresses must be an array of 1 to 50 addresses");
+        UniValue normalized(UniValue::VARR);Number(b,list.size(),4);
+        for (size_t i=0;i<list.size();++i) { const auto address=String(list[i],64);normalized.push_back(address);Text(b,address); }
+        r.args.pushKV("addresses",normalized);
     } else if (method=="depinsubmitmsg") {
         r.kind=1;Keys(a,{"encrypted"},{"encrypted"});
         if (!r.token.empty()) Bad("submit token must remain inside the encrypted envelope");
@@ -171,7 +214,8 @@ DepinRpcRequest ParseDepinRpcRequest(const std::string& method, const UniValue& 
         if (!r.address.empty() || !r.nonce.empty() || !r.signature.empty()) Bad("public query must not contain authentication fields");
         if (method!="depingetancestorrecipients" && r.token!=r.target.root) Bad("public query requires pool root");
     } else {
-        DepinRecipient recipient;if (!DepinRecipient::FromAddress(r.address,recipient)) Bad("address must be canonical Legacy P2PKH or strict ECDSA");
+        DepinRecipient recipient;
+        if (!DepinRecipient::FromAddress(r.address,recipient,pq)) Bad(pq?"address must be canonical Legacy P2PKH, strict PQ or strict ECDSA":"address must be canonical Legacy P2PKH or strict ECDSA");
         if (r.kind>=2 && r.nonce.empty()) Bad("challenge required");
         if (r.kind==1 && !r.nonce.empty()) Bad("timestamp request must not contain a challenge");
         if (method!="depinsubmitmsg" && !IsDepinSectionOrRoot(r.token,r.target.root)) Bad("token is outside pool scope");
@@ -213,6 +257,13 @@ DepinRpcIdentity GetDepinRpcIdentity()
     if (!GetDepinPoolKey(key,pub)) throw JSONRPCError(RPC_MISC_ERROR,"DePIN pool key unavailable");
     const auto root=pDepinMsgPool?pDepinMsgPool->GetActiveToken():"";
     LOCK(cs_rpcState);if (instance.empty()) instance=RandomId();
+    if (IsDepinPQMode()) {
+        DepinRpcIdentity identity{GetParams().GetConsensus().hashGenesisBlock.ToString(),"",root,instance,membership};
+        std::vector<unsigned char> ek;uint256 keyId;
+        if (!GetDepinPoolAddress(identity.poolAddress) || !GetDepinPoolTransportKey(ek,keyId)) throw JSONRPCError(RPC_MISC_ERROR,"DePIN pool identity unavailable");
+        identity.transportKeyId=HexStr(keyId.begin(),keyId.end());
+        return identity;
+    }
     return {GetParams().GetConsensus().hashGenesisBlock.ToString(),HexStr(pub.begin(),pub.end()),root,instance,membership};
 }
 bool CheckDepinRpcReplay(const DepinRpcRequest& r, std::string& error)
@@ -278,4 +329,65 @@ bool VerifyDepinRpcResponse(const UniValue& o, const DepinRpcRequest& r, const C
         if (hex.empty() || !IsHex(hex) || std::any_of(hex.begin(),hex.end(),[](char c){return c>='A' && c<='F';})) Bad("invalid response body");
         return VerifyDepinChallengeSignature(EncodeDestination(pinned.GetID()),String(o["poolsig"],128),DepinRpcResponsePreimage(i,r.method,r.Hash(),kind,ParseHex(hex)),error);
     } catch (const UniValue& e) { error=e.write();return false; } catch (const std::exception& e) { error=e.what();return false; }
+}
+
+// --- Protocol 7 -----------------------------------------------------------------
+
+std::string DepinRpcResponsePreimagePQ(const DepinRpcIdentity& i, const std::string& method, const std::string& outerHash,
+                                       const std::string& requestHash, uint8_t kind, const std::vector<unsigned char>& body)
+{
+    Bytes q;Text(q,"Neurai/DePIN/RPC/response");Number(q,DEPIN_RPC_PROTOCOL_VERSION_PQ,2);Text(q,method);
+    Fixed(q,i.network);Text(q,i.poolAddress);Text(q,i.root);Fixed(q,i.instance);Fixed(q,i.transportKeyId);Fixed(q,outerHash);
+    Fixed(q,i.membership.revision);Number(q,uint64_t(i.membership.height),8);Fixed(q,i.membership.block);Fixed(q,requestHash);
+    Number(q,kind,1);Blob(q,body);
+    return "DEPIN-RPC-RESPONSE-v"+std::to_string(DEPIN_RPC_PROTOCOL_VERSION_PQ)+"|"+Digest(q);
+}
+
+UniValue FinishDepinRpcResponsePQ(const UniValue& result, const std::string& method, const std::string& requestHash,
+                                  const std::string& outerHash, const SecureVector* responseKey, const DepinRpcIdentity& identity)
+{
+    const auto plain=result.write();
+    if (plain.size()>MAX_DEPIN_REPLY_PLAINTEXT) throw JSONRPCError(RPC_INVALID_PARAMETER,"DePIN response exceeds 4 MiB plaintext budget");
+    Bytes body;
+    if (responseKey) {
+        Bytes aad=ParseHex(outerHash);const auto request=ParseHex(requestHash);aad.insert(aad.end(),request.begin(),request.end());
+        if (!DepinSeal(*responseKey,plain,aad,body)) throw JSONRPCError(RPC_INTERNAL_ERROR,"DePIN response encryption failed");
+    } else body.assign(plain.begin(),plain.end());
+    CKey key;CPubKey pub;std::string sig,error;
+    if (!GetDepinPoolKey(key,pub)) throw JSONRPCError(RPC_MISC_ERROR,"DePIN pool key unavailable");
+    if (!SignDepinChallengePreimage(key,DepinRpcResponsePreimagePQ(identity,method,outerHash,requestHash,responseKey?1:0,body),sig,error,identity.poolAddress))
+        throw JSONRPCError(RPC_INTERNAL_ERROR,error);
+    UniValue out(UniValue::VOBJ);out.pushKV("protocol",DEPIN_RPC_PROTOCOL_VERSION_PQ);out.pushKV("network",identity.network);
+    out.pushKV("pool_address",identity.poolAddress);out.pushKV("pool_root",identity.root);out.pushKV("instance_id",identity.instance);
+    out.pushKV("transport_key_id",identity.transportKeyId);out.pushKV("outer_hash",outerHash);
+    out.pushKV("membership_revision",identity.membership.revision);out.pushKV("membership_height",identity.membership.height);
+    out.pushKV("membership_blockhash",identity.membership.block);out.pushKV("request_hash",requestHash);
+    out.pushKV("body_kind",responseKey?1:0);out.pushKV(responseKey?"encrypted":"body",HexStr(body));out.pushKV("poolsig",sig);return out;
+}
+
+bool OpenDepinSealedRequest(const std::string& method, const UniValue& o, const DepinRpcIdentity& identity,
+                            std::string& inner, SecureVector& responseKey, std::string& outerHash)
+{
+    try {
+        Keys(o,{"protocol","network","pool_address","instance_id","transport_key_id","kem_ct","sealed"},
+               {"protocol","network","pool_address","instance_id","transport_key_id","kem_ct","sealed"});
+        if (Integer(o["protocol"])!=DEPIN_RPC_PROTOCOL_VERSION_PQ) return false;
+        const auto network=Hex(o["network"],32),instance=Hex(o["instance_id"],32),keyId=Hex(o["transport_key_id"],32);
+        const auto pool=String(o["pool_address"],90);
+        if (network!=identity.network || pool!=identity.poolAddress || instance!=identity.instance || keyId!=identity.transportKeyId) return false;
+        const auto ct=ParseHex(Hex(o["kem_ct"],mlkem768::CIPHERTEXT_SIZE));
+        // The largest request, a submit of a maximal message, is about 330 kB of JSON
+        const auto sealedHex=String(o["sealed"],2*(2*MAX_DEPIN_MESSAGE_WIRE_BYTES_PQ+65536));
+        if (sealedHex.size()%2 || !IsHex(sealedHex)) return false;
+        SecureVector dk,ss;
+        if (!GetDepinPoolTransportSecret(dk) || !mlkem768::Decapsulate(dk,ct,ss)) return false;
+        const uint256 outer=DepinRpcOuterHash(method,network,pool,instance,keyId,ct);
+        outerHash=HexStr(outer.begin(),outer.end());
+        const Bytes aad(outer.begin(),outer.end());
+        if (!DepinUnseal(DepinRpcTransportKey(ss,outer,false),ParseHex(sealedHex),aad,inner)) return false;
+        responseKey=DepinRpcTransportKey(ss,outer,true);
+        return true;
+    } catch (...) {
+        return false;
+    }
 }

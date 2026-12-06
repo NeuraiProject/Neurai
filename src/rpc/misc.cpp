@@ -21,6 +21,7 @@
 #include "utilstrencodings.h"
 #include "txdb.h"
 #include "pubkeyindex.h"
+#include "depinkemindex.h"
 #ifdef ENABLE_WALLET
 #include "wallet/rpcwallet.h"
 #include "wallet/wallet.h"
@@ -1369,7 +1370,8 @@ UniValue getpubkey(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() != 1)
         throw std::runtime_error(
             "getpubkey \"address\"\n"
-            "\nReturns the public key for a Legacy, AuthScript v1 or strict ECDSA address that has revealed it by spending (requires pubkeyindex to be enabled).\n"
+            "\nReturns the public key for a Legacy, AuthScript v1, strict PQ or strict ECDSA address that has revealed it by spending (requires pubkeyindex to be enabled),\n"
+            "and the DePIN reception keys (NKEM registrations) of the address.\n"
             "\nArguments:\n"
             "1. \"address\"      (string, required) The Neurai address\n"
             "\nResult:\n"
@@ -1378,7 +1380,17 @@ UniValue getpubkey(const JSONRPCRequest& request)
             "  \"pubkey\": \"hex\",              (string) The public key in hex format\n"
             "  \"revealed\": true|false,         (boolean) Whether the public key has been revealed\n"
             "  \"height\": n,                    (numeric) Block height where it was revealed\n"
-            "  \"txid\": \"hash\"                (string) Transaction ID where it was revealed\n"
+            "  \"txid\": \"hash\",               (string) Transaction ID where it was revealed\n"
+            "  \"kem_keys\": [                   (array) Registered reception keys, at most one per suite\n"
+            "    {\n"
+            "      \"suite\": \"ML-KEM-768\",     (string) The KEM suite\n"
+            "      \"pubkey\": \"hex\",           (string) The encapsulation key\n"
+            "      \"key_id\": \"hex\",           (string) SHA256 of the key, in the byte order of the hash\n"
+            "      \"height\": n,                 (numeric) Height of the registration\n"
+            "      \"blockhash\": \"hash\",       (string) Block of the registration\n"
+            "      \"txid\": \"hash\"             (string) Registration transaction\n"
+            "    }\n"
+            "  ]\n"
             "}\n"
             "\nExamples:\n"
             + HelpExampleCli("getpubkey", "\"NXa1b2c3d4e5f6...\"")
@@ -1399,8 +1411,11 @@ UniValue getpubkey(const JSONRPCRequest& request)
     CDestinationIndexData addressData;
     if (!GetDestinationIndexData(dest, addressData) ||
         (addressData.type != DEST_INDEX_KEY && addressData.type != DEST_INDEX_WITNESS_V1_AUTHSCRIPT &&
-         addressData.type != DEST_INDEX_WITNESS_V3_STRICT_ECDSA)) {
+         addressData.type != DEST_INDEX_WITNESS_V2_STRICT_PQ && addressData.type != DEST_INDEX_WITNESS_V3_STRICT_ECDSA)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Address does not refer to a key");
+    }
+    if (!depinkem::IsReady()) {
+        throw JSONRPCError(RPC_MISC_ERROR, "KEM index not ready");
     }
     CPubKeyIndexValue value;
     UniValue result(UniValue::VOBJ);
@@ -1418,6 +1433,16 @@ UniValue getpubkey(const JSONRPCRequest& request)
         result.pushKV("height", 0);
         result.pushKV("txid", "");
     }
+
+    UniValue kemKeys(UniValue::VARR);
+    {
+        LOCK(cs_main);
+        depinkem::Registration registration;
+        DepinRecipient owner;
+        if (DepinRecipient::FromDestination(dest, owner, /*allowPQ=*/true) && depinkem::GetRegistration(owner, registration))
+            kemKeys.push_back(depinkem::RegistrationToJSON(registration));
+    }
+    result.pushKV("kem_keys", kemKeys);
 
     return result;
 }

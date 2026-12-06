@@ -98,6 +98,7 @@ NEURAI_TESTS =\
   test/depin_transfer_state_tests.cpp \
   test/depin_subasset_tests.cpp \
   test/depinecies_tests.cpp \
+  test/depinkem_tests.cpp \
   test/depinmcpworker_tests.cpp \
   test/depinmsgpool_tests.cpp \
   test/depinchallenge_tests.cpp \

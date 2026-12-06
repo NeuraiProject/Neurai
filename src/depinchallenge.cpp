@@ -6,6 +6,7 @@
 #include "depinchallenge.h"
 
 #include "base58.h"
+#include "depinpoolkey.h"
 #include "depinmsgpool.h" // access checks and CheckAddressHasPublicKey
 #include "hash.h"
 #include "key.h"
@@ -211,7 +212,7 @@ bool SignDepinChallengePreimage(const CKey& key, const std::string& preimage,
     }
     std::vector<unsigned char> vchSig;
     const std::string signer = address.empty() ? EncodeDestination(key.GetPubKey().GetID()) : address;
-    if (!DepinPubKeyMatchesAddress(signer, key.GetPubKey()) ||
+    if (!DepinSignerMatchesAddress(signer, key.GetPubKey()) ||
         !SignMessageHash(key, DecodeDestination(signer), DepinChallengeSigningHash(preimage), vchSig)) {
         error = "Failed to sign challenge";
         return false;
@@ -235,8 +236,9 @@ bool VerifyDepinChallengeSignature(const std::string& address, const std::string
         return false;
     }
 
+    // Strict PQ addresses sign in the PQ mode: their signature carries the key
     DepinRecipient recipient;
-    if (!DepinRecipient::FromAddress(address, recipient) ||
+    if (!DepinRecipient::FromAddress(address, recipient, IsDepinPQMode()) ||
         !VerifyMessageHash(dest, DepinChallengeSigningHash(preimage), vchSig)) {
         error = "Signature does not match address";
         return false;
@@ -417,8 +419,9 @@ bool AddressHasDepinAccess(DepinChallengeType type, const std::string& address,
 bool IsDepinAddress(const std::string& address, std::string& error)
 {
     DepinRecipient recipient;
-    if (DepinRecipient::FromAddress(address, recipient)) return true;
-    error = "Address must be canonical Legacy P2PKH or strict ECDSA";
+    if (DepinRecipient::FromAddress(address, recipient, IsDepinPQMode())) return true;
+    error = IsDepinPQMode() ? "Address must be canonical Legacy P2PKH, strict PQ or strict ECDSA"
+                            : "Address must be canonical Legacy P2PKH or strict ECDSA";
     return false;
 }
 
@@ -436,8 +439,10 @@ bool CheckDepinChallengeRequest(const std::string& token, const std::string& add
         return false;
     }
     // The reply is encrypted for this key, and the signature check will need
-    // it: an address that never revealed its key cannot take part.
-    if (!CheckAddressHasPublicKey(address, pubkeyOut, error)) {
+    // it: an address that never revealed its key cannot take part. Not in the
+    // PQ mode: the reply is encrypted with the key of the request, and the
+    // signature carries or recovers its key.
+    if (!IsDepinPQMode() && !CheckAddressHasPublicKey(address, pubkeyOut, error)) {
         return false;
     }
     // Access BEFORE issuing: anyone can ask, only holders get a nonce, so the

@@ -9,7 +9,7 @@ define $(package)_set_vars
 $(package)_cmake_opts=-DCMAKE_BUILD_TYPE=Release
 $(package)_cmake_opts+=-DBUILD_SHARED_LIBS=OFF
 $(package)_cmake_opts+=-DOQS_BUILD_ONLY_LIB=ON
-$(package)_cmake_opts+=-DOQS_MINIMAL_BUILD="SIG_ml_dsa_44;SIG_ml_dsa_65;SIG_ml_dsa_87"
+$(package)_cmake_opts+=-DOQS_MINIMAL_BUILD="SIG_ml_dsa_44;SIG_ml_dsa_65;SIG_ml_dsa_87;KEM_ml_kem_768"
 $(package)_cmake_opts+=-DOQS_USE_OPENSSL=OFF
 $(package)_cmake_opts+=-DOQS_DIST_BUILD=ON
 # Cross builds (which the macro below makes of every host build) leave it

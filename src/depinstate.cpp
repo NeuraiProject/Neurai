@@ -5,6 +5,7 @@
 #include "depinmsgpool.h"
 #include "dbwrapper.h"
 #include "depinecies.h"
+#include "depinpoolkey.h"
 #include "base58.h"
 #include "hash.h"
 #include "random.h"
@@ -17,11 +18,15 @@ namespace {
 const char META = 'V', MESSAGE = 'M', TOMBSTONE = 'T', QUARANTINE = 'Q', FLOOR = 'F';
 // 3: messages carry envelope format 3 and the hash of format 3. What earlier
 // versions stored (depinstate-v2, depinpool.dat) is not read.
-const uint32_t STATE_VERSION = 3;
+// 4: the PQ mode, envelope format 4, kept apart (depinstate-v4pq): a pool
+// does not change mode with its messages.
+const uint32_t STATE_VERSION_CLASSIC = 3;
+const uint32_t STATE_VERSION_PQ = 4;
+uint32_t StateVersion() { return IsDepinPQMode() ? STATE_VERSION_PQ : STATE_VERSION_CLASSIC; }
 const int64_t MAX_RETENTION = int64_t(MAX_DEPIN_MESSAGE_EXPIRY_HOURS) * 3600;
 
 struct StateMeta {
-    uint32_t version = STATE_VERSION;
+    uint32_t version = StateVersion();
     std::string root;
     uint256 stream;
     uint64_t high = 0;
@@ -46,7 +51,7 @@ struct StoredMessage {
     template <typename Stream> void Serialize(Stream& s) const { s << sequence << bytes << senderKey; }
     template <typename Stream> void Unserialize(Stream& s) {
         s >> sequence;
-        bytes = ReadDepinBytes(s, MAX_DEPIN_MESSAGE_WIRE_BYTES);
+        bytes = ReadDepinBytes(s, DepinMessageWireLimit());
         const auto key = ReadDepinBytes(s, 65);
         senderKey = CPubKey(key.begin(), key.end());
         if (!s.empty()) throw std::ios_base::failure("trailing DePIN record");
@@ -64,7 +69,7 @@ fs::path StatePath(const std::string& root)
 {
     CHashWriter hash(SER_GETHASH, 0);
     hash << root;
-    return GetDataDir() / "depinstate-v3" / hash.GetHash().ToString();
+    return GetDataDir() / (IsDepinPQMode() ? "depinstate-v4pq" : "depinstate-v3") / hash.GetHash().ToString();
 }
 
 /** Say once that messages stored by an earlier version are left as they are */
@@ -112,7 +117,7 @@ bool CDepinMsgPool::CommitAdmission(const CDepinMessage& message, uint64_t seque
     if (!store || !persistMessages) return !storageFault;
     try {
         CDBBatch batch(*store);
-        batch.Write(META, StateMeta{STATE_VERSION, activeToken, streamId, sequence, 1, minimumTimestamp, uint8_t(legacyImported)});
+        batch.Write(META, StateMeta{StateVersion(), activeToken, streamId, sequence, 1, minimumTimestamp, uint8_t(legacyImported)});
         batch.Write(std::make_pair(MESSAGE, message.GetHash()), EncodeRecord(message, sequence));
         Require(store->WriteBatch(batch, true), "admission sync failed");
         return true;
@@ -191,7 +196,7 @@ bool CDepinMsgPool::CommitErase(const std::vector<uint256>& hashes, bool moderat
                         batch.Write(std::make_pair(FLOOR, entry.first), entry.second);
                 }
             }
-            batch.Write(META, StateMeta{STATE_VERSION, activeToken,
+            batch.Write(META, StateMeta{StateVersion(), activeToken,
                 persistMessages ? streamId : checkpointStream,
                 persistMessages ? highWater : checkpointHigh,
                 uint8_t(persistMessages || checkpointKeep), nextFloor, uint8_t(legacyImported)});
@@ -230,7 +235,7 @@ bool CDepinMsgPool::Purge(const std::string& scope, int64_t now, bool all, int64
                 CDepinMessage message;
                 std::string decodeError;
                 Require(it->GetKeySize() == 33 && it->GetKey(key) &&
-                        it->GetValueSize() <= MAX_DEPIN_MESSAGE_WIRE_BYTES + 83 && it->GetValue(record) &&
+                        it->GetValueSize() <= DepinMessageWireLimit() + 83 && it->GetValue(record) &&
                         DecodeDepinMessage(record.bytes, message, decodeError) && message.GetHash() == key.second,
                         "cannot safely moderate damaged retained checkpoint");
                 if ((scope.empty() || IsDepinSectionOrRoot(message.token, scope)) &&
@@ -256,7 +261,7 @@ bool CDepinMsgPool::GetLegacyPage(const std::string& address, const std::string&
     LOCK(cs_depinmsgpool);
     if (storageFault) { error = "DePIN storage unavailable"; return false; }
     DepinRecipient id;
-    if (!DepinRecipient::FromAddress(address, id)) { error = "Legacy or strict ECDSA address required"; return false; }
+    if (!DepinRecipient::FromAddress(address, id, IsDepinPQMode())) { error = IsDepinPQMode() ? "Legacy, strict PQ or strict ECDSA address required" : "Legacy or strict ECDSA address required"; return false; }
     uint256 hash;
     if (!anchor.empty()) hash.SetHex(anchor);
     bool found = anchor.empty();
@@ -293,7 +298,7 @@ bool CDepinMsgPool::GetSequencePage(const std::string& address, const std::strin
     page.stream = streamId;
     page.after = after;
     DepinRecipient id;
-    if (!DepinRecipient::FromAddress(address, id)) { error = "Legacy or strict ECDSA address required"; return false; }
+    if (!DepinRecipient::FromAddress(address, id, IsDepinPQMode())) { error = IsDepinPQMode() ? "Legacy, strict PQ or strict ECDSA address required" : "Legacy or strict ECDSA address required"; return false; }
     const int64_t now = GetTime();
     size_t bytes = 2048; // response metadata and chained nonce allowance
     for (auto it = mapBySequence.upper_bound(after); it != mapBySequence.end(); ++it) {
@@ -335,7 +340,7 @@ bool CDepinMsgPool::InitializeStorage(bool keepMessages, std::string& error, siz
         if (existed) {
             Require(metadata->GetKeySize() == 1 && metadata->GetValueSize() <= 256 && metadata->GetValue(meta),
                     "unreadable critical metadata");
-            Require(meta.version == STATE_VERSION && meta.root == activeToken && !meta.stream.IsNull() &&
+            Require(meta.version == StateVersion() && meta.root == activeToken && !meta.stream.IsNull() &&
                     meta.high <= uint64_t(std::numeric_limits<int64_t>::max()) && meta.keep <= 1 && meta.minimumTimestamp >= 0 && meta.legacyDone <= 1,
                     "incompatible or corrupt DePIN metadata");
         }
@@ -410,7 +415,7 @@ bool CDepinMsgPool::InitializeStorage(bool keepMessages, std::string& error, siz
             Require(existed, "critical metadata missing while messages exist");
             if (existed && keepMessages && meta.keep) {
                 StoredMessage record;
-                Require(it->GetValueSize() <= MAX_DEPIN_MESSAGE_WIRE_BYTES + 83 && it->GetValue(record),
+                Require(it->GetValueSize() <= DepinMessageWireLimit() + 83 && it->GetValue(record),
                         "corrupt message framing; preserve database for recovery");
                 Require(record.sequence && record.sequence <= meta.high && seenSequences.insert(record.sequence).second,
                         "inconsistent admission counter");
@@ -423,8 +428,12 @@ bool CDepinMsgPool::InitializeStorage(bool keepMessages, std::string& error, siz
                 } else if (message.IsExpired(GetTime(), GetMessageExpiryTime()) || message.timestamp < minimumTimestamp || tombstones.count(key.second) || IsBelowScopeFloor(message)) {
                     batch.Erase(key);
                 } else {
-                    if (DepinPubKeyMatchesAddress(message.senderAddress, record.senderKey) &&
-                        record.senderKey.Verify(message.GetHash(), message.signature)) {
+                    // Format 4 carries its own proof: the message signature of the address
+                    const bool authentic = message.IsKemFormat()
+                        ? IsDepinPQMode() && VerifyDepinMessageSignatureV4(message, message.GetContext())
+                        : !IsDepinPQMode() && DepinPubKeyMatchesAddress(message.senderAddress, record.senderKey) &&
+                              record.senderKey.Verify(message.GetHash(), message.signature);
+                    if (authentic) {
                         message.verifiedSenderKey = record.senderKey;
                         if (!AddMessageInternal(message, validationError, true, true, nullptr, record.sequence)) {
                             lostRecord = true;
@@ -450,11 +459,11 @@ bool CDepinMsgPool::InitializeStorage(bool keepMessages, std::string& error, siz
         checkpointStream = keepMessages ? streamId : GetRandHash();
         checkpointHigh = keepMessages ? highWater : (existed ? meta.high : 0);
         checkpointKeep = keepMessages || (existed && meta.keep);
-        if (keepMessages) batch.Write(META, StateMeta{STATE_VERSION, activeToken, streamId, highWater, 1, minimumTimestamp, uint8_t(legacyImported)});
+        if (keepMessages) batch.Write(META, StateMeta{StateVersion(), activeToken, streamId, highWater, 1, minimumTimestamp, uint8_t(legacyImported)});
         else {
             // Reserve a new identity for a future restored checkpoint, separate
             // from this volatile run. Never discard retained history on toggle.
-            batch.Write(META, StateMeta{STATE_VERSION, activeToken, checkpointStream,
+            batch.Write(META, StateMeta{StateVersion(), activeToken, checkpointStream,
                                         checkpointHigh, uint8_t(checkpointKeep), minimumTimestamp, uint8_t(legacyImported)});
         }
         Require(store->WriteBatch(batch, true), "startup state sync failed");
@@ -498,7 +507,7 @@ bool CDepinMsgPool::SaveToDisk()
             batch.Write(std::make_pair(MESSAGE, entry.first), EncodeRecord(entry.second, sequenceByHash.at(entry.first)));
         for (const auto& entry : tombstones) batch.Write(std::make_pair(TOMBSTONE, entry.first), entry.second);
         for (const auto& entry : scopeFloors) batch.Write(std::make_pair(FLOOR, entry.first), entry.second);
-        batch.Write(META, StateMeta{STATE_VERSION, activeToken, streamId, highWater, 1, minimumTimestamp, 1});
+        batch.Write(META, StateMeta{StateVersion(), activeToken, streamId, highWater, 1, minimumTimestamp, 1});
         Require(store->WriteBatch(batch, true), "snapshot sync failed");
         persistMessages = true;
         legacyImported = true;

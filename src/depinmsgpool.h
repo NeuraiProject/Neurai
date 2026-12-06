@@ -23,6 +23,7 @@
 #include "depinserialization.h"
 #include "depinaddress.h"
 #include "depinecies.h"
+#include "support/allocators/secure.h"
 
 class CWallet;
 
@@ -133,7 +134,10 @@ public:
     bool IsPrivateMessage() const { return messageType == 0x01; }
     bool IsGroupMessage() const { return messageType == 0x02; }
 
-    //! What the envelope is bound to: this header, on this network
+    /** Envelope format 4 (PQ mode). A message under construction, still
+     *  without payload, takes the format of the mode of the node. */
+    bool IsKemFormat() const;
+    //! What the envelope is bound to: this header, on this network (and the KEM suite in format 4)
     uint256 GetContext() const;
     uint256 GetHash() const;
     bool IsExpired(int64_t currentTime, int64_t expiryTimeSeconds) const;
@@ -156,15 +160,21 @@ uint256 DepinMessageHash(const uint256& context, const std::vector<unsigned char
 
 // The serialized user message remains unchanged. Only its decoder is bounded.
 static const size_t MAX_DEPIN_MESSAGE_WIRE_BYTES = 16384;
+static const size_t MAX_DEPIN_SIGNATURE_BYTES = 80;
+/** Bounds of a serialized message in the mode of the node: 16,384 bytes and an
+ *  80-byte signature (classic), 81,920 and 4,000 (PQ, doc/depin-pq-mode.md) */
+size_t DepinMessageWireLimit();
+size_t DepinMessageSignatureLimit();
 template <typename Stream>
 void ReadDepinMessageBounded(Stream& stream, CDepinMessage& message,
-                             size_t maxPayload = MAX_DEPIN_MESSAGE_WIRE_BYTES)
+                             size_t maxPayload = MAX_DEPIN_MESSAGE_WIRE_BYTES,
+                             size_t maxSignature = MAX_DEPIN_SIGNATURE_BYTES)
 {
     message.token = ReadDepinString(stream, 128);
     message.senderAddress = ReadDepinString(stream, 64);
     stream >> message.timestamp >> message.messageType;
     message.encryptedPayload = ReadDepinBytes(stream, maxPayload);
-    message.signature = ReadDepinBytes(stream, 80);
+    message.signature = ReadDepinBytes(stream, maxSignature);
 }
 bool DecodeDepinMessage(const std::vector<unsigned char>& bytes, CDepinMessage& message, std::string& error);
 
@@ -464,6 +474,9 @@ void SetDepinServiceFailure(const std::string& strReason);
 std::string DepinServiceDisabledMessage();
 
 bool VerifyDepinMessageSignature(const CDepinMessage& message, CPubKey* verifiedKey = nullptr);
+/** Format 4: the message signature of the sender address over
+ *  "DEPIN-MSG-v4|" || hex(digest), checked without any index */
+bool VerifyDepinMessageSignatureV4(const CDepinMessage& message, const uint256& context);
 bool SignDepinMessage(CDepinMessage& message, const std::string& senderAddress, CWallet* wallet = nullptr);
 bool CheckTokenOwnership(const std::string& address, const std::string& token, std::string& error);
 bool CheckAddressHasPublicKey(const std::string& address, CPubKey& pubkey, std::string& error);
@@ -472,7 +485,8 @@ std::vector<std::string> GetTokenHolders(const std::string& token, unsigned int 
 // One active holder of a DEPIN branch, with the key needed to encrypt for it.
 struct CDepinRecipient {
     std::string address;
-    CPubKey pubkey;
+    CPubKey pubkey;      //!< classic mode: the revealed key the envelope is encrypted to
+    std::string keyId;   //!< PQ mode: key_id of the registered ML-KEM-768 key
 };
 
 // Result of GetDepinAncestorRecipients(). Purely informational: it carries no
@@ -627,6 +641,18 @@ DepinReadStage ReadDepinMessage(const CDepinMessage& message, const CPubKey& sen
                                 std::string& plaintext, std::string& error,
                                 const std::string* scope = nullptr,
                                 const std::vector<unsigned char>* network = nullptr);
+
+/**
+ * The same for envelope format 4 (doc/depin-pq-mode.md): well-formed envelope,
+ * inside `scope`, the message signature of the sender address, and the entry of
+ * `recipient` opened with its ML-KEM-768 key pair. SIGNER is not used: the
+ * signature carries or recovers its key.
+ */
+DepinReadStage ReadDepinMessagePQ(const CDepinMessage& message, const std::vector<unsigned char>& ek,
+                                  const SecureVector& dk, const DepinRecipient& recipient,
+                                  std::string& plaintext, std::string& error,
+                                  const std::string* scope = nullptr,
+                                  const std::vector<unsigned char>* network = nullptr);
 
 
 

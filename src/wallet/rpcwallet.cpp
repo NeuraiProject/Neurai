@@ -26,6 +26,7 @@
 #include "utiltime.h"
 #include "utilmoneystr.h"
 #include "wallet/coincontrol.h"
+#include "wallet/depinkemwallet.h"
 #include "wallet/wallet.h"
 #include "wallet/walletdb.h"
 
@@ -3640,4 +3641,5 @@ void RegisterWalletRPCCommands(CRPCTable &t)
 {
     for (unsigned int vcidx = 0; vcidx < ARRAYLEN(commands); vcidx++)
         t.appendCommand(commands[vcidx].name, &commands[vcidx]);
+    RegisterDepinKemWalletRPCCommands(t);
 }

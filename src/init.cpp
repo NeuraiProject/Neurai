@@ -41,6 +41,7 @@
 #include "scheduler.h"
 #include "silentpaymentindex.h"
 #include "channelmessageindex.h"
+#include "depinkemindex.h"
 #include "privacypoolindex.h"
 #include "timedata.h"
 #include "txdb.h"
@@ -298,6 +299,7 @@ void PrepareShutdown()
         pblocktree = nullptr;
 
         channelmessages::ShutdownIndex();
+        depinkem::ShutdownIndex();
         privacypoolindex::Shutdown();
 
         /** XNA START */
@@ -543,7 +545,9 @@ std::string HelpMessage(HelpMessageMode mode)
     strUsage += HelpMessageGroup(_("DePIN options:"));
     strUsage += HelpMessageOpt("-depinmsg", _("Enable DePIN messaging system (default: 0)"));
     strUsage += HelpMessageOpt("-depinmsgtoken=<token>", _("DEPIN token name to monitor for messaging, must start with '&' (required when -depinmsg=1; DEPIN assets are testnet/regtest only)"));
-    strUsage += HelpMessageOpt("-depinwallet=<file>", _("Wallet the DePIN pool key is derived from (required only when more than one wallet is loaded). Must be an unencrypted legacy BIP44 wallet"));
+    strUsage += HelpMessageOpt("-depinwallet=<file>", _("Wallet the DePIN pool key is derived from (required only when more than one wallet is loaded). Must be an unencrypted BIP44 wallet: legacy in the classic mode, PQ in the PQ mode"));
+    strUsage += HelpMessageOpt("-depinmode=<mode>", _("Mode of the DePIN pool: classic (ECDH secp256k1 envelopes, RPC protocol 6) or pq (ML-KEM-768 envelopes, RPC protocol 7, doc/depin-pq-mode.md) (default: classic)"));
+    strUsage += HelpMessageOpt("-depinidentityslot=<n>", _("PQ mode: the pool address is the strict PQ address of m_pq/100'/C'/200'/0'/n' of the service wallet (default: 0)"));
     strUsage += HelpMessageOpt("-depinratelimit=<n>", strprintf(_("Maximum DePIN challenges issued and messages accepted per address and minute, 0 = unlimited (default: %u)"), DEFAULT_DEPIN_RATE_LIMIT));
     strUsage += HelpMessageOpt("-depinmsgmaxusers=<n>", strprintf(_("Maximum number of DePIN message recipients (default: %u)"), DEFAULT_MAX_DEPIN_RECIPIENTS));
     strUsage += HelpMessageOpt("-depinpoolsendersize=<n>", strprintf(_("Maximum DePIN pool space for the messages of one sender, in MB; 0 for no limit of its own (default: %u)"), DEFAULT_DEPIN_POOL_SENDER_SIZE_MB));
@@ -707,7 +711,7 @@ std::string HelpMessage(HelpMessageMode mode)
     }
     strUsage += HelpMessageOpt("-bytespersigop", strprintf(_("Equivalent bytes per sigop in transactions for relay and mining (default: %u)"), DEFAULT_BYTES_PER_SIGOP));
     strUsage += HelpMessageOpt("-datacarrier", strprintf(_("Relay and mine data carrier transactions (default: %u)"), DEFAULT_ACCEPT_DATACARRIER));
-    strUsage += HelpMessageOpt("-datacarriersize", strprintf(_("Maximum size of data in data carrier transactions we relay and mine (default: %u, %u from the unified fork height)"), MAX_OP_RETURN_RELAY, MAX_OP_RETURN_RELAY_FORK));
+    strUsage += HelpMessageOpt("-datacarriersize", strprintf(_("Maximum size of data in data carrier transactions we relay and mine (default: %u, %u from the unified fork height)"), MAX_OP_RETURN_RELAY, MAX_NULL_DATA_RELAY_FORK));
     strUsage += HelpMessageOpt("-minrelaytxfee=<amt>", strprintf(_("Fees (in %s/kB) smaller than this are considered zero fee for relaying, mining and transaction creation (default: %s)"),
         CURRENCY_UNIT, FormatMoney(DEFAULT_MIN_RELAY_TX_FEE)));
     strUsage += HelpMessageOpt("-whitelistrelay", strprintf(_("Accept relayed transactions received from whitelisted peers even when not relaying transactions (default: %d)"), DEFAULT_WHITELISTRELAY));
@@ -1364,7 +1368,7 @@ bool AppInitParameterInteraction()
 
     fIsBareMultisigStd = gArgs.GetBoolArg("-permitbaremultisig", DEFAULT_PERMIT_BAREMULTISIG);
     fAcceptDatacarrier = gArgs.GetBoolArg("-datacarrier", DEFAULT_ACCEPT_DATACARRIER);
-    // Without -datacarriersize the limit follows the unified fork (GetMaxOPReturnRelay)
+    // Without -datacarriersize the limit follows the unified fork (GetMaxNullDataRelay)
     fMaxDatacarrierBytesSet = gArgs.IsArgSet("-datacarriersize");
     nMaxDatacarrierBytes = gArgs.GetArg("-datacarriersize", MAX_OP_RETURN_RELAY);
 
@@ -1683,6 +1687,20 @@ static bool LockDataDirectory(bool probeOnly)
         std::string tokenError;
         if (!IsValidDepinMessagingToken(token, tokenError)) {
             DepinServiceFailed(strprintf(_("Invalid -depinmsgtoken '%s': %s"), token, tokenError));
+        }
+
+        // One pool, one mode, fixed for the life of the process
+        DepinMode mode;
+        if (!ParseDepinMode(gArgs.GetArg("-depinmode", "classic"), mode)) {
+            DepinServiceFailed(strprintf(_("Invalid -depinmode '%s': use classic or pq"), gArgs.GetArg("-depinmode", "")));
+        } else {
+            SetDepinMode(mode);
+        }
+        const int64_t slot = gArgs.GetArg("-depinidentityslot", 0);
+        if (slot < 0 || slot > 0x7fffffff) {
+            DepinServiceFailed(_("Invalid -depinidentityslot: must be 0..2147483647"));
+        } else if (gArgs.IsArgSet("-depinidentityslot") && mode != DepinMode::PQ) {
+            DepinServiceFailed(_("-depinidentityslot is only used with -depinmode=pq"));
         }
     }
 
@@ -2297,6 +2315,11 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                 if (!channelmessages::InitIndex(chainparams, strLoadError)) {
                     break;
                 }
+
+                // DePIN reception keys (NKEM), with -pubkeyindex
+                if (!depinkem::InitIndex(chainparams, strLoadError)) {
+                    break;
+                }
             } catch (const std::exception& e) {
                 LogPrintf("%s\n", e.what());
                 strLoadError = _("Error opening block database");
@@ -2448,10 +2471,23 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
             if (!serviceWallet) {
                 return std::string(strprintf(_("DePIN service: %s"), poolKeyError));
             }
-            if (!LoadDepinPoolKey(serviceWallet, poolKeyError)) {
-                return std::string(strprintf(_("DePIN service: %s"), poolKeyError));
+            if (IsDepinPQMode()) {
+                if (!depinkem::IsReady()) {
+                    return std::string(_("DePIN service: the PQ mode needs the index of reception keys (-pubkeyindex)"));
+                }
+                if (!LoadDepinPoolIdentityPQ(serviceWallet, uint32_t(gArgs.GetArg("-depinidentityslot", 0)), poolKeyError)) {
+                    return std::string(strprintf(_("DePIN service: %s"), poolKeyError));
+                }
+                std::string poolAddress;
+                GetDepinPoolAddress(poolAddress);
+                LogPrintf("DePIN pool (PQ mode) identity %s (%s) loaded from wallet '%s'\n", poolAddress,
+                          GetDepinPoolPath(), GetDepinPoolKeyWalletName());
+            } else {
+                if (!LoadDepinPoolKey(serviceWallet, poolKeyError)) {
+                    return std::string(strprintf(_("DePIN service: %s"), poolKeyError));
+                }
+                LogPrintf("DePIN pool key loaded from wallet '%s'\n", GetDepinPoolKeyWalletName());
             }
-            LogPrintf("DePIN pool key loaded from wallet '%s'\n", GetDepinPoolKeyWalletName());
         }
 #endif
 

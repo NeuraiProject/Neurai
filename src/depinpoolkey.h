@@ -7,8 +7,11 @@
 
 #include "key.h"
 #include "pubkey.h"
+#include "support/allocators/secure.h"
+#include "uint256.h"
 
 #include <string>
+#include <vector>
 #include <univalue.h>
 
 /**
@@ -32,15 +35,51 @@
  * and every DePIN RPC fails closed.
  */
 
-/** Bumped whenever the DePIN RPC contract changes incompatibly. */
+/** Bumped whenever the DePIN RPC contract changes incompatibly. Protocol 6 is
+ *  the classic mode; protocol 7 the PQ mode (doc/depin-pq-mode.md). */
 static const int DEPIN_RPC_PROTOCOL_VERSION = 6;
+static const int DEPIN_RPC_PROTOCOL_VERSION_PQ = 7;
+
+/**
+ * The mode of the pool (-depinmode). A node serves one pool in one mode:
+ *  - classic: ECDH secp256k1 envelopes (format 3), protocol 6, a secp256k1
+ *    pool key from a legacy BIP44 wallet;
+ *  - pq: ML-KEM-768 envelopes (format 4), protocol 7, a strict PQ pool address
+ *    from a PQ wallet with its ML-DSA-44 key and its ML-KEM-768 key.
+ * Set once at startup, before the service starts.
+ */
+enum class DepinMode { CLASSIC, PQ };
+void SetDepinMode(DepinMode mode);
+DepinMode GetDepinMode();
+bool IsDepinPQMode();
+std::string DepinModeName(DepinMode mode);
+bool ParseDepinMode(const std::string& name, DepinMode& mode);
+/** The RPC protocol of the mode: 6 or 7. */
+int DepinActiveProtocol();
 
 /** Installs the pool key for the process. `walletName` is informational (depingetmsginfo). */
 void SetDepinPoolKey(const CKey& key, const std::string& walletName);
 void ClearDepinPoolKey();
 bool HaveDepinPoolKey();
+/** The signing key of the pool: secp256k1 (classic) or ML-DSA-44 (PQ). */
 bool GetDepinPoolKey(CKey& key, CPubKey& pubkey);
 std::string GetDepinPoolKeyWalletName();
+
+/**
+ * The identity of a pool in the PQ mode: the strict PQ address of
+ * m_pq/100'/C'/200'/0'/slot' of the service wallet, its ML-DSA-44 key, and the
+ * ML-KEM-768 key the same address derives with receive/v1. The transport key
+ * is announced in the signed descriptor; it is not published on chain.
+ */
+void SetDepinPoolIdentityPQ(const CKey& signingKey, const std::string& address, uint32_t slot,
+                            const std::vector<unsigned char>& kemPublicKey, const SecureVector& kemSecretKey,
+                            const std::string& walletName, const std::string& path);
+/** The address that signs the answers: the strict PQ address, or the P2PKH address of the classic key. */
+bool GetDepinPoolAddress(std::string& address);
+bool GetDepinPoolTransportKey(std::vector<unsigned char>& ek, uint256& keyId);
+bool GetDepinPoolTransportSecret(SecureVector& dk);
+uint32_t GetDepinPoolSlot();
+std::string GetDepinPoolPath();
 
 /**
  * "DEPIN-RESP|method|token|address|nonce|sha256hex(body)": the canonical

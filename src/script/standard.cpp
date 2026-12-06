@@ -32,9 +32,17 @@ unsigned int GetMaxOPReturnRelay()
     return MAX_OP_RETURN_RELAY;
 }
 
+unsigned int GetMaxNullDataRelay()
+{
+    if (GetSignatureOpcodeCandidateHeight() >= GetParams().GetConsensus().nOptInFeaturesHeight) {
+        return MAX_NULL_DATA_RELAY_FORK;
+    }
+    return MAX_OP_RETURN_RELAY;
+}
+
 unsigned int GetMaxDatacarrierBytes()
 {
-    return fMaxDatacarrierBytesSet ? nMaxDatacarrierBytes : GetMaxOPReturnRelay();
+    return fMaxDatacarrierBytesSet ? nMaxDatacarrierBytes : GetMaxNullDataRelay();
 }
 
 CScriptID::CScriptID(const CScript& in) : uint160(Hash160(in.begin(), in.end())) {}

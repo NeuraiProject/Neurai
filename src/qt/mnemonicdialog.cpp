@@ -45,7 +45,7 @@
 
 namespace {
 
-const int NUM_WORDS = 12;
+const int NUM_WORDS = 24;
 // Extra randomness is collected for this long before new words are shown.
 const int ENTROPY_MS = 2000;
 const int ENTROPY_TICK_MS = 15;
@@ -302,7 +302,7 @@ QWidget* MnemonicDialog::createWelcomePage()
     subtitle->setAlignment(Qt::AlignCenter);
 
     ChoiceCard* create = new ChoiceCard(tr("Create a new wallet"),
-                                        tr("Generate a new set of 12 recovery words (BIP39)."),
+                                        tr("Generate a new set of 24 recovery words (BIP39)."),
                                         ":/icons/setup_create", true, [this] { showPage(1); });
     ChoiceCard* restore = new ChoiceCard(tr("Restore a wallet"),
                                          tr("Use the recovery words of a wallet you already have."),
@@ -366,7 +366,7 @@ QWidget* MnemonicDialog::createPassphraseField(QLineEdit*& edit, const QString& 
     edit = new QLineEdit();
     edit->setPlaceholderText(tr("Seed extension word (optional)"));
     edit->setToolTip(tr("The Seed Extension Word is like adding a password to your seed phrase. If someone finds your "
-                        "12 words but you have chosen an extension word, they will not be able to access your wallet. "
+                        "recovery words but you have chosen an extension word, they will not be able to access your wallet. "
                         "Without it, the wallet cannot be restored."));
     layout->addWidget(MakeLabel(tr("Seed extension word"), "sectionLabel"));
     layout->addWidget(edit);
@@ -380,7 +380,7 @@ QWidget* MnemonicDialog::createNewWalletPage()
     QWidget* page = NewPage(layout);
 
     layout->addWidget(MakeLabel(tr("Your recovery words"), "setupTitle"));
-    layout->addWidget(MakeLabel(tr("Press Generate words to create your 12 recovery words, then write them down in order "
+    layout->addWidget(MakeLabel(tr("Press Generate words to create your 24 recovery words, then write them down in order "
                                    "and keep them somewhere safe. They are the only way to restore your wallet."), "setupSubtitle"));
 
     // Language and generate
@@ -415,7 +415,7 @@ QWidget* MnemonicDialog::createNewWalletPage()
     entropyTimer->setInterval(ENTROPY_TICK_MS);
     connect(entropyTimer, &QTimer::timeout, this, &MnemonicDialog::collectEntropy);
 
-    // Words as numbered chips, 4 columns x 3 rows
+    // Words as numbered chips, 4 columns x 6 rows
     QGridLayout* grid = new QGridLayout();
     grid->setHorizontalSpacing(8);
     grid->setVerticalSpacing(8);
@@ -458,7 +458,7 @@ QWidget* MnemonicDialog::createNewWalletPage()
     layout->addWidget(MakeLabel(AddressTypeHint(), "hintText"));
 
     layout->addWidget(createPassphraseField(createPassphrase,
-        tr("An extra word you choose and remember, which protects the 12 words. Write it down too.")));
+        tr("An extra word you choose and remember, which protects the recovery words. Write it down too.")));
 
     createError = MakeLabel(QString(), "errorText");
     createError->hide();
@@ -618,9 +618,10 @@ void MnemonicDialog::showWords()
 {
     std::fill(generatedWords.begin(), generatedWords.end(), '\0');
     generatedWords.clear();
-    if (entropy.size() >= 16) {
-        // 128 bits of entropy (plus a 4-bit checksum) give the 12 words.
-        const SecureString words = CMnemonic::FromData(entropy, 16, createLanguage->currentIndex());
+    if (entropy.size() >= 32) {
+        // 256 bits of entropy (plus an 8-bit checksum) give the 24 words: the
+        // post-quantum keys derived from the seed need more than 128 bits.
+        const SecureString words = CMnemonic::FromData(entropy, 32, createLanguage->currentIndex());
         generatedWords.assign(words.begin(), words.end());
     }
     const QStringList list = QString::fromStdString(generatedWords).split(' ', Qt::SkipEmptyParts);

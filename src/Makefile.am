@@ -227,6 +227,9 @@ NEURAI_CORE_H = \
   depinpoolkey.h \
   depinecies.h \
   depinaddress.h \
+  depinkem.h \
+  depinkemindex.h \
+  depinpq.h \
   depinserialization.h \
   depinmcpclient.h \
   depinmcpworker.h \
@@ -243,6 +246,7 @@ NEURAI_CORE_H = \
   wallet/db.h \
   wallet/fees.h \
   wallet/init.h \
+  wallet/depinkemwallet.h \
   wallet/depinpoolkeyload.h \
   wallet/rpcwallet.h \
   wallet/wallet.h \
@@ -329,6 +333,9 @@ libneurai_server_a_SOURCES = \
   depinpoolkey.cpp \
   depinecies.cpp \
   depinaddress.cpp \
+  depinkem.cpp \
+  depinkemindex.cpp \
+  depinpq.cpp \
   depinmcpclient.cpp \
   depinmcpworker.cpp \
   ui_interface.cpp \
@@ -356,6 +363,7 @@ libneurai_wallet_a_SOURCES = \
   wallet/db.cpp \
   wallet/fees.cpp \
   wallet/init.cpp \
+  wallet/depinkemwallet.cpp \
   wallet/depinpoolkeyload.cpp \
   wallet/rpcdump.cpp \
   wallet/rpcsilentpayments.cpp \
@@ -459,6 +467,8 @@ crypto_libneurai_crypto_a_SOURCES = \
   crypto/common.h \
   crypto/hmac_sha256.cpp \
   crypto/hmac_sha256.h \
+  crypto/hkdf_sha512.cpp \
+  crypto/hkdf_sha512.h \
   crypto/hmac_sha512.cpp \
   crypto/hmac_sha512.h \
   crypto/ripemd160.cpp \
@@ -589,6 +599,8 @@ libneurai_common_a_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 libneurai_common_a_SOURCES = \
   arith_uint256.cpp \
   consensus/merkle.cpp \
+  crypto/mlkem.cpp \
+  crypto/mlkem.h \
   crypto/pq_sanity.cpp \
   crypto/pq_sanity.h \
   base58.cpp \

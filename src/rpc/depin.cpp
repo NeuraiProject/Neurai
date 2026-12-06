@@ -10,6 +10,8 @@
 #include "depinecies.h"
 #include "depinmsgpool.h"
 #include "depinpoolkey.h"
+#include "depinkemindex.h"
+#include "depinpq.h"
 #include "rpc/server.h"
 #include "rpc/protocol.h"
 #include "streams.h"
@@ -83,7 +85,7 @@ void Consume(const DepinRpcRequest& r)
 CPubKey Access(const DepinRpcRequest& r)
 {
     CPubKey key;std::string error;
-    if (!CheckAddressHasPublicKey(r.address,key,error)) throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY,error);
+    if (!IsDepinPQMode() && !CheckAddressHasPublicKey(r.address,key,error)) throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY,error);
     if (!CheckDepinChallengeAuth(r.kind==3?DepinChallengeType::ADMIN:DepinChallengeType::RECEIVE,
                                  r.token,r.address,r.nonce,r.signature,r.target.root,error,r.Preimage(),false))
         throw JSONRPCError(RPC_INVALID_REQUEST,error);
@@ -102,11 +104,26 @@ UniValue Message(const CDepinMessage& m)
     item.pushKV("message_type",m.messageType==1?"private":"group");
     item.pushKV("encrypted_payload_hex",HexStr(m.encryptedPayload));item.pushKV("signature_hex",HexStr(m.signature));
     // The key the pool verified the signature with. The reader checks that it
-    // belongs to the sender and verifies the signature itself.
-    item.pushKV("sender_pubkey_hex",HexStr(m.verifiedSenderKey.begin(),m.verifiedSenderKey.end()));return item;
+    // belongs to the sender and verifies the signature itself. Format 4 has
+    // none: its signature carries or recovers the key of the address.
+    if (!m.IsKemFormat()) item.pushKV("sender_pubkey_hex",HexStr(m.verifiedSenderKey.begin(),m.verifiedSenderKey.end()));
+    return item;
 }
 UniValue Run(const DepinRpcRequest& r, const JSONRPCRequest& original, MainLockTime& lockTime)
 {
+    if (r.method=="depingetkemkeys") {
+        // The registrations of the active chain, read here, in the lock hold the answer is signed under
+        UniValue keys(UniValue::VARR);
+        for (const auto& address:r.args["addresses"].getValues()) {
+            UniValue entry(UniValue::VOBJ);entry.pushKV("address",address.get_str());
+            depinkem::Registration registration;
+            if (depinkem::IsReady() && depinkem::GetRegistration(address.get_str(),registration))
+                entry.pushKV("kem_key",depinkem::RegistrationToJSON(registration));
+            else entry.pushKV("kem_key",NullUniValue);
+            keys.push_back(entry);
+        }
+        UniValue result(UniValue::VOBJ);result.pushKV("keys",keys);return result;
+    }
     if (r.method=="depingetmsginfo" || r.method=="depinpoolstats" || r.method=="depinmcpstatus" || r.method=="depingetancestorrecipients") {
         JSONRPCRequest q=original;q.params=UniValue(UniValue::VARR);
         if (r.method=="depingetancestorrecipients") {
@@ -119,13 +136,24 @@ UniValue Run(const DepinRpcRequest& r, const JSONRPCRequest& original, MainLockT
             const auto id=GetDepinRpcIdentity();const auto status=GetDepinServiceStatus();
             UniValue info;{ WithoutMainLock unlocked(lockTime);info=DepinMsgInfo(status); }
             info.pushKV("network",id.network);info.pushKV("instance_id",id.instance);info.pushKV("server_time_ms",DepinRequestClockMillis());
-            UniValue versions(UniValue::VARR);versions.push_back(DEPIN_RPC_PROTOCOL_VERSION);
+            UniValue versions(UniValue::VARR);versions.push_back(DepinActiveProtocol());
             info.pushKV("accepted_protocols",versions);
             info.pushKV("membership_revision",id.membership.revision);
             info.pushKV("membership_height",id.membership.height);
             info.pushKV("membership_blockhash",id.membership.block);
             info.pushKV("membership_policy","pool_challenges_and_signed_requests");
             UniValue families(UniValue::VARR);families.push_back("legacy");families.push_back("ecdsa");
+            if (IsDepinPQMode()) {
+                // The pool address signs; requests travel sealed to its ML-KEM-768 key
+                families.push_back("pq");
+                std::vector<unsigned char> ek;uint256 keyId;GetDepinPoolTransportKey(ek,keyId);
+                info.pushKV("pool_root",id.root);info.pushKV("pool_address",id.poolAddress);
+                info.pushKV("transport_kem_suite",DepinKemSuiteName(DEPIN_KEM_SUITE));
+                info.pushKV("transport_kem_pubkey",HexStr(ek));info.pushKV("transport_key_id",id.transportKeyId);
+                info.pushKV("address_types",families);
+                UniValue formats(UniValue::VARR);formats.push_back(int(DEPIN_ENVELOPE_FORMAT_PQ));
+                info.pushKV("content_formats",formats);return info;
+            }
             info.pushKV("address_types",families);
             UniValue formats(UniValue::VARR);formats.push_back(int(DEPIN_ENVELOPE_FORMAT));
             info.pushKV("ecies_formats",formats);return info;
@@ -145,6 +173,27 @@ UniValue Run(const DepinRpcRequest& r, const JSONRPCRequest& original, MainLockT
         const auto nonce=g_depinChallenges.Issue(r.token,r.address,type,error);
         if (nonce.empty()) throw JSONRPCError(RPC_MISC_ERROR,error);
         UniValue result(UniValue::VOBJ);result.pushKV("challenge",nonce);result.pushKV("expires_in",DEPIN_CHALLENGE_TIMEOUT);result.pushKV("type",DepinChallengeTypeName(type));return result;
+    }
+    if (r.method=="depinsubmitmsg" && r.protocol==DEPIN_RPC_PROTOCOL_VERSION_PQ) {
+        // Protocol 7: the message came sealed to the transport key with the request
+        std::string error;CDepinMessage message;
+        if (!DecodeDepinMessage(ParseHex(r.args["message"].get_str()),message,error)) throw JSONRPCError(RPC_DESERIALIZATION_ERROR,error);
+        if (!message.IsKemFormat()) throw JSONRPCError(RPC_DESERIALIZATION_ERROR,"The PQ mode takes envelope format 4 only");
+        if (message.senderAddress!=r.address) throw JSONRPCError(RPC_INVALID_PARAMETER,"Envelope sender does not match signed message sender");
+        bool valid;
+        { WithoutMainLock unlocked(lockTime);valid=VerifyDepinMessageSignatureV4(message,message.GetContext()); }
+        if (!valid) throw JSONRPCError(RPC_VERIFY_ERROR,"Invalid message signature");
+        if (!HasDepinSectionAccess(r.address,message.token,r.target.root,error)) throw JSONRPCError(RPC_VERIFY_ERROR,error);
+        if (!CheckDepinRpcReplay(r,error)) throw JSONRPCError(RPC_INVALID_REQUEST,error);
+        if (!g_depinRateLimiter.Allow("submit|"+r.address,GetTime())) throw JSONRPCError(RPC_MISC_ERROR,"Rate limited: too many messages from this address");
+        Remember(r);
+        DepinAdmissionError admission;CDepinAuthorizedMessage authorized;
+        if (!pDepinMsgPool->AuthorizeMessage(message,authorized,error,/*skipSignatureCheck=*/true,&admission))
+            throw JSONRPCError(admission==DepinAdmissionError::RECIPIENT_NOT_AUTHORIZED?RPC_VERIFY_REJECTED:RPC_MISC_ERROR,error);
+        bool stored;
+        { WithoutMainLock unlocked(lockTime);stored=pDepinMsgPool->StoreMessage(std::move(authorized),error); }
+        if (!stored) throw JSONRPCError(RPC_MISC_ERROR,error);
+        UniValue result(UniValue::VOBJ);result.pushKV("result","success");result.pushKV("hash",message.GetHash().ToString());result.pushKV("timestamp",message.timestamp);return result;
     }
     if (r.method=="depinsubmitmsg") {
         CKey key;CPubKey pub;std::string error;
@@ -251,28 +300,29 @@ UniValue Run(const DepinRpcRequest& r, const JSONRPCRequest& original, MainLockT
     Consume(r);Chain(result,r);return result;
 }
 
-UniValue DepinRpcV4(const JSONRPCRequest& request)
+/** Checks and answers a parsed request with cs_main held: its result, or
+ *  {"error": ...}. The answer is encrypted and signed by the caller, after the
+ *  lock is released, under `identity`. A throw is a transport error. */
+std::unique_ptr<UniValue> Answer(const DepinRpcRequest& r, const JSONRPCRequest& request, DepinRpcIdentity& identity,
+                                 CPubKey& client, bool& encrypted)
 {
-    if (request.fHelp) throw std::runtime_error(request.strMethod+" request\nDePIN protocol "+std::to_string(DEPIN_RPC_PROTOCOL_VERSION)+". One JSON object; legacy signatures are rejected.\nSee doc/depin-request-signatures.md. Use depinsignrpc method request on the signing wallet.\n");
-    if (request.params.size()!=1 || !request.params[0].isObject()) throw DepinRpcError(RPC_INVALID_PARAMETER,"unsupported_protocol","DePIN unsupported_protocol: one protocol "+std::to_string(DEPIN_RPC_PROTOCOL_VERSION)+" request object required");
-    const auto r=ParseDepinRpcRequest(request.strMethod,request.params[0]);
-    // cs_main is held while the request is checked and answered from the
-    // chain state. The answer is encrypted and signed after it is released,
-    // under the identity it was produced with.
-    // The answer is built in place: copying a large one would be done with the lock held
-    std::unique_ptr<UniValue> answer;CPubKey client;bool encrypted=false;DepinRpcIdentity identity;
-    {
+    const bool pq=r.protocol==DEPIN_RPC_PROTOCOL_VERSION_PQ;
+    std::unique_ptr<UniValue> answer;
     MainLockTime lockTime(r.method);LOCK(cs_main);MainLockTime::Holding holding(lockTime);
     const auto now=DepinRequestClockMillis();ObserveDepinRpcClock(now);identity=GetDepinRpcIdentity();
     // Readiness precedes asset/public-key index work. Early unavailability is
-    // a transport error: it cannot be encrypted without consulting that index.
-    if (r.kind || r.method=="depinlistsections" || r.method=="depingetancestorrecipients") { Enabled();Ready(); }
+    // a transport error in the classic mode: it cannot be encrypted without
+    // consulting that index. The PQ mode encrypts with the key of the request.
+    const bool gated=r.kind || r.method=="depinlistsections" || r.method=="depingetancestorrecipients";
+    if (gated && !pq) { Enabled();Ready(); }
     // Error bodies for addressed requests are encrypted too. No on-chain key
     // lookup is needed to sign a public query or to disclose a parse failure.
-    if (r.kind) { std::string error;if (!CheckAddressHasPublicKey(r.address,client,error))
+    if (r.kind && !pq) { std::string error;if (!CheckAddressHasPublicKey(r.address,client,error))
         throw DepinRpcError(RPC_INVALID_ADDRESS_OR_KEY,"public_key_unavailable","Address has no revealed public key: "+error); }
     try {
-        if (!r.bootstrap && (r.target.network!=identity.network || r.target.poolKey!=identity.poolKey || r.target.root!=identity.root || r.target.instance!=identity.instance))
+        if (gated && pq) { Enabled();Ready(); }
+        const bool samePool=pq?r.target.poolAddress==identity.poolAddress:r.target.poolKey==identity.poolKey;
+        if (!r.bootstrap && (r.target.network!=identity.network || !samePool || r.target.root!=identity.root || r.target.instance!=identity.instance))
             throw JSONRPCError(RPC_INVALID_REQUEST,"service_mismatch: network, pool or instance changed");
         if (r.kind && ((r.timestamp>now && r.timestamp-now>DEPIN_REQUEST_WINDOW_MS) || (now>=r.timestamp && now-r.timestamp>DEPIN_REQUEST_WINDOW_MS)))
             throw JSONRPCError(RPC_INVALID_REQUEST,"request_expired: timestamp outside accepted window");
@@ -280,7 +330,7 @@ UniValue DepinRpcV4(const JSONRPCRequest& request)
             std::string error;
             if (r.kind>=2 && r.target.membership.revision==identity.membership.revision && !g_depinChallenges.Matches(r.nonce,r.token,r.address,r.kind==3?DepinChallengeType::ADMIN:DepinChallengeType::RECEIVE,error,now/1000)) throw JSONRPCError(RPC_INVALID_REQUEST,error);
             if (!VerifyDepinChallengeSignature(r.address,r.signature,r.Preimage(),error)) throw JSONRPCError(RPC_INVALID_REQUEST,"signature_invalid: "+error);
-            if (!client.IsFullyValid()) throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY,"Address has no revealed public key");
+            if (!pq && !client.IsFullyValid()) throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY,"Address has no revealed public key");
             if (r.target.membership.revision!=identity.membership.revision)
                 throw DepinRpcError(RPC_INVALID_REQUEST,"membership_stale","DePIN membership changed: refresh the directory and request a new challenge");
         }
@@ -305,22 +355,81 @@ UniValue DepinRpcV4(const JSONRPCRequest& request)
             auto data=detail["data"];data.pushKV("membership_revision",identity.membership.revision);
             data.pushKV("refresh_recipients",UniValue(true));data.pushKV("renew_challenge",UniValue(true));detail.pushKV("data",data);
         }
-        answer.reset(new UniValue(UniValue::VOBJ));answer->pushKV("error",detail);encrypted=client.IsFullyValid();
+        answer.reset(new UniValue(UniValue::VOBJ));answer->pushKV("error",detail);encrypted=pq?r.kind!=0:client.IsFullyValid();
     }
+    return answer;
+}
+
+/** Protocol 7: bootstrap and public requests in clear, private ones sealed to the transport key */
+UniValue DepinRpcPQ(const JSONRPCRequest& request)
+{
+    const UniValue& object=request.params[0];
+    const std::string Z32(64,'0');
+    if (!object.exists("sealed")) {
+        const auto r=ParseDepinRpcRequest(request.strMethod,object);
+        if (r.kind) throw DepinRpcError(RPC_INVALID_PARAMETER,"invalid_parameters","DePIN v7: authenticated requests travel sealed to the transport key of the pool");
+        if (r.outerHash!=Z32) throw DepinRpcError(RPC_INVALID_PARAMETER,"invalid_parameters","DePIN v7: a public request has no encapsulation: outer_hash must be zero");
+        DepinRpcIdentity identity;CPubKey client;bool encrypted=false;
+        const auto answer=Answer(r,request,identity,client,encrypted);
+        return FinishDepinRpcResponsePQ(*answer,r.method,r.Hash(),Z32,nullptr,identity);
     }
+    // Before the sealed request opens: a transport error, without details
+    DepinRpcIdentity identity=GetDepinRpcIdentity();
+    std::string inner,outerHash;SecureVector responseKey;
+    if (!OpenDepinSealedRequest(request.strMethod,object,identity,inner,responseKey,outerHash))
+        throw JSONRPCError(RPC_INVALID_REQUEST,"DePIN transport error");
+    DepinRpcRequest r;
+    try {
+        UniValue parsed;
+        if (!parsed.read(inner) || !parsed.isObject())
+            throw DepinRpcError(RPC_INVALID_PARAMETER,"invalid_parameters","DePIN v7: the sealed request is not a JSON object");
+        r=ParseDepinRpcRequest(request.strMethod,parsed);
+        if (r.protocol!=DEPIN_RPC_PROTOCOL_VERSION_PQ || r.bootstrap || !r.kind)
+            throw DepinRpcError(RPC_INVALID_PARAMETER,"invalid_parameters","DePIN v7: only authenticated requests of protocol 7 travel sealed");
+        if (r.outerHash!=outerHash || r.target.network!=object["network"].get_str() ||
+            r.target.poolAddress!=object["pool_address"].get_str() || r.target.instance!=object["instance_id"].get_str())
+            throw DepinRpcError(RPC_INVALID_PARAMETER,"invalid_parameters","DePIN v7: the signed request is not bound to this encapsulation");
+    } catch (const UniValue& error) {
+        // Opened, and not a valid request: a signed error, encrypted, for no request hash
+        UniValue answer(UniValue::VOBJ);answer.pushKV("error",error);
+        return FinishDepinRpcResponsePQ(answer,request.strMethod,Z32,outerHash,&responseKey,identity);
+    }
+    CPubKey client;bool encrypted=false;
+    const auto answer=Answer(r,request,identity,client,encrypted);
+    return FinishDepinRpcResponsePQ(*answer,r.method,r.Hash(),outerHash,&responseKey,identity);
+}
+
+UniValue DepinRpcV4(const JSONRPCRequest& request)
+{
+    if (request.fHelp) throw std::runtime_error(request.strMethod+" request\nDePIN protocol "+std::to_string(DEPIN_RPC_PROTOCOL_VERSION)+" (classic mode) or "+std::to_string(DEPIN_RPC_PROTOCOL_VERSION_PQ)+" (PQ mode), as the pool serves. One JSON object; legacy signatures are rejected.\nSee doc/depin-request-signatures.md and doc/depin-pq-mode.md. Use depinsignrpc method request on the signing wallet.\n");
+    if (request.params.size()!=1 || !request.params[0].isObject()) throw DepinRpcError(RPC_INVALID_PARAMETER,"unsupported_protocol","DePIN unsupported_protocol: one protocol "+std::to_string(DepinActiveProtocol())+" request object required");
+    // One pool, one mode: a request of the other protocol learns which one to use
+    const UniValue& given=request.params[0]["protocol"];
+    if (!given.isNum() || given.getValStr()!=std::to_string(DepinActiveProtocol()))
+        throw DepinRpcError(RPC_INVALID_PARAMETER,"unsupported_protocol","DePIN unsupported_protocol: this pool serves protocol "+
+                            std::to_string(DepinActiveProtocol())+" ("+DepinModeName(GetDepinMode())+" mode)");
+    if (IsDepinPQMode()) return DepinRpcPQ(request);
+    const auto r=ParseDepinRpcRequest(request.strMethod,request.params[0]);
+    // cs_main is held while the request is checked and answered from the
+    // chain state. The answer is encrypted and signed after it is released,
+    // under the identity it was produced with.
+    DepinRpcIdentity identity;CPubKey client;bool encrypted=false;
+    const auto answer=Answer(r,request,identity,client,encrypted);
     return FinishDepinRpcResponse(*answer,r,encrypted?&client:nullptr,&identity);
 }
 
 #ifdef ENABLE_WALLET
 UniValue DepinSignRpc(const JSONRPCRequest& request)
 {
-    if (request.fHelp || request.params.size()!=2) throw std::runtime_error("depinsignrpc method request\nSign a complete protocol "+std::to_string(DEPIN_RPC_PROTOCOL_VERSION)+" request for the explicit remote destination. Returns request, preimage and request_hash.\n");
+    if (request.fHelp || request.params.size()!=2) throw std::runtime_error("depinsignrpc method request\nSign a complete protocol "+std::to_string(DEPIN_RPC_PROTOCOL_VERSION)+" or "+std::to_string(DEPIN_RPC_PROTOCOL_VERSION_PQ)+" request for the explicit remote destination. Returns request, preimage and request_hash.\nA protocol "+std::to_string(DEPIN_RPC_PROTOCOL_VERSION_PQ)+" request may be signed by a strict PQ address; the caller seals it afterwards (doc/depin-pq-mode.md).\n");
     auto* wallet=GetWalletForJSONRPCRequest(request);if (!EnsureWalletIsAvailable(wallet,request.fHelp)) return NullUniValue;
     const auto method=request.params[0].get_str();const auto object=request.params[1];const auto parsed=ParseDepinRpcRequest(method,object);
     if (!parsed.kind) throw JSONRPCError(RPC_INVALID_PARAMETER,"Public requests do not need a user signature");
     LOCK2(cs_main,wallet->cs_wallet);EnsureWalletIsUnlocked(wallet);
     CKeyID id;CKey key;
-    if (!GetDepinKeyID(*wallet,parsed.address,id) || !wallet->GetKey(id,key)) throw JSONRPCError(RPC_WALLET_ERROR,"Legacy or strict ECDSA private key unavailable");
+    const bool pq=parsed.protocol==DEPIN_RPC_PROTOCOL_VERSION_PQ;
+    if (!GetDepinKeyID(*wallet,parsed.address,id,pq) || !wallet->GetKey(id,key))
+        throw JSONRPCError(RPC_WALLET_ERROR,pq?"Private key of the address unavailable":"Legacy or strict ECDSA private key unavailable");
     std::string sig,error;if (!SignDepinChallengePreimage(key,parsed.Preimage(),sig,error,parsed.address)) throw JSONRPCError(RPC_WALLET_ERROR,error);
     UniValue signedRequest(UniValue::VOBJ);
     for (size_t n=0;n<object.size();++n) signedRequest.pushKV(object.getKeys()[n],object.getKeys()[n]=="signature"?UniValue(sig):object.getValues()[n]);
@@ -342,6 +451,7 @@ void RegisterDepinRPCCommands(CRPCTable& table)
         {"depin messaging","depingetancestorrecipients",&DepinRpcV4,{"request"}},
         {"depin messaging","depinlistsections",&DepinRpcV4,{"request"}},
         {"depin messaging","depinclearmsg",&DepinRpcV4,{"request"}},
+        {"depin messaging","depingetkemkeys",&DepinRpcV4,{"request"}},
 #ifdef ENABLE_WALLET
         {"depin messaging","depinsignrpc",&DepinSignRpc,{"method","request"}},
 #endif

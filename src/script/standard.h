@@ -31,10 +31,17 @@ public:
 /**
  * Default setting for nMaxDatacarrierBytes.
  * Below the unified fork: 80 bytes of data, +1 for OP_RETURN, +2 for the pushdata opcodes = 83 bytes
- * From the unified fork (nOptInFeaturesHeight) on: 512 bytes
+ * From the unified fork (nOptInFeaturesHeight) on: 512 bytes for restricted asset data and
+ * MAX_NULL_DATA_RELAY_FORK for plain data carrier (TX_NULL_DATA) scripts.
  */
 static const unsigned int MAX_OP_RETURN_RELAY = 83;
 static const unsigned int MAX_OP_RETURN_RELAY_FORK = 512;
+/**
+ * Data carrier scripts from the unified fork on. 1600 bytes hold the script that
+ * publishes an ML-KEM public key for DePIN (1194 bytes for ML-KEM-768, 1578 for
+ * ML-KEM-1024) whatever the suite.
+ */
+static const unsigned int MAX_NULL_DATA_RELAY_FORK = 1600;
 
 // Forward declaration
 class CChainParams;
@@ -45,6 +52,13 @@ class CChainParams;
  * below it
  */
 unsigned int GetMaxOPReturnRelay();
+
+/**
+ * Get the default maximum TX_NULL_DATA relay size for the block after the tip:
+ * MAX_NULL_DATA_RELAY_FORK from nOptInFeaturesHeight on, MAX_OP_RETURN_RELAY
+ * below it. Restricted asset data keeps GetMaxOPReturnRelay().
+ */
+unsigned int GetMaxNullDataRelay();
 
 /**
  * A data carrying output is an unspendable output containing data. The script

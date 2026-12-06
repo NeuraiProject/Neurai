@@ -77,6 +77,7 @@ public:
         for (uint64_t i = 0; i < count; ++i) {
             DepinRecipient id;
             s >> id;
+            if (id.IsPQ()) throw std::ios_base::failure("unsupported DePIN recipient type");
             if (i && !(previous < id)) throw std::ios_base::failure("duplicate or unordered recipient");
             recipientKeys.emplace(id, ReadDepinBytes(s, DEPIN_WRAPPED_KEY_SIZE, DEPIN_WRAPPED_KEY_SIZE));
             previous = id;
