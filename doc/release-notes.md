@@ -523,9 +523,14 @@ Relay policy:
 - Where the no-RBF sequence rule applies to the next block, the mempool
   refuses replaceability signals, and the transactions admitted before with a
   signal are evicted, with their descendants, when the rule activates.
-- `-datacarriersize` defaults to 512 bytes from the height of the opt-in
-  switches for the next block (testnet block 10, regtest genesis, mainnet the
-  unified fork) and to 83 bytes before it.
+- `-datacarriersize` defaults to 1600 bytes for plain data carrier outputs
+  (`TX_NULL_DATA`) from the height of the opt-in switches for the next block
+  (testnet block 10, regtest genesis, mainnet the unified fork) and to 83
+  bytes before it. 1600 bytes hold the 1194-byte script that publishes a
+  DePIN ML-KEM-768 reception key (`NKEM`, see [DePIN](#depin)). Restricted
+  asset data keeps its own limit of 512 bytes from that height. A value given
+  with `-datacarriersize` applies to plain data carriers only, and one data
+  output per transaction is still the rule.
 - Where the new rules are active (testnet, regtest): outputs to an AuthScript
   family that is not yet active for the next block are refused; the P2WSH
   per-item relay limit rises from 80 to 3,072 bytes when the Merkle or
@@ -608,6 +613,12 @@ Wallet
 - **Post-quantum keys.** `pq` wallets derive ML-DSA-44 keys from the BIP39
   mnemonic seed. New RPCs: `listpqaddresses`, `dumpextkeypq` (master
   `xpqp…` key) and `exportxpqpub`.
+- **24 recovery words.** New BIP44 wallets, created at start-up or in the
+  GUI, generate 24 words (256 bits) instead of 12: keys derived from the seed
+  for post-quantum use, such as DePIN reception keys, cannot be stronger than
+  the seed. Wallets with 12 or 18 words keep working and can still be
+  restored; `depinkeminfo` warns when a 12-word wallet publishes a reception
+  key.
 - **Silent payments (NIP-047).** A wallet of type `ecdsa`, or one with an
   imported view key, has a reusable payment code (`nsp1…` / `tnsp1…`,
   Bech32m, derived under `m/352'`). Every payment to the code lands on a new
@@ -678,9 +689,9 @@ JSON-RPC port, usually behind an RPC proxy. Content is encrypted for each
 recipient (ECIES with AES-256-GCM, envelope format 3), bound to the header of
 the message. Access follows on-chain holdings,
 inherited from ancestor sections. A service node needs `-assetindex`,
-`-pubkeyindex`, a wallet-enabled build and an unencrypted legacy BIP44
-service wallet for the pool key (`-depinwallet` when several wallets are
-loaded).
+`-pubkeyindex`, a wallet-enabled build and an unencrypted BIP44 service
+wallet for the pool key (legacy in the classic mode, PQ in the PQ mode;
+`-depinwallet` when several wallets are loaded).
 
 - **Protocol 6.** Each remote method takes one `request` object that binds
   the method, network, pool key and root, the instance, the membership
@@ -715,6 +726,27 @@ loaded).
   succeeds (`-depintombstonelimit`, default 100,000). Message retention across
   restarts stays optional (`-depinpoolpersist`, default 0). See
   [depin-pool-state.md](depin-pool-state.md).
+- **PQ mode (NIP-049).** A pool started with `-depinmode=pq` (default
+  `classic`) protects content and private requests against an adversary that
+  records traffic now and has a quantum computer later. Each recipient gets
+  the content key through ML-KEM-768 (FIPS 203) instead of secp256k1 ECDH
+  (envelope format 4, 1182 bytes per recipient); content stays AES-256-GCM.
+  Holders publish one reception key per address on chain, derived from the
+  wallet seed with HKDF-SHA512: `depinpublishkemkey "address"` sends a
+  self-transfer with a 1194-byte `NKEM` data output, `depinkeminfo` shows its
+  state, and the first registration of an address in the active chain is the
+  one that counts (no rotation). `-pubkeyindex` builds the registration index
+  (`indexes/depinkem/`), and `getpubkey` reports it in `kem_keys`. Remote
+  methods use RPC protocol 7: authenticated requests travel sealed to the
+  pool's ML-KEM-768 transport key, and responses are encrypted with a key of
+  the same encapsulation. The pool is a strict PQ address of a PQ service
+  wallet (`-depinidentityslot` picks it) and signs every response with
+  ML-DSA-44. Members can be Legacy, strict ECDSA or strict PQ addresses;
+  Legacy and strict ECDSA ones still sign with secp256k1, so only strict PQ
+  addresses are protected end to end. A pool serves one protocol; a client of
+  the other gets `unsupported_protocol`. Its state lives in
+  `depinstate-v4pq/` (state format 4). See [depin-pq-mode.md](depin-pq-mode.md)
+  and the [service node guide](depin-guide.md#pq-mode).
 - **MCP worker.** With `-depinmcp=1` the node answers messages that start with
   a command prefix (`-depinmcpkey`, default `/ai`) by querying an HTTP
   chat-completions endpoint (`-depinmcpurl` and `-depinmcpendpoint`, default
@@ -776,7 +808,9 @@ Indexes and REST
 ----------------
 
 - New `-pubkeyindex`: public keys revealed by spends, used by DePIN messaging
-  and by the new `getpubkey` RPC.
+  and by the new `getpubkey` RPC. It also builds the index of DePIN
+  ML-KEM-768 reception key registrations (`indexes/depinkem/`), from block and
+  undo data; a pruned node that lacks them needs `-reindex`.
 - New `-silentpaymentindex` for NIP-047 light clients: for each block, the
   eligible transactions with native witness v3 outputs, their public tweak
   and those outputs, plus the v3 outputs the block spends. Served by
@@ -855,6 +889,8 @@ New options:
 - Wallet: `-addresstype=<type>` (`legacy`, `pq` or `ecdsa`; default
   `legacy`), `-mixsilentpayments` (default 0).
 - DePIN service: `-depinmsg`, `-depinmsgtoken=<token>`, `-depinwallet=<file>`,
+  `-depinmode=classic|pq` (default `classic`), `-depinidentityslot=<n>` (PQ
+  mode, default 0),
   `-depinratelimit=<n>` (default 20 per address and minute),
   `-depinmsgmaxusers=<n>` (default 20), `-depinmsgsize=<n>` (default 1024),
   `-depinmsgexpire=<n>` (default 168 hours), `-depinpoolsize=<n>` (default
@@ -892,8 +928,10 @@ Changed defaults:
 
 - `-limitancestorcount` and `-limitdescendantcount`: 200 → 500.
 - `-limitancestorsize` and `-limitdescendantsize`: 250 → 750 kB.
-- `-datacarriersize`: 83 → 512 bytes from the unified fork height (testnet
-  block 10, regtest genesis); mainnet keeps 83 until its fork height.
+- `-datacarriersize`: 83 → 1600 bytes for plain data carriers from the
+  unified fork height (testnet block 10, regtest genesis); restricted asset
+  data is limited to 512 bytes from that height; mainnet keeps 83 until its
+  fork height.
 - `-listenonion`: 1 → 0.
 - `-maxreorg`: 120 from the NIP-028 height (testnet block 10, mainnet the
   unified fork); 60 before it. Both are 60 minutes, and by default a reorg
@@ -928,12 +966,15 @@ development builds, is refused at startup with a pointer to
 Low-level RPC changes
 ----------------------
 
-New RPCs (53):
+New RPCs (58):
 
-- DePIN messaging, remote protocol 6, one `request` argument each:
-  `depingetmsginfo`, `depinchallenge`, `depinreceivemsg`, `depinreceiveseq`,
-  `depinsubmitmsg`, `depinclearmsg`, `depinlistsections`,
-  `depingetancestorrecipients`, `depinpoolstats`, `depinmcpstatus`.
+- DePIN messaging, remote protocol 6 (protocol 7 in the PQ mode), one
+  `request` argument each: `depingetmsginfo`, `depinchallenge`,
+  `depinreceivemsg`, `depinreceiveseq`, `depinsubmitmsg`, `depinclearmsg`,
+  `depinlistsections`, `depingetancestorrecipients`, `depinpoolstats`,
+  `depinmcpstatus`, and `depingetkemkeys` (protocol 7 only).
+- DePIN reception keys, wallet: `depinkeminfo "address"`,
+  `depinpublishkemkey "address" ( fee_rate )`.
 - DePIN messaging, local: `depinsignrpc "method" request`,
   `depinsendmsg "token" "message" "fromaddress"`,
   `depingetmsg "token" ( "fromaddress" )`, `depindecrypt "address" "encrypted"`,
@@ -952,7 +993,8 @@ New RPCs (53):
 - Privacy pool: `getprivacypoolinfo pool ( limit )`,
   `getprivacypoolupdates pool ( cursor limit options )`,
   `getprivacypoolchunks pool ( sequence )`, `getprivacypoolchunk pool index part`.
-- Other: `getpubkey "address"` (needs `-pubkeyindex`), `getibdstatus`.
+- Other: `getpubkey "address"` (needs `-pubkeyindex`; also lists the DePIN
+  reception key of the address in `kem_keys`), `getibdstatus`.
 - Reward plans (NIP-048): `getdistributionplan "asset_name" snapshot_height
   "distribution_asset_name" amount ( "exception_addresses" {options} )`
   computes, without spending, how an amount is split among the holders in a

@@ -25,8 +25,11 @@ sudo reboot
 
 # Build liboqs 0.16.0 (required)
 
-The post-quantum signatures (ML-DSA-44) need liboqs 0.16.0; `configure` fails
-without it. Build it as a static library:
+The post-quantum signatures (ML-DSA-44) and the DePIN PQ mode (ML-KEM-768)
+need liboqs 0.16.0; `configure` fails without it. The full build below
+includes both. A liboqs built with `OQS_MINIMAL_BUILD` must list
+`KEM_ml_kem_768` as well: without it the node builds, but cannot derive,
+publish or use DePIN reception keys. Build it as a static library:
 
 ```
 git clone --branch 0.16.0 --depth 1 https://github.com/open-quantum-safe/liboqs.git

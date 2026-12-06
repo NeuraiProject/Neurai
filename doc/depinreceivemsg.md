@@ -13,6 +13,13 @@ cryptography is in [depin-messaging-protocol.md](depin-messaging-protocol.md);
 [depin-pool-state.md](depin-pool-state.md) specifies sequencing, moderation
 and recovery. External libraries have not yet been migrated.
 
+This guide covers the classic mode, the default. A pool started with
+`-depinmode=pq` serves protocol 7 only, with envelope format 4: requests
+sealed to an ML-KEM-768 transport key, recipient keys from `depingetkemkeys`
+and a strict PQ pool address to pin instead of `depinpoolpkey`. A protocol 6
+request to it gets the unsigned error `unsupported_protocol` with
+`expected_protocol: 7`. See [depin-pq-mode.md](depin-pq-mode.md) §6.
+
 ## Discover and pin the service
 
 Send `depingetmsginfo` one JSON object (illustrative placeholders):

@@ -71,7 +71,7 @@ extern bool fAcceptDatacarrier;
 extern unsigned nMaxDatacarrierBytes;
 extern bool fMaxDatacarrierBytesSet;
 
-/** -datacarriersize when given, GetMaxOPReturnRelay() otherwise. */
+/** -datacarriersize when given, GetMaxNullDataRelay() otherwise. */
 unsigned int GetMaxDatacarrierBytes();
 
 /**

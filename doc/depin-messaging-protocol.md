@@ -155,7 +155,9 @@ user-facing condition and instruct the user to spend once from the address.
 Authentication and recipient encryption support **Legacy P2PKH** (valid
 secp256k1 keys, compressed or uncompressed) and **strict ECDSA witness v3**
 (`nq1r…` / `tnq1r…`, compressed secp256k1 keys). Generic AuthScript v1,
-P2SH and strict PQ are not messaging identities. Each exact destination must
+P2SH and strict PQ are not messaging identities in the classic mode this
+document specifies; the PQ mode also accepts strict PQ addresses
+([depin-pq-mode.md](depin-pq-mode.md)). Each exact destination must
 hold its own required asset; sharing a public key does not share permissions.
 See [depin-ecdsa.md](depin-ecdsa.md) for commitment verification and wire rules.
 

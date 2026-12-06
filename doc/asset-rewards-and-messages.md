@@ -275,5 +275,6 @@ reading happen outside the node.
 - `verifydistribution` does not search for payments whose txids were lost;
   without records they need manual review.
 - Snapshot announcements and channel messages use the 64-hex or IPFS message
-  field; an `OP_RETURN` payload is relayed up to 512 bytes on testnet and
-  regtest and 83 bytes on mainnet (`-datacarriersize`).
+  field; a plain `OP_RETURN` data output is relayed up to 1600 bytes on
+  testnet and regtest and 83 bytes on mainnet (`-datacarriersize`);
+  restricted asset data stays at 512 bytes.

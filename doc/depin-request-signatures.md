@@ -13,6 +13,13 @@ encrypted body uses envelope format 3
 which a protocol 5 client cannot open. The executable contract is in
 `depinrpc.cpp` and `rpc/depin.cpp`.
 
+This contract is the one of the classic mode. Protocol 7, served by a pool in
+the PQ mode (`-depinmode=pq`), keeps the methods, authentication classes,
+argument encodings, time window, challenges and membership rules of this
+document, and changes the request preimage, the sealing of requests and the
+response signature: see [depin-pq-mode.md](depin-pq-mode.md) §6. A pool serves
+one protocol and answers the other with `unsupported_protocol`.
+
 ## Scope and migration
 
 Request signing authenticates the operation and its effective parameters, in

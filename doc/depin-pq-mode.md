@@ -131,10 +131,15 @@ Built with `-pubkeyindex`, from `nOptInFeaturesHeight` (at least height 1).
   Transactions are processed in block order. **The first valid registration of
   an address in the active chain wins**; later ones are ignored, even with the
   same key.
-- The index keeps the registrations of every connected block and answers for
-  the active chain. Disconnecting a block removes its registrations from the
-  active view; the next valid registration in the active chain becomes the one
-  of the address.
+- The index keeps every valid registration of every connected block,
+  including the ignored ones, and answers for the active chain. Finding
+  candidates costs a size and magic comparison per output; the full check uses
+  the block's undo data, with no UTXO lookup, and each block is written in one
+  batch. A query reads the registrations of one address only.
+- A later key, or the same key again, never takes over while the first
+  registration is in the active chain. Disconnecting a block removes its
+  registrations from the active view; the next valid registration in the
+  active chain becomes the one of the address.
 - At startup the node indexes the active chain from the last indexed block (or
   from the start height). A pruned node missing those blocks fails to start and
   asks for `-reindex`. `-reindex` rebuilds the same index.

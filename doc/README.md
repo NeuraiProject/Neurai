@@ -77,11 +77,12 @@ DePIN messaging (testnet and regtest)
 ---------------------
 - [Service node guide](depin-guide.md)
 - [Messaging protocol](depin-messaging-protocol.md)
-- [RPC 5 request and response signatures](depin-request-signatures.md)
+- [RPC 6 request and response signatures](depin-request-signatures.md)
 - [Client integration guide](depinreceivemsg.md)
 - [Authorization](depin-authorization.md)
 - [Membership epochs](depin-membership.md)
 - [Legacy and strict ECDSA messaging](depin-ecdsa.md)
+- [PQ mode: ML-KEM-768, RPC protocol 7 and envelope format 4](depin-pq-mode.md)
 - [Pool state](depin-pool-state.md)
 
 Asset services

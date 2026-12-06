@@ -3,7 +3,10 @@
 DePIN messaging supports Legacy P2PKH and strict ECDSA witness-v3 addresses
 (`nq1r…` on mainnet, `tnq1r…` on testnet/regtest). The service uses the
 network's existing activation and asset rules; it introduces no consensus
-change. P2SH, generic AuthScript v1 and strict PQ are not messaging identities.
+change. P2SH, generic AuthScript v1 and strict PQ are not messaging identities
+in the classic mode this document describes. The PQ mode also accepts strict PQ
+addresses and encrypts to registered ML-KEM-768 keys instead of the revealed
+secp256k1 keys described here ([depin-pq-mode.md](depin-pq-mode.md)).
 
 Bootstrap advertises `address_types: ["legacy", "ecdsa"]`,
 `ecies_formats: [3]` and `accepted_protocols: [6]`. RPC 5 and earlier

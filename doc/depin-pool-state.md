@@ -8,7 +8,10 @@ format 3 ([the protocol](depin-messaging-protocol.md), typed destinations in
 common request/signature contract in
 [depin-request-signatures.md](depin-request-signatures.md). Storage version 3,
 envelope format 3 and cursor version 1 are numbered independently of the RPC
-version. Discover capabilities through the verified `depingetmsginfo` body:
+version. The PQ mode uses envelope format 4, state version 4 and protocol 7
+instead; see [Persistence](#persistence) and
+[depin-pq-mode.md](depin-pq-mode.md). Discover capabilities through the
+verified `depingetmsginfo` body:
 `sequence_rpc`, `state_format: 3`, `ecies_formats: [3]`,
 `stream_id`, `admission_sequence`, `tombstones`, `max_message_wire_bytes` and
 `max_reply_plaintext_bytes`.
@@ -228,6 +231,14 @@ still syncs. Temporarily disabling retention preserves a prior checkpoint
 under a fresh reserved identity. Re-enabling can restore its remaining
 valid history, but cannot recover messages from volatile runs. A new cursor
 is required. Moderation during those runs also edits that prior checkpoint.
+
+A pool in the PQ mode ([depin-pq-mode.md](depin-pq-mode.md)) keeps the same
+structure in a separate tree, `depinstate-v4pq/<hash(serialized pool root)>`,
+with logical state version 4 and envelope format 4 messages (`state_format: 4`
+in its descriptor). Restoration does not rely on a stored sender key: a
+format 4 message carries its own message signature, which is verified again
+against the sender address. Neither mode reads the other's tree, so switching
+`-depinmode` starts with the other mode's state, or empty.
 
 Critical unreadable/incompatible metadata, malformed tombstones, inconsistent
 sequence counters and unreadable record framing fail startup explicitly,

@@ -40,6 +40,15 @@ still invalidate any orphaned context reference. The context's block hash and
 height identify its reference, which can remain older than the current tip
 through unrelated blocks.
 
+In the PQ mode ([depin-pq-mode.md](depin-pq-mode.md) §4.2) a holder becomes a
+reader when its ML-KEM-768 reception key is registered (`NKEM`), not when its
+signing key is revealed. The first valid registration of an address that holds
+a served asset or owner token renews the context, through the same filter as a
+first key revelation; a later registration of the same address is ignored by
+the index and renews nothing. Unlike revealed keys, registrations leave the
+active view when their block disconnects: disconnecting a block that contains
+any registration renews the whole pool, whatever addresses it concerns.
+
 Empty blocks, unrelated assets (including names sharing a root prefix),
 unrelated key revelations and mempool-only transactions do not ordinarily
 renew the context. Invalid requests/signatures never trigger an epoch change.

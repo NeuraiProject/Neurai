@@ -45,7 +45,7 @@ These dependencies are required:
  Library     | Purpose          | Description
  ------------|------------------|----------------------
  libssl      | Crypto           | OpenSSL (libcrypto) for random number generation and hashing helpers
- liboqs      | Crypto           | Post-quantum signatures (ML-DSA-44); version 0.16.0, see below
+ liboqs      | Crypto           | Post-quantum signatures (ML-DSA-44) and DePIN PQ mode (ML-KEM-768); version 0.16.0, see below
  libboost    | Utility          | Library for threading, data structures, etc
  libevent    | Networking       | OS independent asynchronous networking
 
@@ -75,7 +75,10 @@ are usually a different version, so build it from source:
     cmake --build liboqs/build -j4
     sudo cmake --install liboqs/build
 
-The depends system builds it automatically.
+The depends system builds it automatically. A liboqs built with
+`OQS_MINIMAL_BUILD` must list `KEM_ml_kem_768` besides the ML-DSA schemes:
+without it the node builds, but cannot derive, publish or use DePIN reception
+keys (PQ mode).
 
 
 ## Linux Distribution Specific Instructions

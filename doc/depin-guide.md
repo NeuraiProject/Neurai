@@ -28,8 +28,13 @@ Is a private and temporary messaging system for Neurai that enables encrypted co
   encrypted for that address's revealed public key. Local wallet RPCs
   (`depinsendmsg`, `depingetmsg`, `depindecrypt`, `depinopenmsg`,
   `depinsignrpc`, `depinpoolpkey`) are not signed.
-- **Dedicated service wallet**: the pool key is derived from a legacy BIP44
-  wallet configured on the node; without it the service does not start.
+- **Dedicated service wallet**: the pool key is derived from a BIP44 wallet
+  configured on the node (legacy in the classic mode, PQ in the PQ mode);
+  without it the service does not start.
+- **Two modes**: the classic mode (default) encrypts with secp256k1 keys
+  revealed on chain; the PQ mode (`-depinmode=pq`) encrypts with ML-KEM-768
+  reception keys that holders publish once. See [PQ mode](#pq-mode) below.
+  Unless a section says otherwise, this guide describes the classic mode.
 
 
 ## Key Features
@@ -41,7 +46,8 @@ Is a private and temporary messaging system for Neurai that enables encrypted co
 - The symmetric key is wrapped once for every recipient public key, and the
   envelope commits to it: recipients that accept a message read the same text.
 - A recipient needs its private key and a matching wrapped key to decrypt the
-  content. An address without a revealed public key cannot be included.
+  content. An address without a revealed public key cannot be included (in the
+  PQ mode: an address without a confirmed reception key registration).
 - The same envelope published under another header does not open for its
   recipients: a member cannot pass someone else's message off as its own by
   copying it. It can still read a text and write it again.
@@ -53,7 +59,8 @@ durable moderation and state v3 are specified in
 [depin-messaging-protocol.md](depin-messaging-protocol.md) and
 [depin-pool-state.md](depin-pool-state.md). Message plaintext size and the
 4 MiB receive-response budget are independent. External library updates
-remain a later integration step.
+remain a later integration step. The PQ mode uses envelope format 4 and state
+format 4 instead ([depin-pq-mode.md](depin-pq-mode.md)).
 
 ### 2. No Transaction Costs
 - No network fees required
@@ -62,7 +69,8 @@ remain a later integration step.
 
 ### 3. Recipient resolution
 - The node or client library can resolve active holders and their revealed
-  public keys with `depingetancestorrecipients`.
+  public keys with `depingetancestorrecipients` (in the PQ mode, the `key_id`
+  of their registered reception keys).
 - A send to a section includes active holders of that section and its
   ancestors, up to the serving pool root.
 - Resolution requires both the asset index (`-assetindex`) and the public-key
@@ -133,7 +141,9 @@ does, because it aggregates the holders of all its ancestors.
   observers, but not existence, hierarchy or holdings.
 - "The root sees everything" only holds for holders with a **revealed public
   key**; holders that never spent from their address are skipped (reported as
-  `skipped_no_pubkey` in `depinsendmsg`).
+  `skipped_no_pubkey` in `depinsendmsg`). In the PQ mode the condition is a
+  **confirmed reception key registration** instead, and `skipped_no_pubkey`
+  counts the holders without one.
 - `recipientKeys` is a snapshot chosen by the sender. New publications reject
   any declared recipient without current branch permission; private subsets
   are allowed. Independent client verification still matters with a malicious
@@ -203,8 +213,8 @@ format 3 with [typed destinations](depin-ecdsa.md) for both address families.
 This is the classic mode, the default. A pool started with `-depinmode=pq`
 serves RPC protocol 7 and envelope format 4 instead: ML-KEM-768 reception keys
 published on chain, requests sealed to the pool transport key, and strict PQ
-addresses as members and as the pool identity. See
-[the PQ mode](depin-pq-mode.md).
+addresses as members and as the pool identity. See [PQ mode](#pq-mode) below
+for its use and [the PQ mode specification](depin-pq-mode.md) for its bytes.
 
 The pool does not decrypt user content. Its signature does not prove that a
 malicious directory lists eligible recipients: clients need independent
@@ -248,6 +258,10 @@ Changing this index requires rebuilding chainstate:
 neuraid -reindex-chainstate
 ```
 
+The same option builds the index of ML-KEM-768 reception keys (`NKEM`
+registrations, `indexes/depinkem/`) that the PQ mode needs. That index reads
+blocks and undo data: a pruned node that lacks them is asked for `-reindex`.
+
 #### 3. Existing DEPIN Token
 You must specify a valid **DEPIN** token (soulbound asset) that exists on the Neurai blockchain:
 - Must be a **DEPIN** token, i.e. a name starting with `&` (e.g., `&MYTOKEN`)
@@ -290,6 +304,12 @@ On a node that holds the sender's key and runs the pool itself,
 `depinsendmsg "TOKEN_OR_SECTION" "MESSAGE" "FROM_ADDRESS"` performs steps 2-9
 locally. It never contacts another node.
 
+In the PQ mode the flow is the same with protocol 7: step 3 keeps only holders
+with a confirmed reception key, step 5 wraps the content key with one
+ML-KEM-768 encapsulation per recipient, and step 7 seals the whole signed
+request to the pool transport key instead of wrapping the message for
+`depinpoolpkey`.
+
 ### Data Structure
 
 #### CDepinMessage
@@ -299,10 +319,11 @@ struct CDepinMessage {
     string senderAddress;            // "NXa1b2c3d4e5f6..."
     int64_t timestamp;               // 1699564800 (UNIX time)
     uint8_t messageType;             // 0x01 = private, 0x02 = group (default)
-    vector<unsigned char> signature; // Sender's ECDSA signature
+    vector<unsigned char> signature; // Sender's message signature (ECDSA;
+                                     // ML-DSA-44 for strict PQ senders in the PQ mode)
 
-    // Envelope format 3: one ciphertext bound to the header above, one
-    // wrapped content key per recipient and a commitment to that key
+    // Envelope format 3 (classic) or 4 (PQ): one ciphertext bound to the header
+    // above, one wrapped content key per recipient and a commitment to that key
     vector<unsigned char> encryptedPayload;
 };
 ```
@@ -348,9 +369,15 @@ depinmsgtoken=&MYTOKEN
 depinratelimit=20
 
 # Only when more than one wallet is loaded: which one is the service wallet.
-# It must be an unencrypted legacy (non-PQ) BIP44 wallet; keep it dedicated and
-# empty of funds -- its key is hot for as long as the node serves.
+# It must be an unencrypted BIP44 wallet: legacy (non-PQ) in the classic mode,
+# PQ in the PQ mode. Keep it dedicated and empty of funds -- its key is hot for
+# as long as the node serves.
 # depinwallet=depin.dat
+
+# Mode of the pool, fixed while the node runs (default classic). See "PQ mode".
+# depinmode=classic
+# PQ mode only: which pool address of the service wallet to use (default 0)
+# depinidentityslot=0
 
 # Maximum recipients (optional, default: 20, hard maximum: 50; must be >= 1)
 depinmsgmaxusers=20
@@ -421,6 +448,8 @@ neurai-cli depingetmsginfo '{"protocol":6,"request_id":"<fresh 32-byte hex>","ti
 ```
 
 Verify the v6 signed wrapper before reading active root, counters and limits.
+A pool in the PQ mode answers this request with the unsigned error
+`unsupported_protocol` (`expected_protocol: 7`); repeat it with `"protocol":7`.
 
 The service is optional for the node. If a part of it cannot start (no asset
 index, no token, an unusable pool key, a damaged pool state, an invalid limit)
@@ -530,7 +559,9 @@ from [the contract](depin-request-signatures.md). Its signed wrapper binds
 the exact request hash and includes the served network/key/root/instance.
 The verified body includes protocol 6, accepted_protocols, `ecies_formats: [3]`, server_time_ms,
 limits, counters and persistence/sequence capabilities. A first self-signed
-response does not replace an independent pin.
+response does not replace an independent pin. In the PQ mode the request and
+the descriptor are those of protocol 7: `mode: "pq"`, `content_formats: [4]`,
+`pool_address` and the transport key, with no `depinpoolpkey`.
 
 #### 4. Clear Expired Messages
 
@@ -566,13 +597,15 @@ security rules.
 #### 7. Pool information
 
 ```bash
-neurai-cli depingetmsginfo '{"protocol":5,"request_id":"<fresh 32-byte hex>","timestamp_ms":<now_ms>}'
+neurai-cli depingetmsginfo '{"protocol":6,"request_id":"<fresh 32-byte hex>","timestamp_ms":<now_ms>}'
 ```
 
 A client publishing through this node reads `token` (the pool root, its
 `stop_at` for recipient resolution), `maxrecipients` and `depinpoolpkey`
 (the key to wrap `depinsubmitmsg` envelopes for) from here, and pins
 `depinpoolpkey` as described in [`depinreceivemsg.md`](depinreceivemsg.md).
+In the PQ mode it pins `pool_address` instead and seals requests to
+`transport_kem_pubkey` (see [PQ mode](#pq-mode)).
 
 <!-- Legacy holder-list example retained below only as a blockchain index example. -->
 
@@ -595,6 +628,141 @@ a DePIN recipient list.
   // ... more addresses
 }
 ```
+
+## PQ mode
+
+A pool started with `-depinmode=pq` encrypts messages and private requests
+with ML-KEM-768 (NIST FIPS 203) instead of secp256k1 keys. Its goal is that a
+message recorded today stays unreadable for an adversary that gets a quantum
+computer later. Like the rest of DePIN messaging, it runs on testnet and
+regtest only. The byte-level specification is
+[depin-pq-mode.md](depin-pq-mode.md); this section covers its use.
+
+### What changes
+
+| | Classic mode (default) | PQ mode |
+|---|---|---|
+| What a holder needs to receive | A public key revealed by any spend | A reception key published once with `depinpublishkemkey` |
+| Wrapping of the content key, per recipient | ECDH secp256k1 | ML-KEM-768, 1182 bytes per recipient |
+| Message content | AES-256-GCM | AES-256-GCM |
+| Remote requests | Signed, readable by the proxy (submissions encrypted to the pool key) | Signed and sealed to the pool transport key: a proxy sees neither the address nor the section |
+| Pool identity and signature | ECDSA key of a legacy BIP44 wallet | Strict PQ address and ML-DSA-44 signature of a PQ BIP44 wallet |
+| Member addresses | Legacy, strict ECDSA | Legacy, strict ECDSA, strict PQ |
+| RPC protocol / envelope / state | 6 / format 3 / `depinstate-v3` | 7 / format 4 / `depinstate-v4pq` |
+| Message to 20 recipients, 1024 bytes of text | about 3.2 kB | about 25 kB (about 29 kB from a strict PQ sender) |
+
+The mode is fixed while the node runs. A pool serves one protocol: a client of
+the other one gets an `unsupported_protocol` error that names the right one.
+Message limits (recipients, text size, expiry, pool size) are the same in both
+modes.
+
+### Running a PQ pool
+
+1. Create a dedicated, unencrypted PQ wallet for the service. It needs no XNA.
+
+   ```bash
+   neuraid -testnet -addresstype=pq -wallet=depin.dat
+   ```
+
+2. Configure the pool:
+
+   ```ini
+   assetindex=1
+   pubkeyindex=1
+   depinmsg=1
+   depinmsgtoken=&MYTOKEN
+   depinmode=pq
+   # Only when more than one wallet is loaded
+   depinwallet=depin.dat
+   # Optional: another pool address of the same wallet (default 0)
+   # depinidentityslot=0
+   ```
+
+3. Check the identity with `neurai-cli depinpoolpkey`: `mode` is `pq`,
+   `address` is the strict PQ address that signs every response
+   (`m_pq/100'/C'/200'/0'/slot'`) and `transport_key_id` identifies the
+   ML-KEM-768 key that requests are sealed to. Publish `address` to your
+   members by a channel they trust: clients pin it on first contact.
+
+The same seed and slot give the same pool address after a restore. If only the
+keys of the pool address leak, move to the next slot; if the seed leaks, create
+a new service wallet. An inconsistent configuration (a legacy or encrypted
+service wallet, a slot without the PQ mode, no `-pubkeyindex`) leaves the node
+running without the service and says why, as described above.
+
+### Publishing a reception key (holders)
+
+A holder can receive PQ messages only after publishing the reception key of its
+address on chain. The key is derived from the wallet seed, the network and the
+address: one fixed key per address, with no rotation.
+
+```bash
+# State of the key: none, pending, confirmed or mismatch
+neurai-cli depinkeminfo "ADDRESS"
+
+# Publish it (optional fee rate in XNA/kB)
+neurai-cli depinpublishkemkey "ADDRESS"
+```
+
+`depinpublishkemkey` sends a self-transfer of the address:
+
+- one input that spends plain XNA of the address (it must cover the fee),
+  signed with `SIGHASH_ALL`, so nobody can replace the key in transit;
+- output 0 returns the rest to the same address;
+- output 1 is a data output of 1194 bytes: `"NKEM"`, a version, the suite and
+  the 1184-byte ML-KEM-768 key.
+
+Rules that follow from the index:
+
+- The key is usable once its transaction is in a block. Nodes find it while
+  they connect blocks; there is nothing else to announce.
+- **The first registration of an address wins, for good.** A later one is
+  stored and ignored, even with the same key. It only takes over if the block
+  of the first one is reorganized out of the chain. The wallet refuses to
+  publish while a registration is confirmed or pending.
+- `mismatch` means the confirmed key is not the one this wallet derives (for
+  example, another seed published it first). This wallet cannot read messages
+  for that address: use another address for the PQ chat.
+- Only addresses derived from the wallet seed can publish; imported keys
+  cannot.
+- Publishing reveals the signing key of the address and links the address to
+  DePIN publicly.
+- New wallets generate 24 words. With a 12-word wallet the reception key cannot
+  exceed 128 bits of security against a search of the seed, and
+  `depinkeminfo` shows a warning.
+
+### Sending and reading
+
+On a node that runs the pool, `depinsendmsg`, `depingetmsg` and
+`depinopenmsg` work as in the classic mode, with format 4 envelopes. Holders
+without a confirmed registration are skipped and counted in
+`skipped_no_pubkey`; a message whose envelope names one of them is refused.
+
+Remote clients use RPC protocol 7. They read the descriptor with
+`depingetmsginfo` (`"protocol":7`), check its ML-DSA-44 signature against the
+pinned pool address, fetch recipient keys with `depingetkemkeys` (up to 50
+addresses, each key checked against its `key_id`) and seal every authenticated
+request to the transport key. `depinsignrpc` signs protocol 7 requests too.
+
+### What it protects, and what it does not
+
+- **Content and private requests:** they do not depend on secp256k1 for
+  confidentiality, for any address family. Recorded traffic stays unreadable
+  without the private reception keys.
+- **Authenticity:** each address still signs with its own scheme. Legacy and
+  strict ECDSA addresses sign with secp256k1: an adversary able to derive their
+  private key from the revealed public key could spend from them and forge
+  their messages and requests. It could not replace a reception key already
+  registered, but it could register its own key first for an address that
+  never published one. **Full protection needs strict PQ addresses**
+  (`-addresstype=pq`), which sign with ML-DSA-44, like the pool.
+- **No forward secrecy:** reception keys are static. A leaked reception key
+  reads every message sent to its address; a leaked seed, those of every
+  address of the wallet.
+- **Metadata:** the pool still sees senders, sections, times, recipients and
+  sizes; the proxy, the method, sizes and timing.
+- **First contact:** the pool address is pinned on first use. A man in the
+  middle at that moment can impersonate the pool, but cannot read content.
 
 ## Related documents
 
