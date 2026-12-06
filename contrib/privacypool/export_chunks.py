@@ -7,12 +7,16 @@
 A node that lists a pool with -privacypoolindex packs the compact rows of its
 history in chunks of 1024 transitions (getprivacypoolchunks). A chunk is sealed
 when its last transition has 150 confirmations and never changes afterwards, so
-any web server or CDN can hand it out. A wallet takes the list of hashes from a
-node it trusts and checks every file against it.
+any web server or CDN can hand it out. A chunk has two parts: the state part,
+which every wallet keeps, and the records part, which a wallet reads once to
+find its notes. A wallet takes the list of chunks, with the names of both
+parts, from a node it trusts and checks every file against it.
 
-Each chunk is written to <out>/<hash>.bin, where <hash> is the SHA-256 of the
-file. Chunks that are already there are not asked for again, so the script can
-run after every block or from a timer.
+Each part is written to <out>/<hash>.bin, where <hash> is the SHA-256 of the
+file. Parts that are already there are not asked for again, so the script can
+run after every block or from a timer. The records part of a chunk that a
+reorganisation moved to other heights has a new name; its state part keeps
+the one it had.
 
     export_chunks.py <txid>:<vout> --out <dir> --port <rpc port> --cookie <datadir>/.cookie
     export_chunks.py <txid>:<vout> --out <dir> --rpc-config rpc.json
@@ -58,12 +62,19 @@ def connect(args):
     return RPC('http://127.0.0.1:%d' % args.port, Path(args.cookie).read_text().strip())
 
 
-def previous_of(chunk):
-    """The hash of the chunk before, as the header of a chunk carries it."""
-    if chunk[:4] != b'NPC1':
-        raise RuntimeError('not a chunk')
-    at = 5 + chunk[4] + 32 + 4
-    return chunk[at:at + 32].hex()
+def previous_of(state):
+    """The name of the state part of the chunk before, as a state part carries it."""
+    if state[:4] != b'NPS2' or len(state) < 5 or len(state) < 5 + state[4] + 32 + 4 + 32:
+        raise RuntimeError('not a state part')
+    at = 5 + state[4] + 32 + 4
+    return state[at:at + 32].hex()
+
+
+def state_of(records):
+    """The name of the state part of the same chunk, as a records part carries it."""
+    if records[:4] != b'NPR2' or len(records) < 72:
+        raise RuntimeError('not a records part')
+    return records[40:72].hex()
 
 
 def main():
@@ -83,28 +94,36 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     listed = node.call('getprivacypoolchunks', pool)
-    hashes = listed['hashes']
-    written = size = 0
-    for index, name in enumerate(hashes):
-        target = out / (name + '.bin')
-        if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() == name:
-            continue
-        reply = node.call('getprivacypoolchunk', pool, index)
-        data = bytes.fromhex(reply['data'])
-        if reply['hash'] != name or hashlib.sha256(data).hexdigest() != name:
-            raise RuntimeError('chunk %d does not have the hash that was listed; run again' % index)
-        if previous_of(data) != (hashes[index - 1] if index else '00' * 32):
-            raise RuntimeError('chunk %d does not follow chunk %d' % (index, index - 1))
-        # A reader never sees a file that is half written.
-        partial = out / (name + '.partial')
-        partial.write_bytes(data)
-        os.replace(partial, target)
-        written += 1
-        size += len(data)
-    known = {name + '.bin' for name in hashes}
+    chunks = listed['chunks']
+    written = {'state': 0, 'records': 0}
+    size = 0
+    for at, chunk in enumerate(chunks):
+        index = chunk['index']
+        if index != at:
+            raise RuntimeError('the list does not start at chunk 0')
+        for part in ('state', 'records'):
+            name = chunk[part]
+            target = out / (name + '.bin')
+            if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() == name:
+                continue
+            reply = node.call('getprivacypoolchunk', pool, index, part)
+            data = bytes.fromhex(reply['data'])
+            if [reply['index'], reply['part'], reply['hash']] != [index, part, name] or hashlib.sha256(data).hexdigest() != name:
+                raise RuntimeError('the %s part of chunk %d does not have the name that was listed; run again' % (part, index))
+            if part == 'state' and previous_of(data) != (chunks[at - 1]['state'] if at else '00' * 32):
+                raise RuntimeError('chunk %d does not follow chunk %d' % (index, index - 1))
+            if part == 'records' and state_of(data) != chunk['state']:
+                raise RuntimeError('the records part of chunk %d names another state part' % index)
+            # A reader never sees a file that is half written.
+            partial = out / (name + '.partial')
+            partial.write_bytes(data)
+            os.replace(partial, target)
+            written[part] += 1
+            size += len(data)
+    known = {chunk[part] + '.bin' for chunk in chunks for part in ('state', 'records')}
     other = sorted(f.name for f in out.iterdir() if f.name.endswith('.bin') and f.name not in known)
     print(json.dumps({'pool_id': listed['pool_id'], 'format': listed['format'], 'height': listed['snapshot']['height'],
-                      'chunks': len(hashes), 'written': written, 'written_bytes': size, 'not_listed': other}))
+                      'chunks': len(chunks), 'written': written, 'written_bytes': size, 'not_listed': other}))
     return 0
 
 

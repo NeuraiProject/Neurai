@@ -742,10 +742,11 @@ page is disabled on mainnet.
   `getprivacypoolupdates` takes `options = {"witness": false}` to leave out the
   witness stacks, which are already inside each raw transaction: the reply is
   about half the size. `options = {"format": "compact"}` returns, in place of
-  each transaction, a row of 37 to 577 bytes with what a wallet of the XNA
-  note pool reads from it (form, root index, nullifiers, commitments and note
-  records without their constant head and tag); the wallet checks the rows
-  against the transaction of the last one.
+  each transaction, its sequence, txid, height and block hash and a row of 37
+  to 609 bytes (layout `c7-compact-v2`) with what a wallet of the XNA note pool
+  reads from it (form, root index, nullifiers, commitments, the root of the
+  note tree after it and note records without their constant head and tag);
+  the wallet checks the rows against the transaction of the last one.
   `-privacypoolindex=<txid>:<vout>` keeps the positions and the rows of one
   pool on disk, so that its cursors stay valid at any depth and across
   restarts and its rows are served without reading transactions; without it a
@@ -754,9 +755,13 @@ page is disabled on mainnet.
   For a pool listed with that option, `getprivacypoolchunks` and
   `getprivacypoolchunk` serve the rows of every 1024 consecutive transitions
   as a chunk that is sealed when the last of them has 150 confirmations. A
-  sealed chunk does not change and is named by its SHA-256, so a wallet can
-  take it from any web server and check it against the list of a node it
-  trusts; `contrib/privacypool/export_chunks.py` writes the chunks to files.
+  chunk has two parts, each named by its SHA-256: the state part (the state of
+  the pool before the chunk and the rows without their records), which every
+  wallet keeps, and the records part (height, txid and records of each
+  transition), which a wallet reads once to find its notes. A sealed chunk does
+  not change, so a wallet can take its parts from any web server and check them
+  against the list of a node it trusts; `contrib/privacypool/export_chunks.py`
+  writes both parts to files.
   See [covenants.md](covenants.md#privacy-pool-history-rpc-prototype).
 - **GUI Privacy page:** deposit, private transfer and withdrawal for the C6
   XNA pool, with NeuraiZK/v2 identities derived from the recovery words and
@@ -946,7 +951,7 @@ New RPCs (53):
   `exportxpqpub count ( chain offset )`.
 - Privacy pool: `getprivacypoolinfo pool ( limit )`,
   `getprivacypoolupdates pool ( cursor limit options )`,
-  `getprivacypoolchunks pool ( sequence )`, `getprivacypoolchunk pool index`.
+  `getprivacypoolchunks pool ( sequence )`, `getprivacypoolchunk pool index part`.
 - Other: `getpubkey "address"` (needs `-pubkeyindex`), `getibdstatus`.
 - Reward plans (NIP-048): `getdistributionplan "asset_name" snapshot_height
   "distribution_asset_name" amount ( "exception_addresses" {options} )`

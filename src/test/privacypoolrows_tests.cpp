@@ -7,10 +7,12 @@
 // Each vector gives the public values of a transition. The test places them in
 // a witness with the layout of the pool contract and reads the row back.
 // privacy_c7_tests.cpp checks the same reader against the wallet's own parser.
-// The chunks of rows are compared with the chunks of the same vectors.
+// Both parts of a chunk are compared with the chunks of the same implementation
+// (privacy_pool_chunks.json).
 
 #include "privacypoolrows.h"
 
+#include "data/privacy_pool_chunks.json.h"
 #include "data/privacy_pool_rows.json.h"
 #include "primitives/transaction.h"
 #include "test/test_neurai.h"
@@ -19,8 +21,10 @@
 #include <boost/test/unit_test.hpp>
 #include <univalue.h>
 
+#include <algorithm>
 #include <cstring>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -37,6 +41,7 @@ struct Transition {
     bool spends = false;
     uint32_t rootIndex = 0;
     std::vector<Bytes> nullifiers, commitments, records;
+    Bytes noteRoot; //!< empty when the transition creates no note
     Bytes row;
 };
 
@@ -47,11 +52,16 @@ std::vector<Bytes> HexList(const UniValue& list)
     return out;
 }
 
-std::vector<Transition> ReadVectors()
+UniValue ReadJSON(const unsigned char* data, size_t size)
 {
     UniValue v;
-    const std::string s(json_tests::privacy_pool_rows, json_tests::privacy_pool_rows + sizeof(json_tests::privacy_pool_rows));
-    BOOST_REQUIRE(v.read(s));
+    BOOST_REQUIRE(v.read(std::string(data, data + size)));
+    return v;
+}
+
+std::vector<Transition> ReadVectors()
+{
+    const UniValue v = ReadJSON(json_tests::privacy_pool_rows, sizeof(json_tests::privacy_pool_rows));
     BOOST_REQUIRE_EQUAL(v["format"].get_str(), privacypoolrows::FORMAT);
     std::vector<Transition> out;
     for (const UniValue& entry : v["rows"].getValues()) {
@@ -62,6 +72,7 @@ std::vector<Transition> ReadVectors()
         t.nullifiers = HexList(entry["nullifiers"]);
         t.commitments = HexList(entry["commitments"]);
         t.records = HexList(entry["records"]);
+        if (!entry["note_root"].isNull()) t.noteRoot = ParseHex(entry["note_root"].get_str());
         t.row = ParseHex(entry["row"].get_str());
         out.push_back(t);
     }
@@ -70,13 +81,28 @@ std::vector<Transition> ReadVectors()
 
 void Append(Bytes& to, const Bytes& from) { to.insert(to.end(), from.begin(), from.end()); }
 
+size_t FormIndex(const Transition& t) { return std::find(FORMS.begin(), FORMS.end(), t.form) - FORMS.begin(); }
+
+// The state opening before a transition, different in every form.
+Bytes OldOpening(const Transition& t)
+{
+    Bytes out(privacypoolrows::OPENING_BYTES);
+    for (size_t i = 0; i < out.size(); ++i) out[i] = static_cast<unsigned char>(7 * i + 31 * FormIndex(t) + 1);
+    return out;
+}
+
 // Witness of the state input: the public values where the contract puts them, zeros in the tree paths.
 Stack Witness(const Transition& t)
 {
-    const size_t form = std::find(FORMS.begin(), FORMS.end(), t.form) - FORMS.begin();
+    const size_t form = FormIndex(t);
     const bool join = t.form == "J2";
     Bytes transcript = {static_cast<unsigned char>(join ? 3 : 2), static_cast<unsigned char>(form)};
-    transcript.resize(2 + 2 * 145); // the state opening before and after
+    Append(transcript, OldOpening(t));
+    // The opening after it starts with the root of the note tree. A transition that creates no note has
+    // the root of the one before; the row does not carry it.
+    Bytes after = t.noteRoot.empty() ? Bytes(32, 0x5a) : t.noteRoot;
+    after.resize(privacypoolrows::OPENING_BYTES, 0x5b);
+    Append(transcript, after);
     if (t.nullifiers.empty()) transcript.resize(transcript.size() + 32);
     for (const Bytes& nf : t.nullifiers) Append(transcript, nf);
     for (const Bytes& cm : t.commitments) Append(transcript, cm);
@@ -139,15 +165,40 @@ BOOST_AUTO_TEST_CASE(every_form_gives_the_row_of_the_vectors)
     for (size_t i = 0; i < vectors.size(); ++i) {
         const Transition& t = vectors[i];
         BOOST_REQUIRE_EQUAL(t.form, FORMS[i]);
-        Bytes row;
+        Bytes row, opening;
         std::string error;
         // The state does not have to be the first input for the transport.
-        BOOST_REQUIRE_MESSAGE(privacypoolrows::Extract(Spend(Witness(t), i % 2), i % 2, row, error), t.form + ": " + error);
+        BOOST_REQUIRE_MESSAGE(privacypoolrows::Extract(Spend(Witness(t), i % 2), i % 2, row, error, &opening), t.form + ": " + error);
         BOOST_CHECK_MESSAGE(row == t.row, t.form);
         BOOST_CHECK_EQUAL(row[0], i);
+        BOOST_CHECK(privacypoolrows::WellFormed(row));
+        // The state the transition starts from, which a chunk begins with.
+        BOOST_CHECK_MESSAGE(opening == OldOpening(t), t.form);
         longest = std::max(longest, row.size());
     }
     BOOST_CHECK_EQUAL(longest, privacypoolrows::MAX_ROW_BYTES);
+}
+
+BOOST_AUTO_TEST_CASE(a_row_has_the_length_of_its_form)
+{
+    for (const Transition& t : ReadVectors()) {
+        BOOST_CHECK(privacypoolrows::WellFormed(t.row));
+        Bytes changed = t.row;
+        changed.pop_back();
+        BOOST_CHECK_MESSAGE(!privacypoolrows::WellFormed(changed), t.form);
+        changed = t.row;
+        changed.push_back(0);
+        BOOST_CHECK_MESSAGE(!privacypoolrows::WellFormed(changed), t.form);
+        changed = t.row;
+        changed[0] = 9;
+        BOOST_CHECK_MESSAGE(!privacypoolrows::WellFormed(changed), t.form);
+    }
+    BOOST_CHECK(!privacypoolrows::WellFormed({}));
+    // A row of another form: the same bytes say another length.
+    BOOST_CHECK(!privacypoolrows::WellFormed(Bytes(37, 0)));
+    Bytes withdrawal(37, 0);
+    withdrawal[0] = 5;
+    BOOST_CHECK(privacypoolrows::WellFormed(withdrawal));
 }
 
 BOOST_AUTO_TEST_CASE(a_witness_with_another_layout_gives_no_row)
@@ -209,7 +260,10 @@ BOOST_AUTO_TEST_CASE(a_row_keeps_what_the_wallet_reads_of_a_record)
 {
     for (const Transition& t : ReadVectors()) {
         size_t at = t.row.size() - 148 * t.records.size();
-        BOOST_CHECK_EQUAL(at, 1 + (t.spends ? 4 : 0) + 32 * (t.nullifiers.size() + t.commitments.size()));
+        BOOST_CHECK_EQUAL(at, 1 + (t.spends ? 4 : 0) + 32 * (t.nullifiers.size() + t.commitments.size()) + t.noteRoot.size());
+        BOOST_CHECK_EQUAL(t.noteRoot.size(), t.commitments.empty() ? 0U : 32U);
+        // The note root comes right before the records.
+        BOOST_CHECK(std::equal(t.noteRoot.begin(), t.noteRoot.end(), t.row.begin() + at - t.noteRoot.size()));
         for (const Bytes& record : t.records) {
             BOOST_REQUIRE_EQUAL(record.size(), 230U);
             // View tag and ephemeral key, then the ciphertext without the constant head and the tag.
@@ -220,34 +274,55 @@ BOOST_AUTO_TEST_CASE(a_row_keeps_what_the_wallet_reads_of_a_record)
     }
 }
 
-BOOST_AUTO_TEST_CASE(a_chunk_has_the_bytes_of_the_vectors)
+BOOST_AUTO_TEST_CASE(both_parts_of_a_chunk_have_the_bytes_of_the_vectors)
 {
-    UniValue v;
-    BOOST_REQUIRE(v.read(std::string(json_tests::privacy_pool_rows, json_tests::privacy_pool_rows + sizeof(json_tests::privacy_pool_rows))));
+    const UniValue v = ReadJSON(json_tests::privacy_pool_chunks, sizeof(json_tests::privacy_pool_chunks));
+    BOOST_REQUIRE_EQUAL(v["format"].get_str(), privacypoolrows::FORMAT);
     const std::vector<UniValue>& chunks = v["chunks"].getValues();
-    BOOST_REQUIRE_EQUAL(chunks.size(), 2U);
+    BOOST_REQUIRE_EQUAL(chunks.size(), 3U);
+    std::set<unsigned char> forms;
     uint256 before; // the first chunk has none before it
     for (size_t i = 0; i < chunks.size(); ++i) {
         const UniValue& chunk = chunks[i];
         BOOST_REQUIRE_EQUAL(chunk["index"].get_int64(), static_cast<int64_t>(i));
-        // The hash of a chunk is kept in the order SHA-256 gives it, as its hex is written.
+        // A hash is kept in the order SHA-256 gives it, as its hex is written.
         const Bytes previous = ParseHex(chunk["previous"].get_str());
         BOOST_REQUIRE_EQUAL(previous.size(), 32U);
         BOOST_CHECK(std::equal(previous.begin(), previous.end(), before.begin()));
+        const uint256 pool = uint256S(chunk["pool_id"].get_str());
+        const Bytes opening = ParseHex(chunk["opening"].get_str());
+        BOOST_REQUIRE_EQUAL(opening.size(), privacypoolrows::OPENING_BYTES);
         std::vector<privacypoolrows::ChunkRow> rows;
-        for (const UniValue& row : chunk["rows"].getValues())
+        for (const UniValue& row : chunk["rows"].getValues()) {
             rows.push_back({static_cast<int32_t>(row["height"].get_int64()), uint256S(row["txid"].get_str()), ParseHex(row["row"].get_str())});
-        const Bytes data = privacypoolrows::EncodeChunk(uint256S(chunk["pool_id"].get_str()), i, before, rows);
-        BOOST_CHECK_MESSAGE(data == ParseHex(chunk["chunk"].get_str()), "chunk " + std::to_string(i));
-        before = privacypoolrows::ChunkHash(data);
-        BOOST_CHECK_EQUAL(privacypoolrows::ChunkHashHex(before), chunk["hash"].get_str());
+            BOOST_REQUIRE(privacypoolrows::WellFormed(rows.back().row));
+            forms.insert(rows.back().row[0]);
+        }
+        const Bytes state = privacypoolrows::EncodeState(pool, i, before, opening, rows);
+        BOOST_CHECK_MESSAGE(state == ParseHex(chunk["state_data"].get_str()), "state part " + std::to_string(i));
+        const uint256 stateHash = privacypoolrows::ChunkHash(state);
+        BOOST_CHECK_EQUAL(privacypoolrows::ChunkHashHex(stateHash), chunk["state"].get_str());
+        const Bytes records = privacypoolrows::EncodeRecords(pool, i, stateHash, rows);
+        BOOST_CHECK_MESSAGE(records == ParseHex(chunk["records_data"].get_str()), "records part " + std::to_string(i));
+        BOOST_CHECK_EQUAL(privacypoolrows::ChunkHashHex(privacypoolrows::ChunkHash(records)), chunk["records"].get_str());
+
+        // The same transitions confirmed at other heights keep the state part and change the records part.
+        std::vector<privacypoolrows::ChunkRow> moved = rows;
+        for (privacypoolrows::ChunkRow& row : moved) --row.height;
+        BOOST_CHECK(privacypoolrows::EncodeState(pool, i, before, opening, moved) == state);
+        BOOST_CHECK(privacypoolrows::EncodeRecords(pool, i, stateHash, moved) != records);
+        before = stateHash;
     }
-    // A chunk says which one it follows: the same rows after another chunk are another chunk.
-    const Bytes first = ParseHex(chunks[0]["chunk"].get_str());
-    BOOST_CHECK(privacypoolrows::ChunkHash(first) != before);
-    BOOST_CHECK(privacypoolrows::EncodeChunk(uint256S(chunks[0]["pool_id"].get_str()), 0, before, {}) !=
-                privacypoolrows::EncodeChunk(uint256S(chunks[0]["pool_id"].get_str()), 0, uint256(), {}));
-    BOOST_CHECK_EQUAL(privacypoolrows::EncodeChunk(uint256(), 0, uint256(), {}).size(), 4 + 1 + strlen(privacypoolrows::FORMAT) + 32 + 4 + 32 + 4);
+    BOOST_CHECK_EQUAL(forms.size(), FORMS.size());
+
+    // A part says which chunk it follows and which state part it goes with.
+    const Bytes opening(privacypoolrows::OPENING_BYTES, 1);
+    const uint256 pool = uint256S(chunks[0]["pool_id"].get_str());
+    BOOST_CHECK(privacypoolrows::EncodeState(pool, 0, before, opening, {}) != privacypoolrows::EncodeState(pool, 0, uint256(), opening, {}));
+    BOOST_CHECK(privacypoolrows::EncodeRecords(pool, 0, before, {}) != privacypoolrows::EncodeRecords(pool, 0, uint256(), {}));
+    BOOST_CHECK_EQUAL(privacypoolrows::EncodeState(uint256(), 0, uint256(), opening, {}).size(),
+                      4 + 1 + strlen(privacypoolrows::FORMAT) + 32 + 4 + 32 + privacypoolrows::OPENING_BYTES + 4);
+    BOOST_CHECK_EQUAL(privacypoolrows::EncodeRecords(uint256(), 0, uint256(), {}).size(), 4U + 32 + 4 + 32 + 4);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

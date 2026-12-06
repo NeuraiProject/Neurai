@@ -350,7 +350,7 @@ class CompactRecords(unittest.TestCase):
         self.assertEqual(rows.vectors(), self.compact)
 
     def test_row_layout(self):
-        self.assertEqual([len(h(v["row"])) for v in self.compact["rows"]], [181, 181, 217, 397, 577, 37, 217, 37, 249])
+        self.assertEqual([len(h(v["row"])) for v in self.compact["rows"]], [213, 213, 249, 429, 609, 37, 249, 37, 281])
         for v in self.compact["rows"]:
             row, at = h(v["row"]), 1
             self.assertEqual(rows.FORMS[row[0]], v["form"])
@@ -360,10 +360,21 @@ class CompactRecords(unittest.TestCase):
             for value in v["nullifiers"] + v["commitments"]:
                 self.assertEqual(row[at:at + 32].hex(), value)
                 at += 32
+            # The note root follows the commitments, in the transitions that have any.
+            self.assertEqual(v["note_root"] is None, not v["commitments"])
+            if v["commitments"]:
+                self.assertEqual(row[at:at + 32].hex(), v["note_root"])
+                at += 32
+            self.assertEqual(at, rows.values_length(row[0]))
             for record in v["records"]:
                 self.assertEqual(row[at:at + 148], c.compact_record(h(record)))
                 at += 148
             self.assertEqual(at, len(row))
+            values, records = rows.split(row)
+            self.assertEqual((values + b"".join(records), len(records)), (row, len(v["records"])))
+        for v in self.compact["rows"]:
+            for damaged in (h(v["row"])[:-1], h(v["row"]) + b"\0", bytes([9]) + h(v["row"])[1:], b""):
+                self.assertRaises(ValueError, rows.split, damaged)
 
     def test_the_note_of_the_whole_record_is_found(self):
         for n in self.vectors["notes"]:
@@ -414,49 +425,117 @@ class CompactRecords(unittest.TestCase):
 
 
 class Chunks(unittest.TestCase):
-    """Rows packed in chunks: files named by their SHA-256, each carrying the hash of the one before."""
+    """Rows packed in chunks of two parts, each a file named by its SHA-256. The state part carries the hash of the
+    state part before it, and the records part the hash of the state part of its chunk."""
 
     @classmethod
     def setUpClass(cls):
-        cls.chunks = json.loads(rows.VECTORS.read_text())["chunks"]
+        cls.vectors = json.loads(rows.CHUNKS.read_text())
+        cls.chunks = cls.vectors["chunks"]
+
+    def test_vectors_are_frozen(self):
+        self.assertEqual(rows.chunk_vectors(), self.vectors)
+        self.assertEqual(self.vectors["format"], rows.FORMAT)
 
     def test_layout(self):
-        first = h(self.chunks[0]["chunk"])
+        v = self.chunks[0]
+        state, records = h(v["state_data"]), h(v["records_data"])
         name = rows.FORMAT.encode()
-        self.assertEqual(first[:4], b"NPC1")
-        self.assertEqual(first[4:5 + len(name)], bytes([len(name)]) + name)
-        header = 5 + len(name)
+        self.assertEqual(state[:4], b"NPS2")
+        self.assertEqual(state[4:5 + len(name)], bytes([len(name)]) + name)
+        at = 5 + len(name)
         # The pool id and the txids are stored as the node serializes them.
-        self.assertEqual(first[header:header + 32][::-1].hex(), self.chunks[0]["pool_id"])
-        self.assertEqual(first[header + 32:header + 36], bytes(4))
-        self.assertEqual(first[header + 36:header + 68], bytes(32))
-        self.assertEqual(int.from_bytes(first[header + 68:header + 72], "little"), len(self.chunks[0]["rows"]))
-        entry = self.chunks[0]["rows"][0]
-        at = header + 72
-        self.assertEqual(int.from_bytes(first[at:at + 4], "little"), entry["height"])
-        self.assertEqual(first[at + 4:at + 36][::-1].hex(), entry["txid"])
-        self.assertEqual(int.from_bytes(first[at + 36:at + 38], "little"), len(h(entry["row"])))
-        self.assertEqual(first[at + 38:at + 38 + len(h(entry["row"]))], h(entry["row"]))
+        self.assertEqual(state[at:at + 32][::-1].hex(), v["pool_id"])
+        self.assertEqual(state[at + 32:at + 36], bytes(4))
+        self.assertEqual(state[at + 36:at + 68], bytes(32))
+        self.assertEqual(state[at + 68:at + 213].hex(), v["opening"])
+        self.assertEqual(int.from_bytes(state[at + 213:at + 217], "little"), len(v["rows"]))
+        at += 217
+        for entry in v["rows"]:
+            values = rows.split(h(entry["row"]))[0]
+            self.assertEqual(state[at:at + len(values)], values)
+            at += len(values)
+        self.assertEqual(at, len(state))
 
-    def test_chunks_read_back_and_follow_each_other(self):
+        self.assertEqual(records[:4], b"NPR2")
+        self.assertEqual(records[4:36][::-1].hex(), v["pool_id"])
+        self.assertEqual(records[36:40], bytes(4))
+        self.assertEqual(records[40:72], hashlib.sha256(state).digest())
+        self.assertEqual(int.from_bytes(records[72:76], "little"), len(v["rows"]))
+        at = 76
+        for entry in v["rows"]:
+            kept = rows.split(h(entry["row"]))[1]
+            self.assertEqual(int.from_bytes(records[at:at + 4], "little"), entry["height"])
+            self.assertEqual(records[at + 4:at + 36][::-1].hex(), entry["txid"])
+            self.assertEqual(records[at + 36], len(kept))
+            self.assertEqual(records[at + 37:at + 37 + 148 * len(kept)], b"".join(kept))
+            at += 37 + 148 * len(kept)
+        self.assertEqual(at, len(records))
+
+    def test_parts_read_back_and_follow_each_other(self):
         previous = bytes(32)
         for index, v in enumerate(self.chunks):
-            data = h(v["chunk"])
-            self.assertEqual(hashlib.sha256(data).hexdigest(), v["hash"])
-            read = rows.read_chunk(data)
+            state, records = h(v["state_data"]), h(v["records_data"])
+            self.assertEqual(hashlib.sha256(state).hexdigest(), v["state"])
+            self.assertEqual(hashlib.sha256(records).hexdigest(), v["records"])
+            read = rows.read_state_part(state)
             self.assertEqual(read, {"layout": rows.FORMAT, "pool_id": v["pool_id"], "index": index, "previous": previous,
-                                    "rows": [(e["height"], e["txid"], h(e["row"])) for e in v["rows"]]})
-            self.assertEqual(rows.chunk(read["pool_id"], read["index"], read["previous"], read["rows"]), data)
-            previous = hashlib.sha256(data).digest()
-        # Every form is in one of the two chunks, and a height that needs its four bytes.
-        self.assertEqual(sorted(e["row"][:2] for v in self.chunks for e in v["rows"]), ["%02x" % n for n in range(9)])
+                                    "opening": h(v["opening"]),
+                                    "rows": [rows.split(h(e["row"]))[0] for e in v["rows"]]})
+            self.assertEqual(rows.state_part(read["pool_id"], index, previous, read["opening"],
+                                             [h(e["row"]) for e in v["rows"]]), state)
+            entries = [(e["height"], e["txid"], h(e["row"])) for e in v["rows"]]
+            self.assertEqual(rows.read_chunk(state, records), entries)
+            self.assertEqual(rows.records_part(v["pool_id"], index, hashlib.sha256(state).digest(), entries), records)
+            previous = hashlib.sha256(state).digest()
+        # Every form is in one of the chunks, and a height that needs its four bytes.
+        self.assertEqual(sorted({e["row"][:2] for v in self.chunks for e in v["rows"]}), ["%02x" % n for n in range(9)])
         self.assertIn(0x01020304, [e["height"] for v in self.chunks for e in v["rows"]])
 
-    def test_a_damaged_chunk_is_not_read(self):
-        data = h(self.chunks[1]["chunk"])
-        for damaged in (data[:-1], data + b"\0", b"NPC2" + data[4:], data[:40]):
-            self.assertRaises(ValueError, rows.read_chunk, damaged)
-        self.assertNotEqual(hashlib.sha256(data[:-1] + bytes([data[-1] ^ 1])).hexdigest(), self.chunks[1]["hash"])
+    def test_each_opening_is_what_the_rows_before_it_leave(self):
+        notes = spent = 0
+        note_root = h(self.chunks[0]["opening"])[:32]
+        for v in self.chunks:
+            opening = h(v["opening"])
+            self.assertEqual(len(opening), rows.OPENING_BYTES)
+            self.assertEqual(opening[:32], note_root)
+            self.assertEqual((int.from_bytes(opening[96:100], "little"), int.from_bytes(opening[100:104], "little")),
+                             (notes, spent))
+            for e in v["rows"]:
+                form = rows.FORMS[h(e["row"])[0]]
+                notes, spent = notes + rows.created(form), spent + rows.spent(form)
+                if rows.created(form):
+                    values = rows.split(h(e["row"]))[0]
+                    note_root = values[-32:]
+
+    def test_the_same_rows_at_other_heights_keep_the_state_part(self):
+        v = self.chunks[1]
+        state = h(v["state_data"])
+        moved = [(e["height"] + 1, e["txid"], h(e["row"])) for e in v["rows"]]
+        self.assertEqual(rows.state_part(v["pool_id"], 1, h(self.chunks[0]["state"]), h(v["opening"]),
+                                         [p for _, _, p in moved]), state)
+        other = rows.records_part(v["pool_id"], 1, hashlib.sha256(state).digest(), moved)
+        self.assertNotEqual(hashlib.sha256(other).hexdigest(), v["records"])
+        self.assertEqual(rows.read_chunk(state, other), moved)
+
+    def test_damaged_parts_are_not_read(self):
+        v, w = self.chunks[1], self.chunks[2]
+        state, records = h(v["state_data"]), h(v["records_data"])
+        for damaged in (state[:-1], state + b"\0", b"NPS1" + state[4:], state[:40], state[:4] + b"\x0dc7-compact-v1" + state[18:]):
+            self.assertRaises(ValueError, rows.read_state_part, damaged)
+        for damaged in (records[:-1], records + b"\0", b"NPR1" + records[4:], records[:40]):
+            self.assertRaises(ValueError, rows.read_records_part, damaged)
+        # A records part goes with one state part only.
+        self.assertRaises(ValueError, rows.read_chunk, h(w["state_data"]), records)
+        self.assertRaises(ValueError, rows.read_chunk, state, h(w["records_data"]))
+        # A record count that is not the one of the form.
+        first = 76 + 36
+        self.assertEqual(records[first], rows.created(rows.FORMS[h(v["rows"][0]["row"])[0]]))
+        moved = records[:first] + bytes([records[first] - 1]) + records[first + 1:first + 1 + 148 * (records[first] - 1)]
+        moved += records[first + 1 + 148 * records[first]:]
+        self.assertEqual(len(rows.read_records_part(moved)["rows"]), len(v["rows"]))
+        self.assertRaises(ValueError, rows.read_chunk, state, moved)
+        self.assertNotEqual(hashlib.sha256(state[:-1] + bytes([state[-1] ^ 1])).hexdigest(), v["state"])
 
 
 if __name__ == "__main__":

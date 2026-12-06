@@ -23,7 +23,7 @@ from test_framework.util import assert_equal, assert_raises_rpc_error
 
 BASE = ['-txindex=1', '-spentindex=1', '-bypassdownload=1']
 COMPACT = {'format': 'compact'}
-FORMAT = 'c7-compact-v1'
+FORMAT = 'c7-compact-v2'
 FORMS = ['D0', 'D1', 'T1', 'T2', 'T3', 'W_partial_no_change', 'W_partial_change', 'W_full_no_change', 'J2']
 VECTORS = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', 'src', 'test', 'data', 'privacy_pool_rows.json')
 FEE = COIN // 2
@@ -69,6 +69,8 @@ def transition(label, form, root_index=7):
         'nullifiers': [filler('%s/nf/%d' % (label, i), 32) for i in range(spent(form))],
         'commitments': [filler('%s/cm/%d' % (label, i), 32) for i in range(created(form))],
         'records': [b'\x02' + filler('%s/record/%d' % (label, i), 229) for i in range(created(form))],
+        # The state openings before and after the transition, 145 bytes each.
+        'openings': filler('%s/openings' % label, 290),
         'label': label,
     }
 
@@ -78,6 +80,9 @@ def row(t):
     if t['nullifiers']:
         out += struct.pack('<I', t['root_index'])
     out += b''.join(t['nullifiers']) + b''.join(t['commitments'])
+    # The root of the note tree after the transition, the first value of the opening after it.
+    if t['commitments']:
+        out += t['openings'][145:177]
     # View tag and ephemeral key, then bytes 65..180 of the ciphertext.
     return out + b''.join(r[1:34] + r[99:214] for r in t['records'])
 
@@ -87,7 +92,7 @@ def stack(t):
     join = t['form'] == 'J2'
     nullifiers, commitments, label = t['nullifiers'], t['commitments'], t['label']
     # Profile, form, the state opening before and after, the public values and the tree paths.
-    transcript = bytes([3 if join else 2, FORMS.index(t['form'])]) + filler(label + '/openings', 290)
+    transcript = bytes([3 if join else 2, FORMS.index(t['form'])]) + t['openings']
     transcript += b''.join(nullifiers) or bytes(32)
     transcript += b''.join(commitments)
     if nullifiers:
@@ -184,10 +189,13 @@ class PrivacyPoolRowsTest(NeuraiTestFramework):
         assert_equal(rows['format'], FORMAT)
         assert 'format' not in raw
         assert_equal({k: v for k, v in rows.items() if k not in ('format', 'updates')}, {k: v for k, v in raw.items() if k != 'updates'})
+        # Every update names the block at its height in the active chain.
+        blocks = {height: node.getblockhash(height) for height in {u['height'] for u in raw['updates']}}
         for update in raw['updates']:
             assert_equal(update['txid'], thread['txids'][update['sequence']])
             assert_equal(update['height'], thread['blocks'][update['sequence']][0])
-        assert_equal(rows['updates'], [{'sequence': u['sequence'], 'txid': u['txid'], 'height': u['height'],
+            assert_equal(update['blockhash'], blocks[update['height']])
+        assert_equal(rows['updates'], [{'sequence': u['sequence'], 'txid': u['txid'], 'height': u['height'], 'blockhash': blocks[u['height']],
                                         'row': thread['rows'][u['sequence']]} for u in raw['updates']])
         return rows
 
@@ -227,7 +235,11 @@ class PrivacyPoolRowsTest(NeuraiTestFramework):
         assert_equal([v['form'] for v in vectors['rows']], FORMS)
         shared = []
         for v in vectors['rows']:
-            t = {'form': v['form'], 'root_index': v['root_index'], 'label': 'vector/' + v['form'],
+            label = 'vector/' + v['form']
+            openings = filler(label + '/openings', 290)
+            if v['note_root']:
+                openings = openings[:145] + bytes.fromhex(v['note_root']) + openings[177:]
+            t = {'form': v['form'], 'root_index': v['root_index'], 'label': label, 'openings': openings,
                  **{name: [bytes.fromhex(item) for item in v[name]] for name in ('nullifiers', 'commitments', 'records')}}
             assert_equal(row(t).hex(), v['row'])
             shared.append(t)
@@ -251,8 +263,8 @@ class PrivacyPoolRowsTest(NeuraiTestFramework):
             options = [COMPACT] if compact_page else []
             page = node.getprivacypoolupdates(pool['birth'], cursor, 7, *options)
             assert_equal([update['sequence'] for update in page['updates']], list(range(read + 1, min(read + 7, 24) + 1)))
-            assert_equal(set(page['updates'][0]), {'sequence', 'txid', 'height', 'row'} if compact_page else
-                         {'sequence', 'txid', 'wtxid', 'height', 'blockhash', 'input_index', 'spent', 'state', 'raw', 'witness'})
+            assert_equal(list(page['updates'][0]), ['sequence', 'txid', 'height', 'blockhash', 'row'] if compact_page else
+                         ['sequence', 'txid', 'wtxid', 'height', 'blockhash', 'input_index', 'spent', 'state', 'raw', 'witness'])
             read += len(page['updates'])
             cursor = page['next_cursor']
             compact_page = not compact_page

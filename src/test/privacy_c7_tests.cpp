@@ -528,15 +528,24 @@ BOOST_AUTO_TEST_CASE(compact_rows_hold_what_the_wallet_parser_reads)
     };
 
     struct Step {
-        const char* form;
+        std::string form;
         int64_t rootIndex;
     };
-    // Every form, in an order the reserve mode allows.
-    const std::vector<Step> steps = {{"D0", -1}, {"D1", -1}, {"T1", 0}, {"T2", 1}, {"T3", 2}, {"W_partial_no_change", 3},
+    // Every form, in an order the reserve mode allows. Then more transitions while the trees grow: each row
+    // must carry the note root that the world computes, and each transcript start from the world's opening.
+    const std::vector<Step> first = {{"D0", -1}, {"D1", -1}, {"T1", 0}, {"T2", 1}, {"T3", 2}, {"W_partial_no_change", 3},
                                      {"W_partial_change", 4}, {"J2", 0}, {"W_full_no_change", 5}};
+    const std::vector<std::string> next = {"T2", "D1", "J2", "T1", "W_partial_change", "T3", "W_partial_no_change", "T2", "W_full_no_change"};
     privacy::C6World world;
     std::set<std::string> covered;
-    for (const Step& step : steps) {
+    for (size_t n = 0; n < 200; ++n) {
+        Step step;
+        if (n < first.size()) {
+            step = first[n];
+        } else {
+            step.form = world.Mode() == 0 ? "D0" : next[n % next.size()];
+            step.rootIndex = step.form[0] == 'D' ? -1 : static_cast<int64_t>((7 * n) % world.Roots().size());
+        }
         const std::string form = step.form;
         const privacy::C6Leaf* leaf = config.Leaf(form);
         BOOST_REQUIRE(leaf);
@@ -553,7 +562,9 @@ BOOST_AUTO_TEST_CASE(compact_rows_hold_what_the_wallet_parser_reads)
         }
         Bytes transcript;
         std::string error;
+        const Bytes before = world.Opening();
         BOOST_REQUIRE_MESSAGE(world.Transition(event, transcript, error), form + ": " + error);
+        const Bytes after = world.Opening();
 
         std::map<std::string, Bytes> args;
         for (size_t i = 0; i < 5; ++i) {
@@ -608,13 +619,20 @@ BOOST_AUTO_TEST_CASE(compact_rows_hold_what_the_wallet_parser_reads)
             for (int i = 0; i < 4; ++i) expected.push_back(static_cast<uint8_t>(parsed.rootIndex >> (8 * i)));
         for (const Bytes32& nf : parsed.nfs) expected.insert(expected.end(), nf.begin(), nf.end());
         for (const Bytes32& cm : parsed.cms) expected.insert(expected.end(), cm.begin(), cm.end());
+        // The root of the note tree after the transition, as the world computes it.
+        if (!parsed.cms.empty()) expected.insert(expected.end(), after.begin(), after.begin() + 32);
         for (const Bytes& r : parsedRecords) {
             expected.insert(expected.end(), r.begin() + 1, r.begin() + 34);
             expected.insert(expected.end(), r.begin() + 34 + 65, r.begin() + 34 + 180);
         }
-        Bytes row;
-        BOOST_REQUIRE_MESSAGE(privacypoolrows::Extract(tx, 0, row, error), form + ": " + error);
+        Bytes row, opening;
+        BOOST_REQUIRE_MESSAGE(privacypoolrows::Extract(tx, 0, row, error, &opening), form + ": " + error);
         BOOST_CHECK_MESSAGE(row == expected, form);
+        BOOST_CHECK_MESSAGE(opening == before, form);
+        if (!parsed.cms.empty()) {
+            const Bytes32& root = world.Roots().back();
+            BOOST_CHECK(std::equal(root.begin(), root.end(), row.end() - 148 * parsedRecords.size() - 32));
+        }
         covered.insert(form);
     }
     BOOST_CHECK_EQUAL(covered.size(), 9U);

@@ -17,8 +17,8 @@
 namespace privacypoolindex {
 namespace {
 
-/** Storage schema of the records; a change empties the index. */
-const uint8_t INDEX_SCHEMA = 2;
+/** Storage schema of the records; a change empties the index. 3: rows of c7-compact-v2, chunks in two parts. */
+const uint8_t INDEX_SCHEMA = 3;
 
 const char DB_SCHEMA = 'V';
 const char DB_POSITION = 'p'; // (birth, state) -> sequence

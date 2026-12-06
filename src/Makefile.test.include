@@ -38,6 +38,7 @@ JSON_TEST_FILES = \
   test/data/silentpayment_index_vectors.json \
   test/data/privacy_c7_vectors.json \
   test/data/privacy_pool_rows.json \
+  test/data/privacy_pool_chunks.json \
   test/data/nip048_vectors.json
 
 RAW_TEST_FILES =

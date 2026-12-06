@@ -1341,14 +1341,16 @@ of them would let callers grow the index without bound.
 #### Compact rows
 
 A wallet that follows the XNA note pool reads little of each transition: the
-notes it spent (nullifiers), the notes it created (commitments), the encrypted
-record of each new note and the index of the historical root the spend was
-proved against. `options = {"format": "compact"}` makes `getprivacypoolupdates`
-return that and nothing else. The reply then has `format = "c7-compact-v1"` and
-each update is `{"sequence", "txid", "height", "row"}`. `"format": "raw"`, the
-default, gives the reply described above.
+notes it spent (nullifiers), the notes it created (commitments), the root of
+the note tree after it, the encrypted record of each new note and the index of
+the historical root the spend was proved against.
+`options = {"format": "compact"}` makes `getprivacypoolupdates` return that and
+nothing else. The reply then has `format = "c7-compact-v2"` and each update is
+`{"sequence", "txid", "height", "blockhash", "row"}`, where `blockhash` is the
+block at that height on the chain of the snapshot, as in a raw update.
+`"format": "raw"`, the default, gives the reply described above.
 
-A row takes 37 to 577 bytes, given in hex:
+A row takes 37 to 609 bytes, given in hex:
 
 | Field | Bytes | Content |
 |-------|-------|---------|
@@ -1356,22 +1358,30 @@ A row takes 37 to 577 bytes, given in hex:
 | root index | 4 | little-endian; absent in the deposits (`D0`, `D1`) |
 | nullifiers | 32 each | none in deposits, two in `J2`, otherwise one |
 | commitments | 32 each | one per created note: zero to three, fixed by the form |
+| note root | 32 | root of the note tree after the transition; only when it creates notes |
 | records | 148 each | one per commitment, in the same order |
 
-The form fixes the length of the row. A published note record takes 230 bytes:
-version (1), view tag (1), ephemeral key (32) and a ChaCha20-Poly1305
-ciphertext (196). The first 65 bytes of the plaintext are the same in every
-note of a pool (note version, domain and asset id), and the last 16 bytes of
-the ciphertext are the authentication tag. A row keeps the view tag, the
-ephemeral key and bytes 65 to 180 of the ciphertext, that is
-`record[1:34] ‖ record[99:214]`. A wallet decrypts those bytes with the
+The form fixes the length of the row. The note root is the first value of the
+state opening that the transcript of the transition commits to after it. Every
+transition that creates notes adds that root to the tree of historical roots,
+so a wallet that keeps the roots of the rows builds that tree, and the root a
+spend is proved against, without building the note tree once per transition.
+The node copies the root from the witness and computes nothing.
+
+A published note record takes 230 bytes: version (1), view tag (1), ephemeral
+key (32) and a ChaCha20-Poly1305 ciphertext (196). The first 65 bytes of the
+plaintext are the same in every note of a pool (note version, domain and asset
+id), and the last 16 bytes of the ciphertext are the authentication tag. A row
+keeps the view tag, the ephemeral key and bytes 65 to 180 of the ciphertext,
+that is `record[1:34] ‖ record[99:214]`. A wallet decrypts those bytes with the
 ChaCha20 key stream at that offset, puts back the head it already knows and
 runs the checks it runs on a whole record. The published commitment covers the
 note, the keys the wallet derives from the note cover the diversifier and the
 ephemeral key, and the view tag follows from that key. A record that was
 altered is therefore still a note the wallet does not find.
-`contrib/privacypool/privacy-c7/README.md` gives the steps and
-`src/test/data/privacy_pool_rows.json` the vectors.
+`contrib/privacypool/privacy-c7/README.md` gives the steps, and
+`src/test/data/privacy_pool_rows.json` and `privacy_pool_chunks.json` the
+vectors.
 
 Rows use the cursors, the snapshot and the page limit of the raw format, and
 the other members of the reply are the same, so a caller may change format
@@ -1392,8 +1402,9 @@ needs one that is missing. Each row is stored with the block that confirmed
 its transaction and is served only while that block is in the chain of the
 page's snapshot. Otherwise the node reads the transaction again and replaces
 the row, so rows need no undo after a reorganisation either. With rows, the
-index of a note pool takes about 55 MB per 100000 transitions. The rows of a
-pool that is not listed are read from its transactions at every call.
+index of a note pool takes 50 to 85 MB per 100000 transitions, depending on
+how far LevelDB has compacted it. The rows of a pool that is not listed are
+read from its transactions at every call.
 
 Nothing in a row proves it to the caller. A wallet binds the rows it read to
 the chain through the last one. It reads the transaction of that row
@@ -1406,9 +1417,9 @@ block: a txid does not cover witnesses. An altered record is a note the wallet
 does not find.
 
 On a thread of 100000 transitions of 14.2 kB (regtest, one machine), reading
-the whole history took 1370 calls, 2.9 GB of replies and 24 s of node CPU as
+the whole history took 1370 calls, 2.9 GB of replies and 17 s of node CPU as
 transactions without the `witness` member. As rows from the index it took 100
-calls, 77 MB and 0.8 s, and 2.8 s for a pool that is not listed.
+calls, 91 MB and 0.7 s, and 2.0 s for a pool that is not listed.
 
 #### Sealed chunks
 
@@ -1418,32 +1429,59 @@ node packs the rows of every 1024 consecutive transitions in a chunk: chunk
 `i` holds the transitions `1024 i + 1` to `1024 (i + 1)`. A chunk is sealed
 when its last transition has 150 confirmations, more than the deepest
 reorganisation a node accepts by default (`-maxreorg`). A sealed chunk has the
-same bytes on every node and for every caller, so it can be kept as a file
-and handed out by any web server.
+same bytes on every node and for every caller, so it can be kept as files and
+handed out by any web server.
 
-A chunk is a header followed by its rows. Integers are little-endian:
+A chunk has two parts, each named by the SHA-256 of its bytes, one pass,
+written as `sha256sum` prints it. The state part holds what every wallet keeps
+for as long as it follows the pool: the state of the pool before the chunk
+and, for each transition, its row without the records. The records part holds
+what a wallet reads once, to find its notes: the height, the txid and the
+records of each transition. A wallet that knows when it was created skips the
+records parts of the chunks confirmed before that.
+
+The state part. Integers are little-endian:
 
 | Field | Bytes | Content |
 |-------|-------|---------|
-| magic | 4 | `NPC1` |
-| layout | 1 + n | length and ASCII name of the row layout, `c7-compact-v1` |
+| magic | 4 | `NPS2` |
+| layout | 1 + n | length and ASCII name of the row layout, `c7-compact-v2` |
 | pool id | 32 | `pool_id` as serialized: the reverse of its hex form |
 | index | 4 | index of the chunk |
-| previous | 32 | SHA-256 of the chunk before; zeros in chunk 0 |
-| rows | 4 | number of rows that follow, 1024 |
+| previous | 32 | SHA-256 of the state part of the chunk before; zeros in chunk 0 |
+| opening | 145 | state of the pool before the first transition of the chunk |
+| rows | 4 | number of transitions that follow, 1024 |
 
-and for each row:
+and then, for each transition, its row without the records: form, root index,
+nullifiers, commitments and note root. The form fixes the length, so rows carry
+none. The records part:
+
+| Field | Bytes | Content |
+|-------|-------|---------|
+| magic | 4 | `NPR2` |
+| pool id | 32 | as in the state part |
+| index | 4 | index of the chunk |
+| state | 32 | SHA-256 of the state part of the same chunk |
+| rows | 4 | number of transitions that follow, 1024 |
+
+and for each transition:
 
 | Field | Bytes | Content |
 |-------|-------|---------|
 | height | 4 | height of the block that confirmed the transition |
 | txid | 32 | as serialized: the reverse of its hex form |
-| length | 2 | length of the row |
-| row | `length` | the compact row |
+| count | 1 | number of records, the one the form of the row asks for |
+| records | 148 each | the records of the row, in its order |
 
-A chunk is named by the SHA-256 of its bytes, one pass, written as `sha256sum`
-prints it. It takes 77 to 630 kB, and about 370 kB with the usual mix of
-forms. The header does not depend on the row layout beyond its name.
+The opening is the state that the transcript of the first transition of the
+chunk starts from, copied from its witness: the roots of the note, nullifier
+and commitment trees, their sizes, the reserve mode, and the root and size of
+the tree of historical roots. With it a wallet knows the position of every
+note of a chunk without reading the chunks before it, and can check each chunk
+on its own. The state part does not depend on where the transitions were
+confirmed: the same transitions confirmed at other heights give the same state
+part and another records part. With the usual mix of forms a state part takes
+about 123 kB and a records part about 280 kB.
 
 `getprivacypoolchunks pool ( sequence )` seals the chunks that are due and
 lists them:
@@ -1453,49 +1491,81 @@ lists them:
 | `pool_id`, `format` | the pool and the layout of its rows |
 | `rows_per_chunk`, `confirmations` | 1024 and 150 |
 | `snapshot` | the tip the reply was computed at |
-| `chunks` | number of sealed chunks |
-| `first`, `hashes` | the names of the chunks `first` to `chunks - 1` |
+| `sealed` | number of sealed chunks |
+| `first` | index of the first chunk listed |
+| `chunks` | a descriptor for each chunk from `first` to `sealed - 1` |
 | `tail_cursor` | cursor at the state after the last sealed chunk; null when no chunk is sealed |
+
+A descriptor is `{"index", "state", "records", "first_height", "last_height",
+"last_block"}`: the names of both parts, the heights of the blocks that
+confirmed the first and the last transition of the chunk, and the hash of the
+last of those blocks. Every chunk listed is on the chain of `snapshot`.
 
 `sequence` is the number of transitions the caller already has, 0 by default.
 The list starts at the chunk that holds the next one (`first = sequence /
 1024`), so a wallet that is near the tip gets a short reply and one that is
-past the last chunk an empty list. `getprivacypoolchunk pool index` returns
-`{"index", "hash", "first_sequence", "rows", "data"}`, with the bytes of a
-sealed chunk in hex. The rows after the last chunk are read with
-`getprivacypoolupdates` from `tail_cursor`, in either format.
+past the last chunk an empty list. `getprivacypoolchunk pool index part`, with
+`part` `"state"` or `"records"`, returns
+`{"index", "part", "hash", "first_sequence", "rows", "data"}`, with the bytes
+of that part of a sealed chunk in hex. The rows after the last chunk are read
+with `getprivacypoolupdates` from `tail_cursor`, in either format.
 
-`contrib/privacypool/export_chunks.py` writes every sealed chunk of a pool to
-`<directory>/<hash>.bin` and skips the ones that are already there, so it can
-run from a timer. The files are static: a chunk does not change after it was
-sealed, and a new chunk has a new name.
+`contrib/privacypool/export_chunks.py` writes both parts of every sealed chunk
+of a pool to `<directory>/<hash>.bin` and skips the ones that are already
+there, so it can run from a timer. The files are static: a part does not
+change after it was sealed, and a new part has a new name.
 
-The index keeps the hash of each sealed chunk and the block of its last
-transition. The bytes of a chunk are put together from the rows when it is
-asked for, and must have the recorded hash. A sealed chunk holds while that
-block is in the active chain. A reorganisation that reaches the rows of a
-chunk, which is deeper than a node accepts by default, makes the node take
-that chunk and the ones after it back and seal them again from the new rows,
-under other names. An index that is deleted loses nothing: the next call
-follows the thread and seals the same chunks. A transition that has no row
+For each sealed chunk the index keeps the names of both parts, the opening,
+the height of the first transition and the block of the last one. The parts
+are put together from the rows when they are asked for, and must have the
+recorded names. A sealed chunk holds while its last block is in the active
+chain, and is listed while that block has 150 confirmations. When the tip goes
+back without taking the block (`invalidateblock`, a reindex, a chain with more
+work and fewer blocks), the chunk is left out until the chain is long enough
+again, and then comes back with the same parts. A reorganisation that reaches
+the rows of a chunk, which is deeper than
+a node accepts by default, makes the node take that chunk and the ones after
+it back and seal them again from the new rows. Where the new chain confirmed
+the same transitions at other heights, the state parts keep their names and
+the records parts get new ones. An index that is deleted loses nothing: the
+next call follows the thread and seals the same chunks. An index written for
+the earlier layout (rows without the note root, chunks in one part) is emptied
+when the node starts and rebuilt the same way. A transition that has no row
 ends the chunks of its pool: the chunk that would hold it is not sealed, nor
 any after it. The chunks before it are served as usual, and the rest of the
 thread is read in the raw format.
 
 A wallet takes the list from a node it trusts, as it takes a page of rows.
-It checks every chunk it got elsewhere against the name in the list, and it
+It checks every part it got elsewhere against the names in the list, and it
 binds the rows of the chunks to the chain as it binds the rows of pages:
-through the transaction of the last row it applied.
+through the transaction of the last row it applied. The opening in a chunk
+is not a proof: it gives the position of each note and shows early a chunk
+that does not fit the ones before it. What binds the state is the opening of
+that last transaction.
 
 On the thread of 100000 transitions measured above, with 40 transitions per
 block, 91 chunks were sealed at the tip and 97 once the thread had rested for
-150 blocks: 36 MB of files of 371 kB. Sealing took 1.3 ms per chunk, once, and
-the list call 0.6 ms after that. A new wallet that had the chunks as files
-asked the node for the list and for the 6816 rows after the last chunk: 8
-calls, 5.2 MB and 0.06 s of node CPU, where pages of rows took 100 calls,
-77 MB and 0.6 s in the same run. With the thread at rest it took 2 calls and
-0.5 MB. Reading the chunks from the node took 99 calls, 73 MB and 0.4 s: hex
-doubles a chunk, and the node builds no JSON object per row.
+150 blocks: 11.9 MB of state parts and 27.2 MB of records parts. Sealing took
+1.4 ms per chunk, once, and the list call 1.5 ms after that, with a reply of
+26 kB. A new wallet that had the parts as files asked the node for the list
+and for the 6816 rows after the last chunk: 8 calls, 6.2 MB and 0.07 s of node
+CPU, and it read 11.2 MB of state parts, or 36.7 MB with the records parts.
+Pages of rows took 100 calls, 91 MB and 0.73 s in the same run. With the
+thread at rest it took 2 calls and 0.6 MB. Reading the parts from the node took
+99 calls, 29 MB and 0.22 s for the state parts, and 190 calls, 80 MB and 0.47 s
+with the records parts: hex doubles a part, and the node builds no JSON object
+per row.
+
+On a thread of one million transitions (25112 blocks), 970 chunks were sealed
+at the tip and 976 at rest: 120 MB of state parts and 274 MB of records parts.
+Sealing still took 1.5 ms per chunk, and the list call 9 ms, with a reply of
+278 kB, or 27 kB for a wallet that had nine tenths of the history. A new
+wallet that had the parts as files made the same 8 calls, 6.4 MB and 0.07 s of
+node CPU, and read 119 MB of state parts. Reading the parts from the node took
+978 calls, 245 MB and 1.8 s for the state parts, and 1948 calls, 789 MB and
+4.6 s with the records parts; pages of rows took 1000 calls, 911 MB and 7.5 s.
+A node whose index was deleted followed the thread again and sealed every
+chunk in one list call, with 22 s of node CPU.
 
 If a spending transaction has no matching successor, the method includes that
 transaction and returns `continuation = "not_found"`, a null current state and
@@ -1516,9 +1586,10 @@ byte limits, fixed snapshots, suffix-only refreshes, restart and reorg recovery.
 `test/functional/rpc_privacypool_rows.py` compares every page of rows with the
 raw page of the same cursor, for each form, and covers the index across
 restarts, its deletion and reorganisations.
-`test/functional/rpc_privacypool_chunks.py` compares every sealed chunk with
-the bytes it builds from the transitions it sent, and covers the sealing
-depth, restarts, a deleted index and a reorganisation deeper than the seal.
+`test/functional/rpc_privacypool_chunks.py` compares both parts of every
+sealed chunk with the bytes it builds from the transitions it sent, and covers
+the sealing depth, restarts, a deleted index, a reorganisation deeper than the
+seal and the same transitions confirmed again at other heights.
 `contrib/privacypool/review_c6.py` checks exact raw/witness equality and real
 reorganizations on disposable clones of previously validated C6 XNA and asset
 chains. Benchmark reports distinguish localhost measurements from deliberately

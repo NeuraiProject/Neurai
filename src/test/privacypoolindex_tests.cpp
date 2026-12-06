@@ -4,8 +4,10 @@
 
 #include "privacypoolindex.h"
 
+#include "dbwrapper.h"
 #include "test/test_neurai.h"
 #include "uint256.h"
+#include "util.h"
 
 #include <boost/test/unit_test.hpp>
 
@@ -126,7 +128,7 @@ BOOST_AUTO_TEST_CASE(rows_are_read_back_in_order_per_birth)
     std::vector<privacypoolindex::Row> rows;
     for (const int64_t sequence : {1, 2, 3, 255, 256, 257, 65536}) rows.push_back(row(sequence, static_cast<unsigned char>(sequence), 37 + sequence % 5));
     BOOST_REQUIRE(privacypoolindex::Write(poolA, {}, rows, privacypoolindex::Progress()));
-    BOOST_REQUIRE(privacypoolindex::WriteRow(poolB, row(2, 0xbb, 577)));
+    BOOST_REQUIRE(privacypoolindex::WriteRow(poolB, row(2, 0xbb, 609)));
 
     privacypoolindex::Shutdown();
     BOOST_REQUIRE(privacypoolindex::Init({TXID_A + ":3", TXID_B + ":0"}, error));
@@ -154,14 +156,14 @@ BOOST_AUTO_TEST_CASE(rows_are_read_back_in_order_per_birth)
         privacypoolindex::RowReader reader(poolB);
         BOOST_CHECK(!reader.Read(1, found));
         BOOST_REQUIRE(reader.Read(2, found));
-        BOOST_CHECK(same(found, row(2, 0xbb, 577)));
+        BOOST_CHECK(same(found, row(2, 0xbb, 609)));
         BOOST_CHECK(!reader.Read(3, found));
     }
     // A row is replaced when its sequence is written again.
-    BOOST_REQUIRE(privacypoolindex::WriteRow(poolA, row(2, 0xee, 181)));
+    BOOST_REQUIRE(privacypoolindex::WriteRow(poolA, row(2, 0xee, 213)));
     privacypoolindex::RowReader reader(poolA);
     BOOST_REQUIRE(reader.Read(2, found));
-    BOOST_CHECK(same(found, row(2, 0xee, 181)));
+    BOOST_CHECK(same(found, row(2, 0xee, 213)));
     BOOST_REQUIRE(reader.Read(3, found));
     BOOST_CHECK(same(found, rows[2]));
 }
@@ -174,13 +176,17 @@ BOOST_AUTO_TEST_CASE(sealed_chunks_are_counted_per_birth)
 
     const auto chunk = [](unsigned char fill, int32_t height) {
         privacypoolindex::Chunk out;
-        std::fill(out.hash.begin(), out.hash.end(), fill);
+        std::fill(out.state.begin(), out.state.end(), fill);
+        std::fill(out.records.begin(), out.records.end(), fill ^ 0x55);
+        out.opening.assign(145, fill ^ 0x33);
+        out.first = height - 40;
         out.height = height;
         out.block = uint256S(TXID_A);
         return out;
     };
     const auto same = [](const privacypoolindex::Chunk& a, const privacypoolindex::Chunk& b) {
-        return a.hash == b.hash && a.height == b.height && a.block == b.block;
+        return a.state == b.state && a.records == b.records && a.opening == b.opening && a.first == b.first &&
+               a.height == b.height && a.block == b.block;
     };
     uint32_t sealed = 77;
     privacypoolindex::Chunk found;
@@ -220,6 +226,35 @@ BOOST_AUTO_TEST_CASE(sealed_chunks_are_counted_per_birth)
     BOOST_REQUIRE(privacypoolindex::Init({}, error));
     BOOST_CHECK(!privacypoolindex::WriteChunk(poolA, 0, chunk(1, 1)));
     BOOST_CHECK(!privacypoolindex::ReadSealed(poolA, sealed));
+}
+
+BOOST_AUTO_TEST_CASE(an_index_of_another_schema_is_emptied)
+{
+    const COutPoint pool = Point(TXID_A, 3);
+    std::string error;
+    BOOST_REQUIRE(privacypoolindex::Init({TXID_A + ":3"}, error));
+    privacypoolindex::Chunk chunk;
+    chunk.opening.assign(145, 0x21);
+    chunk.first = 7;
+    BOOST_REQUIRE(privacypoolindex::WriteChunk(pool, 0, chunk));
+    privacypoolindex::Shutdown();
+    {
+        // The schema of an earlier version, whose chunks had one part and whose rows had no note root.
+        CDBWrapper db(GetDataDir() / "indexes" / "privacypool", 1 << 20);
+        BOOST_REQUIRE(db.Write('V', uint8_t{2}, true));
+    }
+    BOOST_REQUIRE(privacypoolindex::Init({TXID_A + ":3"}, error));
+    uint32_t sealed = 0;
+    privacypoolindex::Chunk found;
+    BOOST_CHECK(!privacypoolindex::ReadSealed(pool, sealed));
+    BOOST_CHECK(!privacypoolindex::ReadChunk(pool, 0, found));
+    // Written again, the records stay across a restart with the schema of this version.
+    BOOST_REQUIRE(privacypoolindex::WriteChunk(pool, 0, chunk));
+    privacypoolindex::Shutdown();
+    BOOST_REQUIRE(privacypoolindex::Init({TXID_A + ":3"}, error));
+    BOOST_REQUIRE(privacypoolindex::ReadChunk(pool, 0, found));
+    BOOST_CHECK(found.opening == chunk.opening && found.first == 7);
+    BOOST_CHECK(privacypoolindex::ReadSealed(pool, sealed) && sealed == 1);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

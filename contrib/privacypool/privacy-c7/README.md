@@ -13,7 +13,7 @@ This directory is the public reference. It contains:
 - an independent Python implementation (`c7_ref.py`);
 - the vector generator (`gen_c7_vectors.py`, writing `src/test/data/privacy_c7_vectors.json`);
 - the compact rows of the pool history, the chunks that pack them and their vectors (`gen_compact_rows.py`, writing
-  `src/test/data/privacy_pool_rows.json`);
+  `src/test/data/privacy_pool_rows.json` and `src/test/data/privacy_pool_chunks.json`);
 - cross-checks against libsodium and the Zcash `fpe` crate;
 - the contract framing (`c7_contract.py`) and the birth tool (`deploy_c7.py`).
 
@@ -149,24 +149,41 @@ refused. Four of them are refused for another reason: `ct-altered`, `cm-other-in
 form of the contract:
 
 ```text
-row = form (1) ‖ root index (u32le; absent in D0 and D1) ‖ nullifiers (32 each) ‖ commitments (32 each) ‖ compact records
+row = form (1) ‖ root index (u32le; absent in D0 and D1) ‖ nullifiers (32 each) ‖ commitments (32 each)
+      ‖ note root (32; only when there are commitments) ‖ compact records (148 each, one per commitment)
 ```
+
+The layout is `c7-compact-v2`, and a row takes 37 to 609 bytes. The note root is the root of the note tree after the
+transition: the first 32 bytes of the state opening that its transcript commits to after it, `transcript[147:179]`.
+The node copies it and computes nothing.
 
 The node's reader is `src/privacypoolrows.{h,cpp}`, tested by `src/test/privacypoolrows_tests.cpp` with these vectors
 and by `src/test/privacy_c7_tests.cpp` against the wallet's parser.
 
 The rows of 1024 consecutive transitions make a chunk, which the node seals once they are buried
-(`doc/covenants.md`, "Sealed chunks"). All integers are little-endian, and the pool id and the txids are stored as
-serialized, the reverse of their hex form:
+(`doc/covenants.md`, "Sealed chunks"). A chunk has two parts, each named by its SHA-256. All integers are
+little-endian, and the pool id and the txids are stored as serialized, the reverse of their hex form:
 
 ```text
-chunk = "NPC1" ‖ len(layout) (1) ‖ layout ‖ pool id (32) ‖ index (u32) ‖ SHA-256 of the chunk before (32) ‖ rows (u32)
-        ‖ for each row: height (u32) ‖ txid (32) ‖ len(row) (u16) ‖ row
+state   = "NPS2" ‖ len(layout) (1) ‖ layout ‖ pool id (32) ‖ index (u32) ‖ SHA-256 of the state part before (32)
+          ‖ opening (145) ‖ rows (u32) ‖ for each row: the row without its compact records
+records = "NPR2" ‖ pool id (32) ‖ index (u32) ‖ SHA-256 of the state part of the same chunk (32) ‖ rows (u32)
+          ‖ for each row: height (u32) ‖ txid (32) ‖ count (1) ‖ its compact records (148 each)
 ```
 
-`layout` is the name of the row layout, `c7-compact-v1`, and the first chunk has 32 zero bytes in place of a hash.
-The vectors hold two chunks that follow each other, with the rows of the nine forms: six in the first and three in
-the second. A real chunk has 1024.
+`layout` is the name of the row layout, and the state part of the first chunk has 32 zero bytes in place of a hash.
+The form fixes the length of each row and the number of its records, so neither part has a length per row; a reader
+refuses a records part whose count is not the one of the form. `opening` is the state of the pool before the first
+transition of the chunk, `transcript[2:147]` of that transition: the roots of the note, nullifier and commitment
+trees, their sizes (u32 each), the reserve mode (1) and the root and size of the tree of historical roots. The state
+part does not depend on where the transitions were confirmed: the same transitions at other heights give the same
+state part and another records part.
+
+`privacy_pool_chunks.json` holds three chunks that follow each other, four rows each and the nine forms between them,
+with the values they are made of (pool id, index, opening, rows, heights, txids) and both parts with their names. A
+real chunk has 1024 rows. Each opening is the state that the rows before it leave (note root, sizes and mode); the
+other roots are arbitrary. `read_state_part`, `read_records_part` and `read_chunk` in `gen_compact_rows.py` read the
+parts back.
 
 ## Consensus invariants
 
@@ -238,7 +255,7 @@ in git, and the wallet checks each one against the digests in the config.
 contrib/privacypool/privacy-c7/run-tests.sh
 ```
 
-The script needs Docker. It checks that both vectors files are up to date, runs the unit tests, recomputes the vectors
+The script needs Docker. It checks that the vectors files are up to date, runs the unit tests, recomputes the vectors
 with libsodium (C) and OpenSSL, and compares 216 diversifiers with the `fpe` crate used by the Zcash `orchard` crate.
 To regenerate the vectors after a deliberate change, run `python3 gen_c7_vectors.py --write` and then
 `python3 gen_compact_rows.py --write`.

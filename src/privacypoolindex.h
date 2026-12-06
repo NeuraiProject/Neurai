@@ -31,12 +31,14 @@
 // again when it is not.
 //
 // For each chunk of rows that was sealed (privacypoolrows.h) the index keeps
-// its hash and the block of its last transition:
+// the hashes of its two parts, the state of the pool before its first
+// transition, the height of that transition and the block of its last one:
 //
-//     (birth, chunk) -> hash, block
+//     (birth, chunk) -> state hash, records hash, opening, first height, last block
 //
 // The rows of a sealed chunk are buried deeper than a node reorganises, so the
-// chunk is built once. Its record holds while that block is in the chain.
+// chunk is built once. Its record holds while the block of its last transition
+// is in the chain.
 //
 // Only listed births are recorded. Any AuthScript output can be queried as a
 // birth, including every state of an existing thread, so recording whatever a
@@ -115,8 +117,11 @@ struct Row {
 
 /** A sealed chunk of rows. */
 struct Chunk {
-    uint256 hash;       //!< SHA-256 of the chunk
-    int32_t height = 0; //!< block that confirmed its last transition
+    uint256 state;                      //!< SHA-256 of its state part
+    uint256 records;                    //!< SHA-256 of its records part
+    std::vector<unsigned char> opening; //!< state of the pool before its first transition
+    int32_t first = 0;                  //!< height of the block that confirmed its first transition
+    int32_t height = 0;                 //!< block that confirmed its last transition
     uint256 block;
 
     ADD_SERIALIZE_METHODS;
@@ -124,7 +129,10 @@ struct Chunk {
     template <typename Stream, typename Operation>
     inline void SerializationOp(Stream& s, Operation ser_action)
     {
-        READWRITE(hash);
+        READWRITE(state);
+        READWRITE(records);
+        READWRITE(opening);
+        READWRITE(first);
         READWRITE(height);
         READWRITE(block);
     }
