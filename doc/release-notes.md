@@ -846,8 +846,9 @@ Build system
 - C++20 is required (was C++17): GCC 12 or later, or Clang 14 or later.
 - The GUI uses Qt 6 (6.8.3 in depends) instead of Qt 5 (5.12.11 in 1.0.7),
   with Wayland support on Linux.
-- liboqs 0.16.0 is required; `configure` fails without it. The depends system
-  builds it.
+- liboqs 0.16.0 is required, with ML-DSA and ML-KEM-768; `configure` fails
+  without it. The depends system builds it. The node checks both algorithms
+  against known-answer vectors at startup.
 - Boost 1.81 or later is required.
 - Ubuntu 24.04 is the minimum for native builds; 22.04 is no longer
   supported (build with Docker there). See [build-ubuntu.md](build-ubuntu.md)

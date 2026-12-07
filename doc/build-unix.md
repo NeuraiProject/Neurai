@@ -76,9 +76,8 @@ are usually a different version, so build it from source:
     sudo cmake --install liboqs/build
 
 The depends system builds it automatically. A liboqs built with
-`OQS_MINIMAL_BUILD` must list `KEM_ml_kem_768` besides the ML-DSA schemes:
-without it the node builds, but cannot derive, publish or use DePIN reception
-keys (PQ mode).
+`OQS_MINIMAL_BUILD` must list `KEM_ml_kem_768` besides the ML-DSA schemes
+(DePIN PQ mode); `configure` refuses one without it.
 
 
 ## Linux Distribution Specific Instructions

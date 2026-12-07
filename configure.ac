@@ -1277,6 +1277,14 @@ AC_CHECK_LIB([oqs], [PQCP_MLDSA_NATIVE_MLDSA44_C_keypair_internal],
   [AC_MSG_ERROR([liboqs seeded ML-DSA-44 key generation is unavailable. Install liboqs 0.16.0 or build via depends/.])],
   [$OQS_EXTRA_LIBS]
 )
+dnl DePIN reception keys need ML-KEM-768. A liboqs built with OQS_MINIMAL_BUILD
+dnl and without KEM_ml_kem_768 lacks this symbol; refuse it here instead of
+dnl building a node whose key operations fail.
+AC_CHECK_LIB([oqs], [OQS_KEM_ml_kem_768_keypair_derand],
+  [:],
+  [AC_MSG_ERROR([liboqs was built without ML-KEM-768 (KEM_ml_kem_768), which DePIN reception keys need. Install liboqs 0.16.0 with it or build via depends/.])],
+  [$OQS_EXTRA_LIBS]
+)
 AC_SUBST(OQS_LIBS)
 
 AC_SUBST(CRYPTO_LIBS)

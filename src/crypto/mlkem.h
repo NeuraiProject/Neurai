@@ -46,8 +46,11 @@ bool EncapsulateDerand(const std::vector<unsigned char>& ek, const unsigned char
  *  (implicit rejection), not an error: the caller authenticates what it opens. */
 bool Decapsulate(const SecureVector& dk, const std::vector<unsigned char>& ct, SecureVector& ss);
 
-/** Check the library against itself: a seeded key pair, encapsulation and decapsulation. */
-bool SanityCheck();
+/** Check the library against a known-answer vector (seeded key pair, deterministic
+ *  encapsulation, decapsulation and implicit rejection), then one encapsulation
+ *  with fresh randomness. Returns false on failure, including exceptions. Run once
+ *  during startup, after the RNG sanity check. */
+bool SanityCheck() noexcept;
 
 } // namespace mlkem768
 

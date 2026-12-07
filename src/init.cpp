@@ -17,6 +17,7 @@
 #include "checkpoints.h"
 #include "compat/sanity.h"
 #include "consensus/validation.h"
+#include "crypto/mlkem.h"
 #include "crypto/pq_sanity.h"
 #include "crypto/mcl_backend.h"
 #include "fs.h"
@@ -958,6 +959,11 @@ bool InitSanityCheck(void)
 
     if (!PQ_InitSanityCheck()) {
         InitError("Post-quantum cryptography (ML-DSA-44) sanity check failure. Check liboqs. Aborting.");
+        return false;
+    }
+
+    if (!mlkem768::SanityCheck()) {
+        InitError("Post-quantum cryptography (ML-KEM-768) sanity check failure. Check liboqs. Aborting.");
         return false;
     }
 
