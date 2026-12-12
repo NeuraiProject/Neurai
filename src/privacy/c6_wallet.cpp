@@ -171,7 +171,7 @@ public:
             m_processed = position + 1;
             m_lastCm = record.cm;
         }
-        std::sort(m_notes.begin(), m_notes.end(), [](const C6OwnedNote& a, const C6OwnedNote& b) { return a.index < b.index; });
+        // C7 scans in note-tree order and only appends, unlike C6 gap recovery.
     }
 
     const std::vector<C6OwnedNote>& Notes() const override { return m_notes; }

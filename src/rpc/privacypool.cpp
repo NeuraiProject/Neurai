@@ -18,7 +18,9 @@
 #include <boost/thread/thread.hpp>
 #include <algorithm>
 #include <limits>
+#include <list>
 #include <map>
+#include <memory>
 #include <set>
 #include <univalue.h>
 
@@ -834,6 +836,44 @@ UniValue Chunks(const JSONRPCRequest& request)
     return result;
 }
 
+// A hot part is public, immutable and named by its verified SHA-256. Cache
+// only its encoding, never the decision that it is still sealed on this chain.
+// No disk access, hashing or response serialization under the cache lock.
+class PartCache
+{
+    static constexpr size_t MAX_BYTES = 8 * 1024 * 1024;
+    using Part = std::shared_ptr<const std::string>;
+    CCriticalSection mutex;
+    std::list<std::pair<uint256, Part>> parts;
+    size_t bytes = 0;
+
+public:
+    Part Get(const uint256& hash)
+    {
+        LOCK(mutex);
+        for (auto it = parts.begin(); it != parts.end(); ++it) {
+            if (it->first != hash) continue;
+            parts.splice(parts.begin(), parts, it);
+            return parts.front().second;
+        }
+        return {};
+    }
+
+    void Put(const uint256& hash, const Part& part)
+    {
+        LOCK(mutex);
+        for (const auto& entry : parts) {
+            if (entry.first == hash) return; // Concurrent first reads.
+        }
+        parts.emplace_front(hash, part);
+        bytes += part->capacity();
+        while (bytes > MAX_BYTES) {
+            bytes -= parts.back().second->capacity();
+            parts.pop_back();
+        }
+    }
+};
+
 UniValue ChunkData(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() != 3)
@@ -874,25 +914,32 @@ UniValue ChunkData(const JSONRPCRequest& request)
     if (!InChain(chunk.height, chunk.block, sealed.tip) || (index && !InChain(before.height, before.block, sealed.tip)) ||
         !Recorded(pool, index * static_cast<int64_t>(privacypoolrows::CHUNK_ROWS), sealed.tip, rows, start))
         throw JSONRPCError(RPC_MISC_ERROR, "Chain reorganized during privacy-pool query; retry");
-    std::vector<privacypoolrows::ChunkRow> transitions;
-    std::string why;
-    if (!RowsOf(pool, start, sealed.tip, transitions, why))
-        throw JSONRPCError(RPC_DATABASE_ERROR, strprintf("Chunk %d cannot be put together again: %s", index, why));
-    std::vector<unsigned char> data;
-    if (chunk.opening.size() == privacypoolrows::OPENING_BYTES) {
-        data = state ? privacypoolrows::EncodeState(pool.id, index, before.state, chunk.opening, transitions) :
-                       privacypoolrows::EncodeRecords(pool.id, index, chunk.state, transitions);
-    }
     const uint256& hash = state ? chunk.state : chunk.records;
-    if (data.empty() || privacypoolrows::ChunkHash(data) != hash)
-        throw JSONRPCError(RPC_DATABASE_ERROR, "Chunk differs from the one that was sealed; delete the privacy pool index to rebuild it");
+    static PartCache cache;
+    auto encoded = cache.Get(hash);
+    if (!encoded) {
+        std::vector<privacypoolrows::ChunkRow> transitions;
+        std::string why;
+        if (!RowsOf(pool, start, sealed.tip, transitions, why))
+            throw JSONRPCError(RPC_DATABASE_ERROR, strprintf("Chunk %d cannot be put together again: %s", index, why));
+        std::vector<unsigned char> data;
+        if (chunk.opening.size() == privacypoolrows::OPENING_BYTES) {
+            data = state ? privacypoolrows::EncodeState(pool.id, index, before.state, chunk.opening, transitions) :
+                           privacypoolrows::EncodeRecords(pool.id, index, chunk.state, transitions);
+        }
+        if (data.empty() || privacypoolrows::ChunkHash(data) != hash)
+            throw JSONRPCError(RPC_DATABASE_ERROR, "Chunk differs from the one that was sealed; delete the privacy pool index to rebuild it");
+        encoded = std::make_shared<const std::string>(HexStr(data));
+        cache.Put(hash, encoded);
+    }
+    CheckSnapshot(sealed.tip);
     UniValue result(UniValue::VOBJ);
     result.pushKV("index", index);
     result.pushKV("part", part.get_str());
     result.pushKV("hash", privacypoolrows::ChunkHashHex(hash));
     result.pushKV("first_sequence", index * static_cast<int64_t>(privacypoolrows::CHUNK_ROWS) + 1);
     result.pushKV("rows", static_cast<int64_t>(privacypoolrows::CHUNK_ROWS));
-    result.pushKV("data", HexStr(data));
+    result.pushKV("data", *encoded);
     return result;
 }
 } // namespace

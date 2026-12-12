@@ -9,6 +9,7 @@
 #include "privacy/publication.h"
 
 #include <algorithm>
+#include <iterator>
 
 namespace privacy {
 
@@ -143,13 +144,12 @@ bool IndexedTree::Contains(const Bytes32& value) const
 
 bool IndexedTree::Insert(const Bytes32& value, Bytes& witness)
 {
-    if (IsZero(value) || !IsCanonicalField(value) || m_entries.size() >= 0xffffffffu || Contains(value)) return false;
+    if (IsZero(value) || !IsCanonicalField(value) || m_entries.size() >= 0xffffffffu) return false;
     // Predecessor: the largest stored value below the new one (big-endian bytes
     // compare like the integers they encode).
-    size_t index = 0;
-    for (size_t i = 0; i < m_entries.size(); ++i) {
-        if (m_entries[i].value < value && m_entries[index].value < m_entries[i].value) index = i;
-    }
+    const auto at = m_values.lower_bound(value);
+    if (at != m_values.end() && at->first == value) return false;
+    const uint32_t index = at == m_values.begin() ? 0 : std::prev(at)->second;
     const Entry pred = m_entries[index];
     const uint32_t next = static_cast<uint32_t>(m_entries.size());
     if (!IsZero(pred.next) && !(value < pred.next)) return false;
@@ -163,7 +163,7 @@ bool IndexedTree::Insert(const Bytes32& value, Bytes& witness)
     m_tree.Set(static_cast<uint32_t>(index), Leaf(m_entries[index]));
     for (const Bytes32& node : m_tree.Path(next)) Append(witness, node);
     m_entries.push_back({value, pred.next, pred.nextIndex});
-    m_values.insert(value);
+    m_values.emplace_hint(at, value, next);
     m_tree.Set(next, Leaf(m_entries.back()));
     return true;
 }

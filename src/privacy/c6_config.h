@@ -34,7 +34,7 @@ struct C6Artifact {
 struct C6Config {
     std::string profile;
     bool c7 = false;        //!< profile C7-XNA-TEST-v1
-    bool pinned = false;    //!< C7: identity, emission and commitment are pinned in this build
+    bool pinned = false;    //!< C7: instance, birth and proving bundle match this build
     std::string identity;   //!< state thread identity, e.g. C6TEST261004A#POOL
     std::string network;    //!< "testnet"
     Bytes32 genesis{};      //!< genesis hash, internal byte order (manifest.network)

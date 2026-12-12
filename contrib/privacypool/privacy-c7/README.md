@@ -49,7 +49,7 @@ Birth rules, all checked by wallets:
 - output 0 is the state;
 - output 1 sends `NAME!` to the network's global burn address, so the creator keeps no power over the name;
 - the root `NAME` is issued as non-reissuable;
-- each wallet release pins `{identity, emission outpoint, commitment}` per network. Everything else (domain, ctx,
+- the Qt release pins the identity, emission outpoint, commitment, birth outpoint and proving bundle per network. Everything else (domain, ctx,
   leaves, commitment) is recomputed from public data.
 
 ## Keys
@@ -204,16 +204,32 @@ The contract changes only the publication framing (`c7_contract.py`):
 `NIP/bench/nip043_v3_scripts.py`). These are not published yet.
 
 `deploy_c7.py` makes a verifiable birth on testnet or regtest. It needs a node with a funded wallet: on testnet, about
-1013 XNA (1000 for the root asset, 10 for the UNIQUE, and a 2 XNA birth coin, 1.9 of which comes back).
+1013 XNA including a margin for fees. The tool asks for change from the UNIQUE issuance to a fresh wallet address.
+If there is exactly one plain change output there of at least 2 XNA, that output funds the birth. Otherwise it sends
+a separate 2 XNA coin. The birth pays 0.1 XNA and returns the remainder to another new address. The tool decodes
+the signed transaction and checks its inputs and outputs before admission and broadcast.
 
 ```sh
 python3 deploy_c7.py --rpc-config rpc.json --name C7TEST1023A --out out/
 ```
 
-Without the C6 constructors, `--leaf-template` takes the contract from a pinned C7 config:
+For the published checkout, use the bundled `c7-testnet.json` template. The tool pins the canonical JSON of
+its manifest and deployment and the C6 TEST verifying-key digests and artifact metadata independently. A new
+template or key set requires a reviewed pin update. Use an unused name and a different output directory for
+each invocation. This first invocation checks the node, name, template and optional local artifacts without
+generating addresses, issuing assets or sending transactions.
 
 ```sh
-python3 deploy_c7.py --rpc-config rpc.json --name C7TEST1106A --out out/ --leaf-template c7-testnet.json
+python3 deploy_c7.py --rpc-config rpc.json --name C7TEST00001 --out checks/ \
+  --leaf-template c7-testnet.json --artifacts-dir /path/to/test-files --preflight-only
+```
+
+The artifact check covers all six pairs of WASM and zkey files, including J2. Omit `--artifacts-dir` on an
+index-only host without those files. Preflight cannot guarantee funds, future confirmations or index readiness.
+The following command **spends test coins** and creates a new instance.
+
+```sh
+python3 deploy_c7.py --rpc-config rpc.json --name C7TEST00001 --out out/ --leaf-template c7-testnet.json
 ```
 
 A leaf depends on its instance only through the context, pushed once, and the pool name, pushed four times. The name
@@ -226,7 +242,16 @@ on the name length. The other leaves differ only in the C7 publication framing.
 `rpc.json` takes `{"url": "http://host:port", "user": "...", "password": "..."}` or `{"port": n, ...}` for a local
 node.
 
-It prints the pin `{identity, emission, commitment}` and writes `c7-testnet.json`. For neurai-qt, the `privacy-c7`
+The report includes `identity`, `emission`, `commitment`, `birth` and `provingBundle`. The latter hashes, in
+D, T1, T2, T3, W, J2 order, each raw VK digest followed by the WASM and zkey lengths (u64le) and raw SHA-256
+digests, length before digest for each file. A successful deployment also writes the network configuration
+and `pool-index.conf`. Merge those three index settings into the service node's matching network configuration.
+Enabling transaction and spent indexes on an existing data directory may require `-reindex`. Restart, check
+`getprivacypoolinfo` and `getprivacypoolchunks` against the birth, then fetch the compact tail. The first chunk
+requires 1024 transitions and 150 confirmations. A new pool has an empty list. Keep the node RPC private.
+See the [service benchmark](../bench/README.md#c7-service-startup).
+
+For testnet the config file is `c7-testnet.json`. For neurai-qt, the `privacy-c7`
 folder holds that config and the C6 proving files (`D`, `T1`, `T2`, `T3`, `W` `.wasm` and `.zkey`). Until the pin is
 added to `C7Pins()` in `src/privacy/c6_config.cpp`, the wallet loads the instance only with `-privacypoolunpinned`,
 and shows that it is not pinned.

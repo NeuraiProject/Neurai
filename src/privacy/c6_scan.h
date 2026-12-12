@@ -58,7 +58,7 @@ public:
 
     /** Brings the state to the active tip; restarts from birth after a reorg.
      *  progress(height, tip) may return false to cancel. */
-    bool Update(std::string& error, const std::function<bool(int, int)>& progress = {});
+    bool Update(std::string& error, const std::function<bool(int, int)>& progress = {}, bool* replayed = nullptr);
     const C6PoolState& State() const { return m_state; }
     bool Ready() const { return m_ready; }
     /** Newest historical root with at least two confirmations, or -1. */

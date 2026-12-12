@@ -66,3 +66,27 @@ call. `regtest_pages.py` logs the remaining steps through the test framework.
 
 Times are taken on one persistent connection to localhost. They cover the request and the reply, so they
 include TCP effects such as delayed acknowledgements, and they leave out JSON parsing in the client.
+
+## C7 service startup
+
+Run from the root of a Linux build with a wallet and functional tests. The benchmark uses its own temporary
+regtest node, an ephemeral RPC cookie and test funds. It checks preflight and a rejected template, creates
+five independent C7 pools and restarts the node with the last pool's generated index settings. If the public
+test files are installed beside the template it checks them too. A separate synthetic thread measures the
+first seal, hot reads, process CPU, peak RSS and page sizes. The synthetic rows exercise transport only.
+Private keys and viewing keys are never sent to the history service.
+
+```sh
+python3 contrib/privacypool/bench/regtest_c7.py --srcdir "$PWD/src"
+NEURAI_C7_SCAN_BENCH=1 src/test/test_neurai -t privacy_c7_tests/scan_foreign_records -l message
+NEURAI_C7_TEST_DIR=/path/to/test-files src/test/test_neurai -t privacy_c7_tests/c7_test_proofs -l message
+```
+
+The last command needs the published C7 testnet JSON and the public TEST proving files for D, T2 and W.
+It creates and verifies real proofs, builds the transactions and replays their state transitions locally.
+The two spends are alternatives on one deposit. It does not submit them to a node. The scan benchmark
+repeats the nine fixed records 1000 times under a foreign account.
+
+The node caches up to 8 MiB of verified public chunk encodings per process. Queries still check pool membership,
+seal depth, active-chain ancestry and the captured tip. A cache miss rebuilds the part and checks its digest.
+The cache does not persist across restarts. It affects neither compact tail queries nor consensus.

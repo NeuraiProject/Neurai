@@ -7,6 +7,7 @@
 
 #include "privacy/primitives.h"
 
+#include <map>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -65,7 +66,7 @@ private:
     Bytes32 Leaf(const Entry& entry) const;
     std::string m_kind;
     std::vector<Entry> m_entries;
-    std::set<Bytes32> m_values;
+    std::map<Bytes32, uint32_t> m_values; //!< value to insertion index, excluding sentinel zero
     SparseTree m_tree;
 };
 

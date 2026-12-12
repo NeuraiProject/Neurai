@@ -9,6 +9,7 @@
 
 #include "crypto/public_tree_transition.h"
 #include "hash.h"
+#include "privacy/c6_ops.h"
 #include "privacy/c6_scan.h"
 #include "privacy/c6_wallet.h"
 #include "privacy/c6_world.h"
@@ -24,6 +25,9 @@
 #include <univalue.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <set>
@@ -636,6 +640,145 @@ BOOST_AUTO_TEST_CASE(compact_rows_hold_what_the_wallet_parser_reads)
         covered.insert(form);
     }
     BOOST_CHECK_EQUAL(covered.size(), 9U);
+}
+
+BOOST_AUTO_TEST_CASE(scan_foreign_records)
+{
+    const UniValue v = ReadVectors();
+    std::array<uint8_t, 64> root{42};
+    std::string reason;
+    auto foreign = Account::Create(root.data(), NzkFamily::ECDSA, 0, VectorInstance(v), reason);
+    BOOST_REQUIRE_MESSAGE(foreign, reason);
+    std::vector<std::pair<Bytes, Bytes32>> records;
+    for (const auto& note : v["notes"].getValues())
+        records.emplace_back(FromHex(note["record"]), Fixed<Bytes32>(note["cm"]));
+    const int rounds = std::getenv("NEURAI_C7_SCAN_BENCH") ? 1000 : 1;
+    const auto start = std::chrono::steady_clock::now();
+    size_t accepted = 0;
+    for (int i = 0; i < rounds; ++i) {
+        for (const auto& [record, cm] : records) {
+            OwnedNote owned;
+            if (ScanFull(record, cm, *foreign, owned, reason)) ++accepted;
+        }
+    }
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    BOOST_CHECK_EQUAL(accepted, 0U);
+    BOOST_TEST_MESSAGE(rounds * records.size() << " foreign records, ms "
+                       << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+}
+
+BOOST_AUTO_TEST_CASE(indexed_tree_predecessors)
+{
+    privacy::IndexedTree tree("cm");
+    Bytes witness;
+    BOOST_CHECK(!tree.Insert(Bytes32{}, witness));
+    // Ascending, descending and interleaved insertions, including a duplicate.
+    for (const auto& [value, predecessor] : std::vector<std::pair<int, int>>{
+             {5, 0}, {8, 1}, {3, 0}, {1, 0}, {7, 1}, {6, 1}, {4, 3}, {9, 2}}) {
+        const auto field = privacy::FieldFromU64(value);
+        BOOST_REQUIRE(tree.Insert(field, witness));
+        BOOST_CHECK(tree.Contains(field));
+        BOOST_REQUIRE(witness.size() >= 4);
+        BOOST_CHECK(std::equal(witness.begin(), witness.begin() + 4, privacy::U32LE(predecessor).begin()));
+        BOOST_CHECK(!tree.Insert(field, witness));
+    }
+    BOOST_CHECK_EQUAL(HexOf(tree.Root()), "2fab05066bc36b6c643da49c2d725905d7a4ae7fc493a31d33b873a104633c13");
+}
+
+// Optional integration run with the separately distributed public TEST keys.
+// No user wallet, RPC connection or broadcast. Each spend is an independent
+// candidate on the same deposit, not a sequence of accepted transactions.
+BOOST_AUTO_TEST_CASE(c7_test_proofs)
+{
+    const char* dir = std::getenv("NEURAI_C7_TEST_DIR");
+    if (!dir) {
+        BOOST_TEST_MESSAGE("Set NEURAI_C7_TEST_DIR to run the C7 proving benchmark");
+        return;
+    }
+    auto read = [dir](const std::string& name) {
+        std::ifstream in(std::string(dir) + "/" + name, std::ios::binary);
+        BOOST_REQUIRE_MESSAGE(in, name);
+        return Bytes(std::istreambuf_iterator<char>(in), {});
+    };
+    const Bytes json = read("c7-testnet.json");
+    privacy::C6Config config;
+    std::string error;
+    BOOST_REQUIRE_MESSAGE(privacy::LoadC6Config(std::string(json.begin(), json.end()), config, error), error);
+    BOOST_REQUIRE(config.c7 && config.pinned);
+    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
+             {HexOf(config.artifacts.at("D").wasmSha256), std::string(64, '0')},
+             {"a226e8ebc29d663fa25a0145d8d20743fdd5c38c348b531f516af29a6114457d:0", std::string(64, '0') + ":0"},
+             {"D.wasm", "../D.wasm"}, {"117931", "117931.5"}}) {
+        std::string altered(json.begin(), json.end());
+        const auto pos = altered.find(from);
+        BOOST_REQUIRE(pos != std::string::npos);
+        altered.replace(pos, from.size(), to);
+        privacy::C6Config invalid;
+        std::string reason;
+        BOOST_CHECK(!privacy::LoadC6Config(altered, invalid, reason));
+        BOOST_CHECK(!invalid.pinned);
+    }
+    std::array<uint8_t, 64> root{1};
+    auto pool = privacy::OpenPoolAccount(config, root.data(), NzkFamily::ECDSA, error);
+    BOOST_REQUIRE_MESSAGE(pool, error);
+    privacy::Recipient self;
+    BOOST_REQUIRE_MESSAGE(pool->SelfRecipient(self, error), error);
+    using Clock = std::chrono::steady_clock;
+    privacy::C6PoolState state;
+    state.opening = config.anchorOpening;
+    state.statePoint = COutPoint(uint256(std::vector<unsigned char>(config.anchorTxid.begin(), config.anchorTxid.end())), 0);
+    auto prove = [&](const privacy::C6Prepared& op) {
+        const auto& files = config.artifacts.at(op.operation);
+        const Bytes wasm = read(files.wasm);
+        Bytes key = read(files.zkey);
+        BOOST_REQUIRE(privacy::Sha256(wasm) == files.wasmSha256 && privacy::Sha256(key) == files.zkeySha256);
+        privacy::ProvingKey pk;
+        BOOST_REQUIRE_MESSAGE(privacy::LoadProvingKey(std::move(key), pk, error), error);
+        std::array<uint8_t, 128> proof{};
+        std::map<std::string, Clock::time_point> times;
+        auto stage = [&](const std::string& name) { times[name] = Clock::now(); };
+        BOOST_REQUIRE_MESSAGE(privacy::ProveC6(config, op, wasm, pk, proof, error, stage), error);
+        stage("end");
+        auto ms = [&](const char* a, const char* b) {
+            return std::chrono::duration<double, std::milli>(times[b] - times[a]).count();
+        };
+        BOOST_TEST_MESSAGE(op.operation << " witness/prove/verify ms " << ms("witness", "proving") << " / "
+                           << ms("proving", "verifying") << " / " << ms("verifying", "end"));
+        CMutableTransaction tx;
+        std::string form;
+        int fundingInput;
+        BOOST_REQUIRE_MESSAGE(privacy::BuildC6Transaction(config, state, op, proof, tx, fundingInput, form, error), error);
+        auto replay = state;
+        BOOST_REQUIRE_MESSAGE(privacy::ApplyC6Transition(config, replay, CTransaction(tx), 2, error), error);
+        if (op.operation == "D") state = std::move(replay);
+        else BOOST_CHECK(replay.world.IsSpent(op.nfs.front()));
+    };
+    const uint64_t unit = privacy::C6_QUANTUM, fee = config.fees.at("D").front();
+    privacy::C6Prepared deposit;
+    BOOST_REQUIRE_MESSAGE(privacy::PrepareC6Deposit(config, self, 4 * unit, fee, COutPoint(uint256S("01"), 0),
+                                                    4 * unit + fee, deposit, error), error);
+    prove(deposit);
+    const auto& created = deposit.created.front();
+    pool->Update(state.records);
+    BOOST_REQUIRE_EQUAL(pool->Notes().size(), 1U);
+    privacy::C6Spend spend;
+    spend.note = pool->Notes().front().note;
+    privacy::SparseSnapshot({created.cm}, 1, 0, spend.root, spend.path);
+    Bytes32 secret;
+    privacy::Recipient change;
+    BOOST_REQUIRE_MESSAGE(pool->SpendKeysFor(pool->Notes().front(), secret, change, error), error);
+    spend.changeTo = change;
+    privacy::C6Prepared op;
+    BOOST_REQUIRE_MESSAGE(privacy::PrepareC6Transfer(config, spend, secret, {{self, unit}}, fee, op, error), error);
+    prove(op);
+    Bytes payout(25, 0);
+    payout[0] = 0x76;
+    payout[1] = 0xa9;
+    payout[2] = 20;
+    payout[23] = 0x88;
+    payout[24] = 0xac;
+    BOOST_REQUIRE_MESSAGE(privacy::PrepareC6Withdrawal(config, spend, secret, unit, fee, payout, op, error), error);
+    prove(op);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

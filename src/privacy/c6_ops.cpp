@@ -401,7 +401,9 @@ bool ProveC6(const C6Config& config, const C6Prepared& prepared, const std::vect
         return false;
     }
     if (stage) stage("witness");
-    std::vector<FieldLE> witness;
+    struct PrivateWitness : std::vector<FieldLE> {
+        ~PrivateWitness() { for (auto& wire : *this) Wipe(wire); }
+    } witness;
     if (!ComputeWitness(wasm, prepared.inputs, witness, error)) return false;
     if (witness.size() <= prepared.publics.size() || key.nPublic != prepared.publics.size()) {
         error = "circuit does not match the operation";
@@ -416,7 +418,6 @@ bool ProveC6(const C6Config& config, const C6Prepared& prepared, const std::vect
     if (stage) stage("proving");
     Groth16Proof result;
     if (!ProveGroth16(key, witness, result, error)) return false;
-    for (FieldLE& wire : witness) Wipe(wire);
     if (stage) stage("verifying");
     Bytes inputs;
     for (const Bytes32& value : prepared.publics) Append(inputs, value);

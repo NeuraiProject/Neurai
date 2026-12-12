@@ -36,6 +36,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from decimal import Decimal
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -48,6 +49,36 @@ PROFILE = "C7-XNA-TEST-v1"
 OPERATIONS = ("D", "T1", "T2", "T3", "W", "J2")
 BURN = {"test": "tBURNXXXXXXXXXXXXXXXXXXXXXXXVZLroy", "regtest": "tBURNXXXXXXXXXXXXXXXXXXXXXXXVZLroy"}
 NETWORK_NAME = {"test": "testnet", "regtest": "regtest"}
+
+
+# Independent pins for the published TEST bundle. Checking only digests
+# supplied by the same input file would establish consistency, not provenance.
+TEST_KEYS_SHA256 = "8d45d64f24f8ce3cbf7bc739665388a8dcb0459aa7b3d6aa3c0a410e1ed91834"
+TEST_TEMPLATE_SHA256 = "1afea447f0f30f6fca0e5fc65916b914456b5f62450c9f6b83e624491f590477"
+
+
+def fingerprint(parts):
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def proving_bundle(c6):
+    """Same fixed-width encoding and operation order as C7Pins in c6_config.cpp."""
+    digest = hashlib.sha256()
+    for op in OPERATIONS:
+        digest.update(bytes.fromhex(c6["manifest"]["vk_sha256"][op]))
+        for ext in ("wasm", "zkey"):
+            metadata = c6["artifacts"]["files"][op + "." + ext]
+            digest.update(struct.pack("<Q", metadata["bytes"]))
+            digest.update(bytes.fromhex(metadata["sha256"]))
+    return digest.hexdigest()
+
+
+def funding_coin(issuance, pay):
+    # Only use a plain XNA change output to our explicitly requested address.
+    # Require at least 2 XNA so the original fee and minimum change still hold.
+    candidates = [(v["n"], int(v["value"] * COIN)) for v in issuance["vout"]
+                  if v["scriptPubKey"]["hex"] == pay.hex() and v["value"] >= 2]
+    return candidates[0] if len(candidates) == 1 else None
 
 
 class RPC:
@@ -66,7 +97,7 @@ class RPC:
         except urllib.error.HTTPError as e:
             response = e
         with response:
-            reply = json.load(response)
+            reply = json.load(response, parse_float=Decimal) if method in ("getrawtransaction", "decoderawtransaction") else json.load(response)
         if reply.get("error"):
             raise RuntimeError(method + ": " + str(reply["error"]))
         return reply["result"]
@@ -96,12 +127,13 @@ def commitment(leaves):
     return tagged("NeuraiAuthScript", b"\x04\x00" + tree(sorted(leaves, key=lambda l: l["form"])))
 
 
-def template_contract(path, vks, identity, ctx):
+def template_contract(t, vks, identity, ctx):
     """Contract of a new instance from a pinned C7 config (see --leaf-template).
     Returns (commitment, leaves, opening, state script)."""
-    t = json.loads(path.read_text())
     t = t.get("config", t)
     manifest, deployment = t["manifest"], t["deployment"]
+    if fingerprint([manifest, deployment]) != TEST_TEMPLATE_SHA256:
+        raise ValueError("leaf template: not the published C7 test template")
     if manifest.get("profile") != PROFILE or deployment.get("kind") != "xna":
         raise ValueError("leaf template: a C7 XNA config is required")
     if any(bytes.fromhex(manifest["vks"][op]) != vks[op] for op in OPERATIONS):
@@ -134,13 +166,15 @@ def main():
     p.add_argument("--rpc-config", type=Path, required=True, help='{"port": n, "user": "...", "password": "..."}')
     p.add_argument("--name", required=True, help="fresh root asset name, e.g. C7TEST1022A")
     p.add_argument("--out", type=Path, required=True, help="new directory for the config and the report")
+    p.add_argument("--preflight-only", action="store_true", help="check the deployment inputs without issuing or sending")
+    p.add_argument("--artifacts-dir", type=Path, help="verify the local TEST witness and proving files before issuance")
     p.add_argument("--c6-config", type=Path, default=HERE.parent / "privacy-c6/c6-testnet.json",
                    help="C6 pool config: source of the verifying keys and proving file pins")
     p.add_argument("--repo-root", type=Path, default=HERE.parents[2], help="checkout with scripts/ and NIP/bench/")
     p.add_argument("--leaf-template", type=Path,
                    help="pinned C7 config whose leaves are rewritten for this instance, instead of the C6 constructors")
     a = p.parse_args()
-    if not a.name.isalnum() or not a.name.isupper() or not 3 <= len(a.name) <= 20:
+    if not a.name.isascii() or not a.name.isalnum() or not a.name.isupper() or not 3 <= len(a.name) <= 20:
         raise ValueError("root name: 3 to 20 upper-case letters and digits")
     a.out.mkdir(parents=True, exist_ok=False)
     Contract, j = (None, None) if a.leaf_template else c7_contract.load(a.repo_root)
@@ -200,27 +234,42 @@ def main():
         report["nodeVersion"] = node.call("getnetworkinfo")["subversion"]
         c6 = json.loads(a.c6_config.read_text())
         c6 = c6.get("config", c6)
+        check("published TEST verifying keys and proving file pins",
+              fingerprint([c6["manifest"]["vk_sha256"], c6["artifacts"]]) == TEST_KEYS_SHA256)
         vks = {op: bytes.fromhex(c6["manifest"]["vks"][op]) for op in OPERATIONS}
         check("C6 verifying keys match their pins",
               all(hashlib.sha256(vks[op]).hexdigest() == c6["manifest"]["vk_sha256"][op] for op in OPERATIONS))
+        if a.artifacts_dir:
+            for op in OPERATIONS:
+                for kind in ("wasm", "zkey"):
+                    name = c6["artifacts"]["forms"][op][kind]
+                    expected = c6["artifacts"]["files"][name]
+                    path = a.artifacts_dir / name
+                    digest = hashlib.sha256()
+                    with path.open("rb") as f:
+                        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                            digest.update(chunk)
+                    check("verified " + name, path.stat().st_size == expected["bytes"] and
+                          digest.hexdigest() == expected["sha256"])
         if a.leaf_template:
             # Everything but the context is checked before any coin is spent.
-            template_contract(a.leaf_template, vks, a.name + "#POOL", bytes(32))
+            template_data = json.loads(a.leaf_template.read_text())
+            template_contract(template_data, vks, a.name + "#POOL", bytes(32))
             check("leaf template rebuilds its pinned commitment", True)
             report["leafTemplate"] = str(a.leaf_template)
-        try:
-            existing = bool(node.call("getassetdata", a.name))
-        except RuntimeError as e:
-            if "not found" not in str(e).lower() and "exist" not in str(e).lower():
-                raise
-            existing = False
-        check("fresh root asset name", not existing)
+        check("fresh root asset name", not node.call("getassetdata", a.name))
+        burn = BURN[chain]
+        check("global burn address is valid here", node.call("validateaddress", burn)["isvalid"])
+        if a.preflight_only:
+            report.update(phase="preflight-complete", success=True)
+            save()
+            return
+
         address = node.call("getnewaddress", "", "legacy")
         pay = bytes.fromhex(node.call("validateaddress", address)["scriptPubKey"])
-
         # 1. Root (non-reissuable) and UNIQUE.
         sent("root-issuance", "issue", a.name, 1, address, "", 0, False)
-        issuance = sent("unique-issuance", "issueunique", a.name, ["POOL"], None, address)
+        issuance = sent("unique-issuance", "issueunique", a.name, ["POOL"], None, address, address)
         identity = a.name + "#POOL"
         owner = a.name + "!"
         emission = [v for v in issuance["vout"] if v["scriptPubKey"].get("asset", {}).get("name") == identity]
@@ -233,7 +282,7 @@ def main():
         asset = c7_ref.xna_asset_id()
         ctx = c7_ref.pool_context(domain, asset)
         if a.leaf_template:
-            C, rows, opening, state = template_contract(a.leaf_template, vks, identity, ctx)
+            C, rows, opening, state = template_contract(template_data, vks, identity, ctx)
             # A rewrite changes no opcode, so the template's operation counts hold.
             check("nine leaves within the script size limit",
                   len(rows) == 9 and all(len(r["script"]) <= 10000 for r in rows))
@@ -250,23 +299,33 @@ def main():
         check("leaves rebuild the commitment", commitment(rows) == C)
 
         # 3. Birth: state, burn of NAME!, change.
-        funding = sent("birth-funding", "sendtoaddress", address, 2)
-        coins = [v for v in funding["vout"] if round(v["value"] * COIN) == 2 * COIN and v["scriptPubKey"]["hex"] == pay.hex()]
-        check("one exact birth funding coin", len(coins) == 1)
-        burn = BURN[chain]
-        check("global burn address is valid here", node.call("validateaddress", burn)["isvalid"])
+        funding = issuance
+        coin = funding_coin(issuance, pay)
+        if coin is None:
+            funding = sent("birth-funding", "sendtoaddress", address, 2)
+            coins = [v for v in funding["vout"] if v["value"] == 2 and v["scriptPubKey"]["hex"] == pay.hex()]
+            coin = (coins[0]["n"], 2 * COIN) if len(coins) == 1 else None
+            check("one exact birth funding coin", coin is not None and coin[1] == 2 * COIN)
+        funding_vout, funding_value = coin
+        report["funding"] = "issuance-change" if funding is issuance else "separate"
         template = node.call("decoderawtransaction", node.call("createrawtransaction", [], {burn: {"transfer": {owner: 1}}}))
         burn_script = bytes.fromhex(template["vout"][0]["scriptPubKey"]["hex"])
-        points = [(issuance["txid"], emission_vout), (issuance["txid"], owner_vout), (funding["txid"], coins[0]["n"])]
+        points = [(issuance["txid"], emission_vout), (issuance["txid"], owner_vout), (funding["txid"], funding_vout)]
         raw = struct.pack("<I", 3) + compact(len(points))
         raw += b"".join(bytes.fromhex(t)[::-1] + struct.pack("<I", n) + b"\x00" + b"\xff" * 4 for t, n in points)
-        outputs = [(0, state), (0, burn_script), (190_000_000, pay)]
+        change = bytes.fromhex(node.call("validateaddress", node.call("getnewaddress", "", "legacy"))["scriptPubKey"])
+        outputs = [(0, state), (0, burn_script), (funding_value - COIN // 10, change)]
         raw += compact(len(outputs)) + b"".join(struct.pack("<Q", v) + compact(len(s)) + s for v, s in outputs)
         # Version 3 without reference inputs: no vrefin field (NIP-014 flag 2 is
         # unset), so the lock time follows the outputs.
         raw += bytes(4)
         signed = node.call("signrawtransaction", raw.hex())
         check("birth signatures complete", signed["complete"])
+        decoded = node.call("decoderawtransaction", signed["hex"])
+        check("signed birth preserves all inputs, outputs and the 0.1 XNA fee",
+              [(v["txid"], v["vout"]) for v in decoded["vin"]] == points and
+              [(v["value"] * COIN, bytes.fromhex(v["scriptPubKey"]["hex"]))
+               for v in decoded["vout"]] == outputs)
         (a.out / "birth.hex").write_text(signed["hex"] + "\n")
         accept = node.call("testmempoolaccept", [signed["hex"]])[0]
         report["birthAdmission"] = accept
@@ -296,7 +355,12 @@ def main():
         (a.out / name).write_text(json.dumps({"enabled": True, "testOnly": True, "config": config}, indent=2) + "\n")
         report.update(identity=identity, emission=deployment["emission"], birth=birth["txid"], height=block["height"],
                       domain=domain.hex(), context=ctx.hex(), commitment=C.hex(), config=name,
-                      pin={"identity": identity, "emission": deployment["emission"], "commitment": C.hex()})
+                      pin={"identity": identity, "emission": deployment["emission"], "commitment": C.hex(),
+                           "birth": deployment["anchor"]["outpoint"], "provingBundle": proving_bundle(c6)})
+        # Service operators can add these lines to the network-specific config.
+        # Keep RPC credentials and wallet settings out of deployment outputs.
+        (a.out / "pool-index.conf").write_text(
+            "txindex=1\nspentindex=1\nprivacypoolindex=" + deployment["anchor"]["outpoint"] + "\n")
         report["phase"] = "confirmed-birth"
         report["success"] = True
         save()

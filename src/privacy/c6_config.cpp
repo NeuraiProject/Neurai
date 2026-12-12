@@ -11,6 +11,7 @@
 #include <univalue.h>
 
 #include <algorithm>
+#include <charconv>
 #include <functional>
 
 namespace privacy {
@@ -27,6 +28,8 @@ struct C7Pin {
     const char* identity;
     const char* emission; //!< "txid:vout"
     const char* commitment;
+    const char* birth;
+    const char* provingBundle;
 };
 const std::vector<C7Pin>& C7Pins()
 {
@@ -34,7 +37,9 @@ const std::vector<C7Pin>& C7Pins()
         // Born on the testnet restarted on 2026-11-05, at height 1547, birth
         // a226e8ebc29d663fa25a0145d8d20743fdd5c38c348b531f516af29a6114457d.
         {"testnet", "C7TEST1106A#POOL", "a2b016cd54fa1675ffd06deeb7cf3a7ac9541f83272a692449e343afa55af4b6:3",
-         "c5ea4bd1506d6b951348263d171d92c490421575aa3c8b3def0defc823f4b762"},
+         "c5ea4bd1506d6b951348263d171d92c490421575aa3c8b3def0defc823f4b762",
+         "a226e8ebc29d663fa25a0145d8d20743fdd5c38c348b531f516af29a6114457d:0",
+         "7879caf5ce2bb1cbad9bd714b41cda0ba05aca2c4d9ba6dc07a5da4a99a5abb1"},
     };
     return pins;
 }
@@ -129,16 +134,23 @@ bool Str(const UniValue& object, const std::string& key, std::string& out)
     return true;
 }
 
+template <typename T>
+bool ReadUnsigned(const UniValue& field, T& out)
+{
+    if (!field.isNum()) return false;
+    const auto& text = field.getValStr();
+    const auto end = text.data() + text.size();
+    const auto result = std::from_chars(text.data(), end, out);
+    return result.ec == std::errc{} && result.ptr == end && out >= 0;
+}
+
 bool ParseOutpoint(const std::string& point, Bytes32& txid, uint32_t& vout)
 {
     if (point.size() < 66 || point.size() > 75 || point[64] != ':' || !Hex32Reversed(point.substr(0, 64), txid) ||
         !std::all_of(point.begin() + 65, point.end(), ::isdigit)) {
         return false;
     }
-    const unsigned long n = std::stoul(point.substr(65));
-    if (n > 0xffffffffUL) return false;
-    vout = static_cast<uint32_t>(n);
-    return true;
+    return std::from_chars(point.data() + 65, point.data() + point.size(), vout).ec == std::errc{};
 }
 
 } // namespace
@@ -235,6 +247,7 @@ bool LoadC6Config(const std::string& json, C6Config& config, std::string& error)
         error = "privacy pool context does not match domain and asset";
         return false;
     }
+    const C7Pin* pinned = nullptr;
     config.c7 = config.profile == PROFILE_C7;
     if (config.c7) {
         // The instance is derived, not trusted: genesis, emission and name give the domain.
@@ -249,7 +262,7 @@ bool LoadC6Config(const std::string& json, C6Config& config, std::string& error)
         for (const C7Pin& pin : C7Pins()) {
             if (config.network == pin.network && config.identity == pin.identity && emission == pin.emission &&
                 Hex(config.commitment) == pin.commitment) {
-                config.pinned = true;
+                pinned = &pin;
             }
         }
     }
@@ -290,14 +303,18 @@ bool LoadC6Config(const std::string& json, C6Config& config, std::string& error)
         error = "invalid pool birth";
         return false;
     }
-    config.anchorHeight = find_value(anchor, "height").get_int();
-    const size_t colon = point.find(':');
-    if (colon != 64 || !Hex32Reversed(point.substr(0, 64), config.anchorTxid) || point.size() < 66 ||
-        !std::all_of(point.begin() + 65, point.end(), ::isdigit) || point.size() > 75) {
-        error = "invalid pool birth outpoint";
+    if (!ReadUnsigned(find_value(anchor, "height"), config.anchorHeight)) {
+        error = "invalid pool birth height";
         return false;
     }
-    config.anchorVout = static_cast<uint32_t>(std::stoul(point.substr(65)));
+    if (!ParseOutpoint(point, config.anchorTxid, config.anchorVout) ||
+        (config.c7 && (config.anchorVout != 0 || config.anchorHeight <= 0 ||
+                       config.anchorScript.size() < 67 || config.anchorScript[0] != 0x51 || config.anchorScript[1] != 0x20 ||
+                       !std::equal(config.commitment.begin(), config.commitment.end(), config.anchorScript.begin() + 2))) ||
+        (pinned && point != pinned->birth)) {
+        error = "invalid pool birth outpoint or contract";
+        return false;
+    }
     if (config.StateScript(config.anchorOpening) != config.anchorScript) {
         error = "pool birth script does not commit to its opening";
         return false;
@@ -337,14 +354,42 @@ bool LoadC6Config(const std::string& json, C6Config& config, std::string& error)
         const UniValue& zkey = find_value(files, artifact.zkey);
         std::string wasmHash, zkeyHash;
         if (!Str(wasm, "sha256", wasmHash) || !ParseHex32(wasmHash, artifact.wasmSha256) || !Str(zkey, "sha256", zkeyHash) ||
-            !ParseHex32(zkeyHash, artifact.zkeySha256) || !find_value(wasm, "bytes").isNum() ||
-            !find_value(zkey, "bytes").isNum()) {
+            !ParseHex32(zkeyHash, artifact.zkeySha256) || !ReadUnsigned(find_value(wasm, "bytes"), artifact.wasmBytes) ||
+            !ReadUnsigned(find_value(zkey, "bytes"), artifact.zkeyBytes)) {
             error = std::string("missing artifact pins for ") + op;
             return false;
         }
-        artifact.wasmBytes = find_value(wasm, "bytes").get_int64();
-        artifact.zkeyBytes = find_value(zkey, "bytes").get_int64();
+        if (artifact.wasm != std::string(op) + ".wasm" || artifact.zkey != std::string(op) + ".zkey" ||
+            !artifact.wasmBytes || !artifact.zkeyBytes) {
+            error = std::string("invalid artifact names or sizes for ") + op;
+            return false;
+        }
         config.artifacts[op] = artifact;
+    }
+    if (pinned) {
+        // The MAST authenticates scripts, not the WASM programs that receive
+        // private inputs. Bind all six operations to the release independently
+        // of the file that supplies both their paths and their digests.
+        Bytes bundle;
+        for (const char* op : OPERATIONS) {
+            const auto it = config.artifacts.find(op);
+            if (it == config.artifacts.end() ||
+                config.fees.at(op) != std::vector<uint64_t>{10000000, 20000000, 50000000}) {
+                error = std::string("missing C7 artifacts or unexpected fee levels for ") + op;
+                return false;
+            }
+            const auto& file = it->second;
+            Append(bundle, Sha256(config.vks.at(op)));
+            Append(bundle, U64LE(file.wasmBytes));
+            Append(bundle, file.wasmSha256);
+            Append(bundle, U64LE(file.zkeyBytes));
+            Append(bundle, file.zkeySha256);
+        }
+        if (Hex(Sha256(bundle)) != pinned->provingBundle) {
+            error = "C7 proving files or verifying keys differ from the pinned release";
+            return false;
+        }
+        config.pinned = true;
     }
     return true;
 }

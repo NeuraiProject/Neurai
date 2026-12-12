@@ -68,16 +68,21 @@ Scalar DeriveEsk(const Bytes32& rho, const Instance& instance)
     return esk;
 }
 
-void TagAndKey(const Point& shared, const Point& epk, uint8_t& vtag, Bytes32& key)
+// On a view-tag miss no encryption key is needed. A hit is only a filter:
+// the scanner still checks the AEAD, derived keys, commitment and ownership.
+bool TagAndKey(const Point& shared, const Point& epk, uint8_t& vtag, Bytes32& key, const uint8_t* expected = nullptr)
 {
     std::array<uint8_t, 64> input;
     std::copy(shared.begin(), shared.end(), input.begin());
     std::copy(epk.begin(), epk.end(), input.begin() + 32);
     Bytes32 tag;
     Blake2b("NeuraiZKv3_vtag", input.data(), input.size(), tag.data(), tag.size());
-    Blake2b("NeuraiZKv3_KDF", input.data(), input.size(), key.data(), key.size());
     vtag = tag[0];
+    Wipe(tag);
+    const bool match = !expected || vtag == *expected;
+    if (match) Blake2b("NeuraiZKv3_KDF", input.data(), input.size(), key.data(), key.size());
     Wipe(input);
+    return match;
 }
 
 Bytes NoteAad(const Instance& instance, const Bytes32& cm)
@@ -553,10 +558,8 @@ bool ScanReceive(const Bytes& record, const Bytes32& cm, const ViewKey& view, Re
     }
     Point epk;
     std::copy(record.begin() + 2, record.begin() + 34, epk.begin());
-    if (!IsValidPoint(epk)) {
-        reason = "epk-invalid";
-        return false;
-    }
+    // ScalarMult decodes and validates the canonical encoding before using
+    // the scalar. Only distinguish the identity here for the error contract.
     if (IsIdentity(epk)) {
         reason = "epk-identity";
         return false;
@@ -568,10 +571,9 @@ bool ScanReceive(const Bytes& record, const Bytes32& cm, const ViewKey& view, Re
     }
     uint8_t vtag;
     Bytes32 key;
-    TagAndKey(shared, epk, vtag, key);
+    const bool match = TagAndKey(shared, epk, vtag, key, checkTag ? &record[1] : nullptr);
     Wipe(shared);
-    if (checkTag && vtag != record[1]) {
-        Wipe(key);
+    if (!match) {
         reason = "vtag-mismatch";
         return false;
     }

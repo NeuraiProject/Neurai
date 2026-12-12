@@ -62,13 +62,17 @@ int64_t PoolVirtualSize(int64_t weight, uint64_t work)
     return GetVirtualTransactionSize(weight, 0, GetTransactionWorkWeight(work, 0, height, GetParams().GetConsensus()));
 }
 
-bool ReadFile(const QString& path, std::vector<uint8_t>& out)
+bool ReadFile(const QString& path, std::vector<uint8_t>& out, uint64_t expected = 0)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) return false;
-    const QByteArray data = file.readAll();
-    out.assign(data.begin(), data.end());
-    return true;
+    // Bound allocations before reading. Read proving keys directly into
+    // their final buffer instead of retaining a second multi-MiB copy.
+    const qint64 size = file.size();
+    if (size <= 0 || size > (expected ? 64 : 1) * 1024 * 1024 || (expected && uint64_t(size) != expected))
+        return false;
+    out.resize(size);
+    return file.read(reinterpret_cast<char*>(out.data()), size) == size && file.atEnd();
 }
 
 /** Where the pool config and proving artifacts live: -privacypooldir, the
@@ -180,7 +184,11 @@ public:
             error = "the private wallet is closed";
             return false;
         }
-        if (!m_scanner->Update(error, progress)) return false;
+        bool replayed;
+        if (!m_scanner->Update(error, progress, &replayed)) return false;
+        // A re-mined note can retain its commitment but change height or
+        // transaction. Discard old recovery metadata on a full chain replay.
+        if (replayed) m_pool->Update({});
         m_pool->Update(m_scanner->State().records);
         // Settle broadcast operations: confirmed, still in the mempool, or dropped.
         for (auto it = m_pending.begin(); it != m_pending.end();) {
@@ -361,9 +369,9 @@ private:
         }
         Artifacts artifacts;
         std::vector<uint8_t> zkey;
-        if (!ReadFile(m_dir + "/" + QString::fromStdString(pin->second.wasm), artifacts.wasm) ||
-            !ReadFile(m_dir + "/" + QString::fromStdString(pin->second.zkey), zkey)) {
-            error = "missing proving files " + pin->second.wasm + " / " + pin->second.zkey + " in " + m_dir.toStdString();
+        if (!ReadFile(m_dir + "/" + QString::fromStdString(pin->second.wasm), artifacts.wasm, pin->second.wasmBytes) ||
+            !ReadFile(m_dir + "/" + QString::fromStdString(pin->second.zkey), zkey, pin->second.zkeyBytes)) {
+            error = "missing or incorrectly sized proving files " + pin->second.wasm + " / " + pin->second.zkey + " in " + m_dir.toStdString();
             return false;
         }
         if (artifacts.wasm.size() != pin->second.wasmBytes || Sha256(artifacts.wasm) != pin->second.wasmSha256 ||
@@ -494,6 +502,10 @@ PrivacyPoolModel::PrivacyPoolModel(WalletModel* walletModel, QObject* parent)
     std::string error;
     if (!privacy::ReadFile(path, json) || !privacy::LoadC6Config(std::string(json.begin(), json.end()), config, error)) {
         m_unavailable = tr("Invalid privacy pool config: %1").arg(QString::fromStdString(error));
+        return;
+    }
+    if (QFileInfo(path).fileName().startsWith("c7-") != config.c7) {
+        m_unavailable = tr("Privacy pool profile does not match the configuration file.");
         return;
     }
     if (network == CBaseChainParams::REGTEST && !config.c7) {

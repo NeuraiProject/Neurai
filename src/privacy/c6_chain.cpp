@@ -35,14 +35,22 @@ bool CheckC7Birth(const C6Config& config, const CTransaction& birth, std::string
         error = "C7 birth does not spend the pinned emission";
         return false;
     }
-    const std::string owner = config.identity.substr(0, config.identity.find('#')) + "!";
-    for (const CTxOut& out : birth.vout) {
-        CAssetTransfer transfer;
-        std::string address;
-        if (TransferAssetFromScript(out.scriptPubKey, transfer, address) && transfer.strName == owner &&
-            address == GetParams().GlobalBurnAddress()) {
-            return true;
+    const std::string name = config.identity.substr(0, config.identity.find('#'));
+    const std::string owner = name + "!";
+    {
+        LOCK(cs_main);
+        CNewAsset asset;
+        const auto cache = GetCurrentAssetCache();
+        if (!cache || !cache->GetAssetMetaDataIfExists(name, asset) || asset.nReissuable) {
+            error = "C7 requires a non-reissuable root asset";
+            return false;
         }
+    }
+    CAssetTransfer transfer;
+    std::string address;
+    if (birth.vout.size() > 1 && TransferAssetFromScript(birth.vout[1].scriptPubKey, transfer, address) &&
+        transfer.strName == owner && transfer.nAmount == COIN && address == GetParams().GlobalBurnAddress()) {
+        return true;
     }
     error = "C7 birth does not burn the owner token " + owner;
     return false;
@@ -89,9 +97,10 @@ bool C6ChainScanner::Reset(std::string& error)
     return true;
 }
 
-bool C6ChainScanner::Update(std::string& error, const std::function<bool(int, int)>& progress)
+bool C6ChainScanner::Update(std::string& error, const std::function<bool(int, int)>& progress, bool* replayed)
 {
     int tip;
+    const CBlockIndex* snapshot;
     bool restart = !m_ready;
     {
         LOCK(cs_main);
@@ -99,7 +108,8 @@ bool C6ChainScanner::Update(std::string& error, const std::function<bool(int, in
             error = "this node is not on the pool's network";
             return false;
         }
-        tip = chainActive.Height();
+        snapshot = chainActive.Tip();
+        tip = snapshot->nHeight;
         if (m_ready && (m_state.height > tip || chainActive[m_state.height]->GetBlockHash() != m_state.hash)) restart = true;
     }
     if (tip < m_config.anchorHeight) {
@@ -107,6 +117,7 @@ bool C6ChainScanner::Update(std::string& error, const std::function<bool(int, in
         return false;
     }
     if (restart && !Reset(error)) return false;
+    if (replayed) *replayed = restart;
     const int64_t started = GetTimeMillis();
     const int fromHeight = m_state.height;
 
@@ -129,7 +140,7 @@ bool C6ChainScanner::Update(std::string& error, const std::function<bool(int, in
     auto readBlock = [&](int height, const CBlockIndex*& index, CBlock& block) {
         {
             LOCK(cs_main);
-            index = chainActive[height];
+            index = chainActive.Contains(snapshot) ? chainActive[height] : nullptr;
         }
         if (!index || !ReadBlockFromDisk(block, index, GetParams().GetConsensus())) {
             error = "block data unavailable (pruned node?)";
@@ -172,9 +183,8 @@ bool C6ChainScanner::Update(std::string& error, const std::function<bool(int, in
                 return false;
             }
         }
-        LOCK(cs_main);
         m_state.height = tip;
-        m_state.hash = chainActive[tip]->GetBlockHash();
+        m_state.hash = snapshot->GetBlockHash();
     } else {
         for (int height = m_state.height + 1; height <= tip; ++height) {
             const CBlockIndex* index;
@@ -190,7 +200,7 @@ bool C6ChainScanner::Update(std::string& error, const std::function<bool(int, in
         }
     }
     LOCK(cs_main);
-    if (m_state.height > chainActive.Height() || chainActive[m_state.height]->GetBlockHash() != m_state.hash) {
+    if (!chainActive.Contains(snapshot) || snapshot->GetBlockHash() != m_state.hash) {
         error = "chain changed during the scan; retry";
         m_ready = false;
         return false;
