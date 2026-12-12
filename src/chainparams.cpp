@@ -75,10 +75,56 @@ void CChainParams::UpdateDepinTransferStateHeight(int nHeight)
     consensus.nDepinTransferStateHeight = nHeight;
 }
 
+// The same capabilities and NIP-028 parameters on every network.
+// Each capability is gated by its activation height in Consensus::Params.
+static void ConfigurePositronic(Consensus::Params& consensus)
+{
+    consensus.nPQWitnessEnabled = true; // PQ (ML-DSA-44) AuthScript
+    consensus.nCATEnabled = true;  // OP_CAT (BIP 347)
+    consensus.nCTVEnabled = true;  // OP_CTV (BIP 119)
+    consensus.nCSFSEnabled = true; // gated by nSignatureOpcodesHeight
+    consensus.nTXFIELDEnabled = true; // OP_TXFIELD (NOP7)
+    consensus.nSPLITEnabled = true;   // OP_SPLIT (NOP8)
+    consensus.nREVERSEBYTESEnabled = true; // OP_REVERSEBYTES
+    consensus.nOUTPUTVALUEEnabled = true; // OP_OUTPUTVALUE
+    consensus.nOUTPUTSCRIPTEnabled = true; // OP_OUTPUTSCRIPT
+    consensus.nOUTPUTASSETFIELDEnabled = true; // OP_OUTPUTASSETFIELD
+    consensus.nINPUTASSETFIELDEnabled = true; // OP_INPUTASSETFIELD
+    consensus.n64BitIntegersEnabled = true; // 64-bit arithmetic
+    consensus.nTXLOCKTIMEEnabled = true; // OP_TXLOCKTIME
+    consensus.nINPUTOUTPUTCOUNTEnabled = true; // OP_INPUTCOUNT/OP_OUTPUTCOUNT
+    consensus.nREFINPUTSEnabled = true; // NIP-014: tx v3 + vrefin
+    consensus.nOUTPUTAUTHCOMMITMENTEnabled = true; // NIP-023: OP_OUTPUTAUTHCOMMITMENT
+    consensus.nINPUTVALUEEnabled = true; // NIP-024: OP_INPUTVALUE
+    consensus.nCHAINCONTEXTEnabled = true; // NIP-026: OP_CHAINCONTEXT
+    consensus.nXNAAssetStrictEnabled = true; // NIP revision 010: strict OP_XNA_ASSET rule; origin/main rule below the fork height
+    consensus.nPowTargetSpacingPost       = 30;
+    consensus.nPowTargetTimespanPost      = 2016 * 30;
+    consensus.nSubsidyHalvingIntervalPost = 28800;
+    consensus.nKeccakBlake2bEnabled       = true;         // NIP-030
+    consensus.nMerkleInclusionEnabled     = true;         // NIP-031
+    consensus.nModernHashesEnabled        = true;         // NIP-034a
+    consensus.nPoseidonEnabled            = true;         // NIP-036
+    consensus.nEd25519Enabled             = true;         // NIP-035: gated by nSignatureOpcodesHeight
+    consensus.nP256Enabled                = true;         // NIP-060: gated by nSignatureOpcodesHeight
+    consensus.nCheckSigAddEnabled         = true;         // NIP-039: gated by nSignatureOpcodesHeight
+}
+
+static void SetPositronicHeights(Consensus::Params& consensus, int height)
+{
+    for (const auto& rule : Consensus::POSITRONIC_RULES) {
+        consensus.*rule.height = height;
+    }
+}
+
 void CChainParams::UpdateUnifiedForkHeight(int nHeight)
 {
-    for (const auto height : Consensus::UNIFIED_FORK_HEIGHTS) {
-        consensus.*height = nHeight;
+    SetPositronicHeights(consensus, nHeight);
+    // A build without a height already advertises 70031. Only peers
+    // carrying the scheduled upgrade may stay connected once the tip reaches H.
+    if (strNetworkID != CBaseChainParams::TESTNET) {
+        nProtocolVersion = nHeight == Consensus::NO_ACTIVATION_HEIGHT ? UNIFIED_FORK_VERSION : POSITRONIC_VERSION;
+        nForkMinPeerProtocolVersion = POSITRONIC_VERSION;
     }
 }
 
@@ -140,45 +186,13 @@ public:
         consensus.nBIP66Enabled = true;
         consensus.nSegwitEnabled = true;
         consensus.nCSVEnabled = true;
-        // Unified fork: mainnet adopts at once every rule that testnet and
-        // regtest already run. Each switch below is scheduled and each
-        // activation height is MAINNET_FORK_HEIGHT, so setting the fork means
-        // changing this one constant. Until then it is INT_MAX and no block
-        // applies any of them (fork_parity_tests checks both properties).
-        static constexpr int MAINNET_FORK_HEIGHT = std::numeric_limits<int>::max();
-        UpdateUnifiedForkHeight(MAINNET_FORK_HEIGHT); // every activation height of the fork
-        consensus.nPQWitnessEnabled = true; // PQ (ML-DSA-44) AuthScript
-        consensus.nCATEnabled = true;  // OP_CAT (BIP 347)
-        consensus.nCTVEnabled = true;  // OP_CTV (BIP 119)
-        consensus.nCSFSEnabled = true; // gated by nSignatureOpcodesHeight
-        consensus.nTXFIELDEnabled = true; // OP_TXFIELD (NOP7)
-        consensus.nSPLITEnabled = true;   // OP_SPLIT (NOP8)
-        consensus.nREVERSEBYTESEnabled = true; // OP_REVERSEBYTES
-        consensus.nOUTPUTVALUEEnabled = true; // OP_OUTPUTVALUE
-        consensus.nOUTPUTSCRIPTEnabled = true; // OP_OUTPUTSCRIPT
-        consensus.nOUTPUTASSETFIELDEnabled = true; // OP_OUTPUTASSETFIELD
-        consensus.nINPUTASSETFIELDEnabled = true; // OP_INPUTASSETFIELD
-        consensus.n64BitIntegersEnabled = true; // 64-bit arithmetic
-        consensus.nTXLOCKTIMEEnabled = true; // OP_TXLOCKTIME
-        consensus.nINPUTOUTPUTCOUNTEnabled = true; // OP_INPUTCOUNT/OP_OUTPUTCOUNT
-        consensus.nREFINPUTSEnabled = true; // NIP-014: tx v3 + vrefin
-        consensus.nOUTPUTAUTHCOMMITMENTEnabled = true; // NIP-023: OP_OUTPUTAUTHCOMMITMENT
-        consensus.nINPUTVALUEEnabled = true; // NIP-024: OP_INPUTVALUE
-        consensus.nCHAINCONTEXTEnabled = true; // NIP-026: OP_CHAINCONTEXT
-        consensus.nXNAAssetStrictEnabled = true; // NIP revision 010: strict OP_XNA_ASSET rule; origin/main rule below the fork height
-        consensus.nAssetRip5ActivationByHeightEnabled = false; // NIP revision 004: mainnet uses VersionBits (origin/main), not the height-10 shortcut
-        // NIP-028: block-time reduction (60s -> 30s) and coupled subsidy
-        // halving, with the same post-activation values as testnet.
-        consensus.nPowTargetSpacingPost       = 30;
-        consensus.nPowTargetTimespanPost      = 2016 * 30;
-        consensus.nSubsidyHalvingIntervalPost = 28800;
-        consensus.nKeccakBlake2bEnabled       = true;         // NIP-030
-        consensus.nMerkleInclusionEnabled     = true;         // NIP-031
-        consensus.nModernHashesEnabled        = true;         // NIP-034a
-        consensus.nPoseidonEnabled            = true;         // NIP-036
-        consensus.nEd25519Enabled             = true;         // NIP-035: gated by nSignatureOpcodesHeight
-        consensus.nP256Enabled                = true;         // NIP-060: gated by nSignatureOpcodesHeight
-        consensus.nCheckSigAddEnabled         = true;         // NIP-039: gated by nSignatureOpcodesHeight
+        // First mainnet block enforcing every Positronic rule. Set only
+        // this constant once the network has agreed on a height.
+        static constexpr int POSITRONIC_HEIGHT = Consensus::NO_ACTIVATION_HEIGHT;
+        static_assert(POSITRONIC_HEIGHT > 0);
+        ConfigurePositronic(consensus);
+        UpdateUnifiedForkHeight(POSITRONIC_HEIGHT);
+        consensus.nAssetRip5ActivationByHeightEnabled = false; // Preserve historical VersionBits deployments.
         consensus.powLimit = uint256S("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
         consensus.kawpowLimit = uint256S("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // Estimated starting diff for first 180 kawpow blocks
         consensus.nPowTargetTimespan = 2016 * 60; // 1.4 days
@@ -365,11 +379,8 @@ public:
         nMaxReorganizationDepthPost = 120;
         nMinReorganizationPeers = 6;
         nMinReorganizationAge = 60 * 60 * 12; // 12 hours
-        // Announced before the fork so upgraded nodes can be counted; required
-        // from it, which leaves out 1.0.7 and 2.0 builds without the fork height.
-        nProtocolVersion = UNIFIED_FORK_VERSION;
+        // UpdateUnifiedForkHeight selects the announced and post-fork versions.
         nMinPeerProtocolVersion = MIN_PEER_PROTO_VERSION;
-        nForkMinPeerProtocolVersion = UNIFIED_FORK_VERSION;
 
         nAssetActivationHeight = 10; // Asset activated block height
         nMessagingActivationBlock = 10; // Messaging activated block height
@@ -402,68 +413,13 @@ public:
         consensus.nBIP66Enabled = true;
         consensus.nSegwitEnabled = true;
         consensus.nCSVEnabled = true;
-        // Testnet reset (plan 2026-09-26 v2): blocks 1-9 run the rules that
-        // predate the new NIPs and block 10 is the first block that applies
-        // all of them. Assets/RIP5 and the v1.0.6 fixes are not part of that
-        // set: they are active from genesis.
-        static constexpr int TESTNET_FEATURES_HEIGHT = 10;
-        consensus.nOptInFeaturesHeight = TESTNET_FEATURES_HEIGHT; // every opt-in switch below applies from this height
-        consensus.nPQWitnessEnabled = true; // PQ (ML-DSA-44) AuthScript, from nOptInFeaturesHeight
-        consensus.nStrictAuthScriptHeight = TESTNET_FEATURES_HEIGHT; // strict AuthScript families (witness v2/v3) and NIP-041
-        consensus.nCATEnabled = true;  // OP_CAT (BIP 347) active on testnet
-        consensus.nCTVEnabled = true;  // OP_CTV (BIP 119) active on testnet
-        consensus.nCSFSEnabled = true;  // OP_CHECKSIGFROMSTACK
-        consensus.nSignatureOpcodesHeight = TESTNET_FEATURES_HEIGHT; // CSFS, Ed25519, CHECKSIGADD
-        consensus.nZKVerifyHeight = TESTNET_FEATURES_HEIGHT;
-        consensus.nZKPublicTreeHeight = TESTNET_FEATURES_HEIGHT; // C5 profile-2 public transitions; TEST nodes must upgrade before spending C5
-        consensus.nZKPortableTreeHeight = TESTNET_FEATURES_HEIGHT; // C6 profile-3 portable transitions
-        consensus.nPoseidonWorkHeight = TESTNET_FEATURES_HEIGHT;
-        consensus.nAuthScriptBudgetHeight = TESTNET_FEATURES_HEIGHT; // NIP-046
-        consensus.nAssetMessageHeight = TESTNET_FEATURES_HEIGHT; // NIP-043
-        consensus.nInputFieldHeight = TESTNET_FEATURES_HEIGHT; // NIP-043
-        consensus.nAuthScriptTreeHeight = TESTNET_FEATURES_HEIGHT; // NIP-044
-        consensus.nMerklePoseidonHeight = TESTNET_FEATURES_HEIGHT; // NIP-043
-        consensus.nAssetAuthHeight = TESTNET_FEATURES_HEIGHT; // NIP-054
-        consensus.nTxHashHeight = TESTNET_FEATURES_HEIGHT; // NIP-042
-        consensus.nTXFIELDEnabled = true; // OP_TXFIELD (NOP7) active on testnet
-        consensus.nSPLITEnabled = true;   // OP_SPLIT (NOP8) active on testnet
-        consensus.nREVERSEBYTESEnabled = true; // OP_REVERSEBYTES active on testnet
-        consensus.nOUTPUTVALUEEnabled = true; // OP_OUTPUTVALUE active on testnet
-        consensus.nOUTPUTSCRIPTEnabled = true; // OP_OUTPUTSCRIPT active on testnet
-        consensus.nOUTPUTASSETFIELDEnabled = true; // OP_OUTPUTASSETFIELD active on testnet
-        consensus.nINPUTASSETFIELDEnabled = true; // OP_INPUTASSETFIELD active on testnet
-        consensus.n64BitIntegersEnabled = true; // 64-bit arithmetic active on testnet
-        consensus.nTXLOCKTIMEEnabled = true; // OP_TXLOCKTIME active on testnet
-        consensus.nINPUTOUTPUTCOUNTEnabled = true; // OP_INPUTCOUNT/OP_OUTPUTCOUNT active on testnet
-        consensus.nREFINPUTSEnabled = true; // NIP-014: tx v3 + vrefin active on testnet
-        consensus.nOUTPUTAUTHCOMMITMENTEnabled = true; // NIP-023: OP_OUTPUTAUTHCOMMITMENT active on testnet
-        consensus.nINPUTVALUEEnabled = true; // NIP-024: OP_INPUTVALUE active on testnet
-        consensus.nCHAINCONTEXTEnabled = true; // NIP-026: OP_CHAINCONTEXT active on testnet
-        consensus.nXNAAssetStrictEnabled = true; // NIP revision 010: strict OP_XNA_ASSET rule is de-facto consensus on testnet
-        consensus.nAssetMarkerNip040Height = TESTNET_FEATURES_HEIGHT; // NIP-040: rvn->xna marker migration; blocks 1-9 carry rvn and rvn UTXOs migrate on spend, which rehearses the future mainnet migration
-        consensus.nDepinTransferStateHeight = TESTNET_FEATURES_HEIGHT; // DEPIN transfer state (OPEN/CLOSE/SEAL)
-        consensus.nNoRbfHeight = TESTNET_FEATURES_HEIGHT; // No-RBF sequence rule; retroactive on the running testnet, which never used BIP 125 signals
-        // Consensus cleanup (BIP-54 port): a future height on the running
-        // testnet, so the activation is crossed while mining.
-        static constexpr int TESTNET_CONSENSUS_CLEANUP_HEIGHT = 100000;
-        consensus.nConsensusCleanupHeight = TESTNET_CONSENSUS_CLEANUP_HEIGHT;
-        consensus.nAssetRip5ActivationByHeightEnabled = true; // NIP revision 004: testnet activates assets/RIP5 by height (1)
-        consensus.nAssetsActiveFromGenesis = true; // assets, RIP5 and asset VersionBits deployments: pure rule from genesis, no tip-based latch
-        // NIP-028: block-time reduction (60s -> 30s) and coupled subsidy
-        // halving, from the same height as every other new rule. The halving
-        // interval is doubled so the wall-clock micro-halving cadence
-        // (~10 days) is preserved across the spacing change.
-        consensus.nBlockTimeReductionHeight   = TESTNET_FEATURES_HEIGHT;
-        consensus.nPowTargetSpacingPost       = 30;
-        consensus.nPowTargetTimespanPost      = 2016 * 30;
-        consensus.nSubsidyHalvingIntervalPost = 28800;
-        consensus.nKeccakBlake2bEnabled       = true;         // NIP-030: from nOptInFeaturesHeight
-        consensus.nMerkleInclusionEnabled     = true;         // NIP-031: from nOptInFeaturesHeight
-        consensus.nModernHashesEnabled        = true;         // NIP-034a: from nOptInFeaturesHeight
-        consensus.nPoseidonEnabled            = true;         // NIP-036: from nOptInFeaturesHeight
-        consensus.nEd25519Enabled             = true;         // NIP-035: from nOptInFeaturesHeight
-        consensus.nP256Enabled                = true;         // NIP-060: from nOptInFeaturesHeight and nSignatureOpcodesHeight
-        consensus.nCheckSigAddEnabled         = true;         // NIP-039: from nOptInFeaturesHeight
+        // The reset testnet migrated from rvn to xna at block 10.
+        // Consensus cleanup was scheduled separately on the running chain.
+        ConfigurePositronic(consensus);
+        SetPositronicHeights(consensus, 10);
+        consensus.nConsensusCleanupHeight = 100000;
+        consensus.nAssetRip5ActivationByHeightEnabled = true;
+        consensus.nAssetsActiveFromGenesis = true;
         consensus.powLimit = uint256S("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
         consensus.kawpowLimit = uint256S("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // Estimated starting diff for first 180 kawpow blocks
         consensus.nPowTargetTimespan = 2016 * 60; // 1.4 days
@@ -687,60 +643,15 @@ public:
         consensus.nBIP66Enabled = true;
         consensus.nSegwitEnabled = true;
         consensus.nCSVEnabled = true;
-        consensus.nOptInFeaturesHeight = 0; // opt-in switches active from genesis; activation tests move it via -optinfeaturesheight
-        consensus.nPQWitnessEnabled = true; // PQ (ML-DSA-44) active on regtest
-        consensus.nStrictAuthScriptHeight = 0; // strict AuthScript families (witness v2/v3) active from genesis on regtest; activation tests move it via -strictauthscriptheight
-        consensus.nCATEnabled = true;  // OP_CAT (BIP 347) active on regtest
-        consensus.nCTVEnabled = true;  // OP_CTV (BIP 119) active on regtest
-        consensus.nCSFSEnabled = true;  // OP_CHECKSIGFROMSTACK active on regtest
-        consensus.nZKVerifyHeight = 0;
-        consensus.nZKPublicTreeHeight = 0;
-        consensus.nZKPortableTreeHeight = 0;
-        consensus.nPoseidonWorkHeight = 0;
-        consensus.nAuthScriptBudgetHeight = 0; // NIP-046: regtest
-        consensus.nAssetMessageHeight = 0; // NIP-043: regtest
-        consensus.nInputFieldHeight = 0; // NIP-043: regtest
-        consensus.nAuthScriptTreeHeight = 0; // NIP-044: reset testnet / regtest only
-        consensus.nMerklePoseidonHeight = 0; // NIP-043: regtest
-        consensus.nAssetAuthHeight = 0; // NIP-054: regtest; tests move it via -assetauthheight
-        consensus.nTxHashHeight = 0; // NIP-042: active by default on regtest
-        consensus.nTXFIELDEnabled = true; // OP_TXFIELD (NOP7) active on regtest
-        consensus.nSPLITEnabled = true;   // OP_SPLIT (NOP8) active on regtest
-        consensus.nREVERSEBYTESEnabled = true; // OP_REVERSEBYTES active on regtest
-        consensus.nOUTPUTVALUEEnabled = true; // OP_OUTPUTVALUE active on regtest
-        consensus.nOUTPUTSCRIPTEnabled = true; // OP_OUTPUTSCRIPT active on regtest
-        consensus.nOUTPUTASSETFIELDEnabled = true; // OP_OUTPUTASSETFIELD active on regtest
-        consensus.nINPUTASSETFIELDEnabled = true; // OP_INPUTASSETFIELD active on regtest
-        consensus.n64BitIntegersEnabled = true; // 64-bit arithmetic active on regtest
-        consensus.nTXLOCKTIMEEnabled = true; // OP_TXLOCKTIME active on regtest
-        consensus.nINPUTOUTPUTCOUNTEnabled = true; // OP_INPUTCOUNT/OP_OUTPUTCOUNT active on regtest
-        consensus.nREFINPUTSEnabled = true; // NIP-014: tx v3 + vrefin active on regtest
-        consensus.nOUTPUTAUTHCOMMITMENTEnabled = true; // NIP-023: OP_OUTPUTAUTHCOMMITMENT active on regtest
-        consensus.nINPUTVALUEEnabled = true; // NIP-024: OP_INPUTVALUE active on regtest
-        consensus.nCHAINCONTEXTEnabled = true; // NIP-026: OP_CHAINCONTEXT active on regtest
-        consensus.nXNAAssetStrictEnabled = true; // NIP revision 010: strict OP_XNA_ASSET rule active on regtest
-        consensus.nAssetMarkerNip040Height = 1; // NIP-040: active from block 1 so functional tests run xna-native; frontier tests move it via -nip040height / UpdateAssetMarkerNip040Height
-        consensus.nDepinTransferStateHeight = 1; // DEPIN transfer state active from block 1; frontier tests move it via -depinstateheight / UpdateDepinTransferStateHeight
-        consensus.nNoRbfHeight = 0; // No-RBF sequence rule active from genesis; frontier tests move it via -rbfbanheight / UpdateNoRbfHeight
-        consensus.nConsensusCleanupHeight = 0; // Consensus cleanup (BIP-54 port) active from genesis; frontier tests move it via -consensuscleanupheight / UpdateConsensusCleanupHeight
-        consensus.nAssetRip5ActivationByHeightEnabled = true; // regtest activates assets/RIP5 by height (1), parity with testnet
-        // nAssetsActiveFromGenesis stays false: unit tests exercise the paths
-        // before asset/messaging activation on regtest. The reorg-to-genesis
-        // rehearsal of the reset testnet runs with the real -testnet params.
-        // NIP-028: not active on regtest by default; -blocktimereductionheight
-        // schedules it. The Post values match testnet so that rehearsal
-        // crosses the same transition.
-        consensus.nBlockTimeReductionHeight   = std::numeric_limits<int>::max();
-        consensus.nPowTargetSpacingPost       = 30;
-        consensus.nPowTargetTimespanPost      = 2016 * 30;
-        consensus.nSubsidyHalvingIntervalPost = 28800;
-        consensus.nKeccakBlake2bEnabled       = true;         // NIP-030: active on regtest from genesis
-        consensus.nMerkleInclusionEnabled     = true;         // NIP-031: active on regtest from genesis
-        consensus.nModernHashesEnabled        = true;         // NIP-034a: active on regtest from genesis
-        consensus.nPoseidonEnabled            = true;         // NIP-036: active on regtest from genesis
-        consensus.nEd25519Enabled             = true;         // NIP-035: active on regtest from genesis
-        consensus.nP256Enabled                = true;         // NIP-060: active on regtest from genesis
-        consensus.nCheckSigAddEnabled         = true;         // NIP-039: active on regtest from genesis
+        // Default regtest exercises all Script features from genesis.
+        // -forkheight replaces these defaults before single-rule overrides.
+        ConfigurePositronic(consensus);
+        SetPositronicHeights(consensus, 0);
+        consensus.nAssetMarkerNip040Height = 1;
+        consensus.nDepinTransferStateHeight = 1;
+        consensus.nBlockTimeReductionHeight = Consensus::NO_ACTIVATION_HEIGHT;
+        consensus.nAssetRip5ActivationByHeightEnabled = true;
+        // nAssetsActiveFromGenesis stays false for pre-activation tests.
         consensus.powLimit = uint256S("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
         consensus.kawpowLimit = uint256S("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // Estimated starting diff for first 180 kawpow blocks
         consensus.nPowTargetTimespan = 2016 * 60; // 1.4 days
@@ -889,9 +800,8 @@ public:
         nMaxReorganizationDepthPost = 120; // NIP-028 (only with -blocktimereductionheight), as testnet
         nMinReorganizationPeers = 4;
         nMinReorganizationAge = 60 * 60 * 12;
-        // Announces and, from the fork height, requires the mainnet fork
-        // version, so -forkheight rehearses the mainnet peer split. Before it
-        // the minimum stays low, so P2P tests with older versions connect.
+        // Default regtest keeps the previous announcement. -forkheight
+        // rehearses the mainnet peer split, including its announcement.
         nProtocolVersion = UNIFIED_FORK_VERSION;
         nMinPeerProtocolVersion = MIN_PEER_PROTO_VERSION;
         nForkMinPeerProtocolVersion = UNIFIED_FORK_VERSION;

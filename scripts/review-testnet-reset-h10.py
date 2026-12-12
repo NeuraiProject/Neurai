@@ -240,6 +240,11 @@ def main():
 
         info = a.rpc('getblockchaininfo')
         check('network is testnet', info['chain'] == 'test', info['chain'])
+        status = info['positronic']
+        check('testnet keeps the split Positronic schedule',
+              not status['unified'] and status['activation_height'] is None and
+              len(status['heights']) == 19 and status['heights']['consensus_cleanup'] == 100000 and
+              all(h == H for key, h in status['heights'].items() if key != 'consensus_cleanup'), status)
         check('reset testnet announces protocol 70031', a.rpc('getnetworkinfo')['protocolversion'] == 70031,
               a.rpc('getnetworkinfo')['protocolversion'])
         check('chain starts at the reset-testnet genesis', a.rpc('getblockhash', 0) == GENESIS, a.rpc('getblockhash', 0))

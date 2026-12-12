@@ -152,7 +152,8 @@ BOOST_AUTO_TEST_CASE(xna_first_unparseable_gated_by_network)
     {
         NetworkGuard g(CBaseChainParams::MAIN); // strict off → origin/main accepts
         BOOST_CHECK_EQUAL(RejectReasonAtHeight(spk, 1), std::string());
-        BOOST_CHECK_EQUAL(RejectReasonAtHeight(spk, 2000000), std::string());
+        const int before = GetParams().GetConsensus().nOptInFeaturesHeight - 1;
+        BOOST_CHECK_EQUAL(RejectReasonAtHeight(spk, before), std::string());
     }
 }
 

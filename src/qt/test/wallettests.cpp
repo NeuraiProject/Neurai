@@ -1,5 +1,7 @@
 #include "wallettests.h"
 
+#include "chainparams.h"
+#include "qt/mnemonicdialog.h"
 #include "qt/neuraiamountfield.h"
 #include "qt/callback.h"
 #include "qt/optionsmodel.h"
@@ -22,6 +24,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QFrame>
+#include <QLabel>
 #include <QPushButton>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -200,4 +204,32 @@ void TestGUI()
 void WalletTests::walletTests()
 {
     TestGUI();
+}
+
+void WalletTests::positronicWalletSetup()
+{
+    SelectParams(CBaseChainParams::MAIN);
+    auto check = [](int activation, int candidate, bool allowSetup, bool active) {
+        UpdateUnifiedForkHeight(activation);
+        SetSignatureOpcodeCandidateHeight(candidate);
+        CStrictAuthScriptContext context(GetParams().GetConsensus().IsStrictAuthScriptActive(candidate));
+        MnemonicDialog dialog;
+        int choices = 0;
+        for (auto* card : dialog.findChildren<QFrame*>("choiceCard")) {
+            if (!card->property("selected").isValid()) continue; // welcome page
+            const auto title = card->findChild<QLabel*>("cardTitle")->text();
+            QCOMPARE(card->isEnabled(), title == "Legacy" || allowSetup);
+            QCOMPARE(card->property("selected").toBool(), title == (active ? "Standard" : "Legacy"));
+            ++choices;
+        }
+        QCOMPARE(choices, 6); // create and restore
+        std::string error;
+        QCOMPARE(CWallet::IsAddressTypeActive("pq", error), active);
+        QCOMPARE(CWallet::IsAddressTypeActive("ecdsa", error), active);
+    };
+    check(Consensus::NO_ACTIVATION_HEIGHT, 500, false, false);
+    check(500, 499, true, false);
+    check(500, 500, true, true);
+    check(500, 499, true, false);
+    SelectParams(CBaseChainParams::MAIN);
 }

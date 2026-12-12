@@ -321,9 +321,17 @@ BOOST_AUTO_TEST_CASE(token_sub_depin_accepted_on_regtest)
 BOOST_AUTO_TEST_CASE(token_depin_rejected_on_mainnet_by_activation_gate)
 {
     NetworkGuard g(CBaseChainParams::MAIN);
+    UpdateUnifiedForkHeight(Consensus::NO_ACTIVATION_HEIGHT);
     std::string error;
     BOOST_CHECK(!IsValidDepinMessagingToken("&VALIDTOKEN", error));
     BOOST_CHECK(error.find("not active yet") != std::string::npos);
+
+    // Operators can prepare a service before H, while on-chain issuance waits.
+    UpdateUnifiedForkHeight(500);
+    error.clear();
+    BOOST_CHECK(IsValidDepinMessagingToken("&VALIDTOKEN", error));
+    BOOST_CHECK(!AreDepinAssetsActiveInContext());
+    BOOST_CHECK(!IsAssetNameValid("&VALIDTOKEN"));
 }
 
 // ---------------------------------------------------------------------------

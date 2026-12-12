@@ -60,15 +60,11 @@ static const int ASSETDATA_VERSION_UPDATED = 70020;
 //! In this version, 'rip5 (messaging and restricted assets)' was introduced
 static const int MESSAGING_RESTRICTED_ASSETS_VERSION = 70026;
 
-//! Protocol version announced by nodes that carry the unified fork. On mainnet
-//! and regtest, once the tip reaches the fork height (NIP-028 active), they
-//! drop peers below it, at handshake and on every tick: 1.0.7 (70028) and 2.0
-//! builds without the mainnet fork height (70029) follow the old rules. The
-//! reset testnet refuses peers below it from the first handshake: nodes of the
-//! previous testnets share its message start and announce 70029 or 70030. No
-//! message format depends on it, so the version negotiated with a peer stays
-//! capped at PROTOCOL_VERSION.
+//! Reset testnet and builds without a mainnet activation height.
 static const int UNIFIED_FORK_VERSION = 70031;
 
+//! Announced with a scheduled Positronic height and required from tip H.
+//! Negotiated message formats remain capped at PROTOCOL_VERSION.
+static const int POSITRONIC_VERSION = 70032;
 
 #endif // NEURAI_VERSION_H

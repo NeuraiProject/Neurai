@@ -186,7 +186,7 @@ inline script_verify_flags ApplyConsensusOptIns(script_verify_flags base,
     if (consensus.IsOptInActive(consensus.nEd25519Enabled, nHeight) && consensus.IsSignatureOpcodesActive(nHeight)) {
         base |= SCRIPT_VERIFY_ED25519;
         // B1 (CPU review): from the NIP-028 height on Ed25519 counts three sigops.
-        if (nHeight >= consensus.nBlockTimeReductionHeight) base |= SCRIPT_VERIFY_ED25519_COST;
+        if (consensus.IsBlockTimeReductionActive(nHeight)) base |= SCRIPT_VERIFY_ED25519_COST;
     }
     // NIP-060: OP_CHECKSIG_P256 (strict-profile ECDSA P-256 verifier).
     if (consensus.IsOptInActive(consensus.nP256Enabled, nHeight) && consensus.IsSignatureOpcodesActive(nHeight))           base |= SCRIPT_VERIFY_P256;

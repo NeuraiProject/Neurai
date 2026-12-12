@@ -26,7 +26,7 @@ unsigned int GetMaxOPReturnRelay()
 {
     // The larger limit belongs to the unified fork. Relay policy judges a
     // transaction for the block after the tip.
-    if (GetSignatureOpcodeCandidateHeight() >= GetParams().GetConsensus().nOptInFeaturesHeight) {
+    if (GetParams().GetConsensus().IsOptInHeightActive(GetSignatureOpcodeCandidateHeight())) {
         return MAX_OP_RETURN_RELAY_FORK;
     }
     return MAX_OP_RETURN_RELAY;
@@ -34,7 +34,7 @@ unsigned int GetMaxOPReturnRelay()
 
 unsigned int GetMaxNullDataRelay()
 {
-    if (GetSignatureOpcodeCandidateHeight() >= GetParams().GetConsensus().nOptInFeaturesHeight) {
+    if (GetParams().GetConsensus().IsOptInHeightActive(GetSignatureOpcodeCandidateHeight())) {
         return MAX_NULL_DATA_RELAY_FORK;
     }
     return MAX_OP_RETURN_RELAY;

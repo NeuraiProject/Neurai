@@ -56,6 +56,7 @@ class BlockchainTest(NeuraiTestFramework):
             'difficulty_algorithm',
             'headers',
             'mediantime',
+            'positronic',
             'pruned',
             'signature_opcodes',
             'size_on_disk',
@@ -69,6 +70,13 @@ class BlockchainTest(NeuraiTestFramework):
 
         # result should have these additional pruning keys if manual pruning is enabled
         assert_equal(sorted(res.keys()), sorted(['pruneheight', 'automatic_pruning'] + keys))
+
+        status = res['positronic']
+        assert not status['unified'] and status['activation_height'] is None
+        assert not status['active_at_tip'] and not status['active_for_next_block']
+        assert_equal(status['heights']['opt_in_features'], 0)
+        assert_equal(status['heights']['asset_marker'], 1)
+        assert_equal(status['heights']['block_time_reduction'], None)
 
         # CSFS, Ed25519, CHECKSIGADD and P-256 (NIP-060) share one activation
         # height; regtest activates them at genesis.

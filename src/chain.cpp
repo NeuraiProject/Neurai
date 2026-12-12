@@ -147,7 +147,7 @@ int64_t GetBlockProofEquivalentTime(const CBlockIndex& to, const CBlockIndex& fr
     // NIP-028: use the effective spacing for the height of the tip we are
     // measuring against. Inlined here to avoid pulling validation.h into
     // chain.cpp.
-    const int64_t spacing = (tip.nHeight >= params.nBlockTimeReductionHeight)
+    const int64_t spacing = params.IsBlockTimeReductionActive(tip.nHeight)
         ? params.nPowTargetSpacingPost
         : params.nPowTargetSpacing;
     r = r * arith_uint256(spacing) / GetBlockProof(tip);

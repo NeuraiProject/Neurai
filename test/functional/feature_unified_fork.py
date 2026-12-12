@@ -87,6 +87,14 @@ class UnifiedForkTest(NeuraiTestFramework):
         outputs = {"data": OP_RETURN_DATA, node.getnewaddress(): u["amount"] - FEE}
         return self.signed(node, node.createrawtransaction([{"txid": u["txid"], "vout": u["vout"]}], outputs))
 
+    def v3_tx(self, node):
+        u = self.utxo(node)
+        raw = node.createrawtransaction([{"txid": u["txid"], "vout": u["vout"]}],
+                                        {node.getnewaddress(): u["amount"] - FEE})
+        tx = from_hex(CTransaction(), raw)
+        tx.nVersion = 3  # No references. Only standardness changes at H.
+        return self.signed(node, to_hex(tx))
+
     def authscript_output_tx(self, node, version):
         """Pays a legacy coin to OP_<version> <32 bytes>."""
         u = self.utxo(node)
@@ -121,15 +129,34 @@ class UnifiedForkTest(NeuraiTestFramework):
 
     # ------------------------------------------------------------------ tests
 
+    def check_positronic(self, at_tip, next_block):
+        status = self.nodes[0].getblockchaininfo()["positronic"]
+        assert status["unified"] is True
+        assert_equal(status["activation_height"], H)
+        assert_equal(len(status["heights"]), 19)
+        assert_equal(set(status["heights"].values()), {H})
+        assert status["active_at_tip"] is at_tip
+        assert status["active_for_next_block"] is next_block
+
     def test_startup_options(self):
         self.log.info("-forkheight validates its value and moves every rule")
         self.stop_node(1)
-        for value in ("-1", "abc"):
+        for value in ("-1", "abc", "2147483648"):
             self.assert_start_raises_init_error(1, ["-forkheight=%s" % value], "Invalid -forkheight")
-        self.start_node(1, ["-forkheight=600", "-zkpublictreeheight=7"])
+        self.start_node(1, ["-forkheight=2147483647"])
+        disabled = self.nodes[1].getblockchaininfo()["positronic"]
+        assert disabled["unified"] and disabled["activation_height"] is None
+        assert_equal(set(disabled["heights"].values()), {None})
+        assert not disabled["active_at_tip"] and not disabled["active_for_next_block"]
+        assert_equal(self.nodes[1].getnetworkinfo()["protocolversion"], 70031)
+        self.restart_node(1, ["-forkheight=600", "-zkpublictreeheight=7"])
         info = self.nodes[1].getblockchaininfo()
         assert_equal(info["zk_portable_tree"]["activation_height"], 600)
         assert_equal(info["zk_public_tree"]["activation_height"], 7)
+        split = info["positronic"]
+        assert not split["unified"] and split["activation_height"] is None
+        assert_equal(split["heights"]["zk_public_tree"], 7)
+        assert_equal(split["heights"]["zk_portable_tree"], 600)
         self.restart_node(1, self.extra_args[1])
         connect_nodes_bi(self.nodes, 0, 1)
 
@@ -143,6 +170,7 @@ class UnifiedForkTest(NeuraiTestFramework):
         node0.generate(H - 2)
         self.sync_all()
         assert_equal(node0.getblockcount(), H - 2)
+        self.check_positronic(False, False)
         assert_equal(node0.getblockchaininfo()["asset_marker"], "rvn")
 
         assert_raises_rpc_error(None, "DEPIN assets are not active yet", node0.issue, DEPIN_NAME, 10)
@@ -163,6 +191,7 @@ class UnifiedForkTest(NeuraiTestFramework):
         node0.generate(1)
         sync_blocks(self.nodes)
         assert_equal(node0.getblockcount(), H - 1)
+        self.check_positronic(False, True)
         assert self.signal_txid in node0.getblock(node0.getbestblockhash())["tx"]
         assert_equal(node0.getblockchaininfo()["asset_marker"], "xna")
         assert_equal(node1.getblockchaininfo()["asset_marker"], "rvn")
@@ -174,10 +203,11 @@ class UnifiedForkTest(NeuraiTestFramework):
             node0.issue(DEPIN_NAME, 10)[0],
             node0.issue(LONG_NAME, 1)[0],
             node0.sendrawtransaction(self.authscript_output_tx(node0, 3)),
+            node0.sendrawtransaction(self.v3_tx(node0)),
+            node0.sendrawtransaction(self.op_return_tx(node0)),
         ]
-        self.op_return_txid = node0.sendrawtransaction(self.op_return_tx(node0))
         mempool = node0.getrawmempool()
-        for txid in self.fork_txids + [self.op_return_txid]:
+        for txid in self.fork_txids:
             assert txid in mempool
         # The node without the fork refuses them.
         assert_raises_rpc_error(None, "DEPIN assets are not active yet", node1.issue, DEPIN_NAME, 10)
@@ -190,8 +220,9 @@ class UnifiedForkTest(NeuraiTestFramework):
         fork_hash = node0.generate(1)[0]
         block = node0.getblock(fork_hash)
         assert_equal(block["height"], H)
+        self.check_positronic(True, True)
         assert block["version"] & NIP028_FLAG, hex(block["version"])
-        for txid in self.fork_txids + [self.op_return_txid]:
+        for txid in self.fork_txids:
             assert txid in block["tx"]
         pre_fork_hash = node0.getblockhash(H - 1)
         assert not node0.getblock(pre_fork_hash)["version"] & NIP028_FLAG
@@ -222,12 +253,14 @@ class UnifiedForkTest(NeuraiTestFramework):
 
         node0.invalidateblock(fork_hash)
         assert_equal(node0.getblockcount(), H - 1)
+        self.check_positronic(False, True)
         mempool = node0.getrawmempool()
         for txid in self.fork_txids:
             assert txid in mempool  # the next block is still H
 
         node0.invalidateblock(pre_fork_hash)
         assert_equal(node0.getblockcount(), H - 2)
+        self.check_positronic(False, False)
         mempool = node0.getrawmempool()
         for txid in self.fork_txids:
             assert txid not in mempool, txid
@@ -237,6 +270,7 @@ class UnifiedForkTest(NeuraiTestFramework):
         node0.reconsiderblock(pre_fork_hash)
         wait_until(lambda: node0.getbestblockhash() == fork_hash,
                    err_msg="reconsiderblock did not restore block H", timeout=60)
+        self.check_positronic(True, True)
         assert_equal(node0.gettxoutsetinfo()["hash_serialized_2"], utxo_before)
         assert_equal(node0.getassetdata(DEPIN_NAME)["amount"], 10)
 

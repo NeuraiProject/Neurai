@@ -387,17 +387,17 @@ unsigned int nBytesPerSigOp = DEFAULT_BYTES_PER_SIGOP;
 
 uint64_t GetMaxStandardTxPoseidonWork(int nHeight, const Consensus::Params& params)
 {
-    return nHeight >= params.nBlockTimeReductionHeight ? MAX_STANDARD_TX_POSEIDON_WORK_NIP028 : MAX_STANDARD_TX_POSEIDON_WORK;
+    return params.IsBlockTimeReductionActive(nHeight) ? MAX_STANDARD_TX_POSEIDON_WORK_NIP028 : MAX_STANDARD_TX_POSEIDON_WORK;
 }
 
 uint64_t GetMaxStandardTxAssetAuthWork(int nHeight, const Consensus::Params& params)
 {
-    return nHeight >= params.nBlockTimeReductionHeight ? MAX_STANDARD_TX_ASSETAUTH_WORK_NIP028 : MAX_STANDARD_TX_ASSETAUTH_WORK;
+    return params.IsBlockTimeReductionActive(nHeight) ? MAX_STANDARD_TX_ASSETAUTH_WORK_NIP028 : MAX_STANDARD_TX_ASSETAUTH_WORK;
 }
 
 int64_t GetMaxStandardTxWitnessSigOps(int nHeight, const Consensus::Params& params)
 {
-    return nHeight >= params.nBlockTimeReductionHeight ? MAX_STANDARD_TX_WITNESS_SIGOPS_NIP028
+    return params.IsBlockTimeReductionActive(nHeight) ? MAX_STANDARD_TX_WITNESS_SIGOPS_NIP028
                                                        : std::numeric_limits<int64_t>::max();
 }
 
@@ -413,7 +413,7 @@ int64_t GetVirtualTransactionSize(int64_t nWeight, int64_t nSigOpCost, int64_t n
 
 bool IsWorkWeightActive(int nHeight, const Consensus::Params& params)
 {
-    return nHeight >= params.nBlockTimeReductionHeight;
+    return params.IsBlockTimeReductionActive(nHeight);
 }
 
 int64_t GetTransactionWorkWeight(uint64_t nPoseidonWork, uint64_t nAssetAuthWork, int nHeight,

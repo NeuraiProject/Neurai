@@ -58,18 +58,27 @@ int64_t HighResolutionTicks()
 // Address types in the order of the chooser cards: Legacy, Standard (strict ECDSA), Post-Quantum.
 const std::array<WalletAddressType, 3> ADDRESS_TYPES = {WalletAddressType::LEGACY, WalletAddressType::ECDSA, WalletAddressType::PQ};
 
-// Standard and Post-Quantum wallets can be created only outside mainnet for now.
+// Like the RPC, allow key setup and recovery once a height is known.
+// Payments and change still require the candidate block to enforce both rules.
 bool StrictTypesAllowed()
 {
-    return GetParams().NetworkIDString() != CBaseChainParams::MAIN;
+    const auto& params = GetParams().GetConsensus();
+    return params.IsOptInScheduled(params.nPQWitnessEnabled) &&
+           params.nStrictAuthScriptHeight != Consensus::NO_ACTIVATION_HEIGHT;
 }
 
-// The address type the dialog starts with: Legacy on mainnet; elsewhere
-// -addresstype if given, otherwise Standard.
+bool DefaultToLegacy()
+{
+    if (!StrictTypesAllowed()) return true;
+    if (GetParams().NetworkIDString() != CBaseChainParams::MAIN) return false;
+    std::string error;
+    return !CWallet::IsAddressTypeActive("ecdsa", error);
+}
+
 int PresetAddressTypeIndex()
 {
     if (!StrictTypesAllowed()) return 0;
-    WalletAddressType type = WalletAddressType::ECDSA;
+    WalletAddressType type = DefaultToLegacy() ? WalletAddressType::LEGACY : WalletAddressType::ECDSA;
     if (gArgs.IsArgSet("-addresstype")) ParseWalletAddressType(gArgs.GetArg("-addresstype", ""), type);
     for (size_t i = 0; i < ADDRESS_TYPES.size(); ++i) {
         if (ADDRESS_TYPES[i] == type) return i;
@@ -79,10 +88,13 @@ int PresetAddressTypeIndex()
 
 QString AddressTypeHint()
 {
-    return StrictTypesAllowed()
-        ? QObject::tr("The address type is stored in the wallet when it is created and cannot be changed later.")
-        : QObject::tr("The address type is stored in the wallet when it is created and cannot be changed later. On mainnet "
-                      "only Legacy wallets can be created for now; Standard and Post-Quantum are available on testnet.");
+    if (!StrictTypesAllowed())
+        return QObject::tr("Only Legacy wallets are available. Strict address activation has not been scheduled.");
+    const auto& params = GetParams().GetConsensus();
+    const int height = std::max(params.nOptInFeaturesHeight, params.nStrictAuthScriptHeight);
+    if (GetSignatureOpcodeCandidateHeight() < height)
+        return QObject::tr("You can prepare a Standard or Post-Quantum wallet now. Payments to these addresses start at block %1.").arg(height);
+    return QObject::tr("The address type is stored in the wallet when it is created and cannot be changed later.");
 }
 
 QString CssColor(const QColor& color)
@@ -331,8 +343,7 @@ QWidget* MnemonicDialog::createAddressTypeChooser(QList<QFrame*>& cards, int& se
     const QString titles[] = {tr("Legacy"), tr("Standard"), tr("Post-Quantum")};
     const QString descriptions[] = {
         tr("Classic Base58 addresses (secp256k1)."),
-        // On mainnet the hint below the cards says why these two are disabled.
-        strict ? tr("secp256k1 signatures, strict addresses. Default.") : tr("secp256k1 signatures, strict addresses."),
+        !DefaultToLegacy() ? tr("secp256k1 signatures, strict addresses. Default.") : tr("secp256k1 signatures, strict addresses."),
         tr("Quantum-resistant ML-DSA-44 (FIPS 204)."),
     };
     for (int i = 0; i < 3; ++i) {
@@ -340,7 +351,7 @@ QWidget* MnemonicDialog::createAddressTypeChooser(QList<QFrame*>& cards, int& se
                                           [this, &cards, &selected, i] { selectAddressType(cards, selected, i); });
         if (i > 0 && !strict) {
             card->setEnabled(false);
-            card->setToolTip(tr("Only Legacy wallets can be created on mainnet for now."));
+            card->setToolTip(AddressTypeHint());
         }
         cards << card;
         row->addWidget(card, 1);
@@ -514,6 +525,7 @@ QWidget* MnemonicDialog::createRestorePage()
     layout->addSpacing(4);
     layout->addWidget(MakeLabel(tr("Address type of the wallet being restored"), "sectionLabel"));
     layout->addWidget(createAddressTypeChooser(restoreTypeCards, restoreType));
+    if (DefaultToLegacy()) layout->addWidget(MakeLabel(AddressTypeHint(), "hintText"));
     layout->addWidget(MakeLabel(tr("Choose the type the wallet was created with: each type derives its own addresses from the seed, "
                                    "so restoring with a different type shows a different wallet."),
                                 "hintText"));

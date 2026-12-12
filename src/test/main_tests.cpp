@@ -47,11 +47,19 @@ BOOST_FIXTURE_TEST_SUITE(main_tests, TestingSetup)
         return static_cast<CAmount>(50000.0 * COIN * std::pow(0.95, halvings));
     }
 
+    // Keep the legacy emission vectors independent of the release schedule.
+    static std::unique_ptr<CChainParams> LegacyMainnet()
+    {
+        auto params = CreateChainParams(CBaseChainParams::MAIN);
+        params->UpdateUnifiedForkHeight(Consensus::NO_ACTIVATION_HEIGHT);
+        return params;
+    }
+
     BOOST_AUTO_TEST_CASE(block_subsidy_test)
     {
         BOOST_TEST_MESSAGE("Running Block Subsidy Test");
 
-        const auto chainParams = CreateChainParams(CBaseChainParams::MAIN);
+        const auto chainParams = LegacyMainnet();
         const Consensus::Params& consensusParams = chainParams->GetConsensus();
 
         // Genesis reward matches the documented value (50000 XNA).
@@ -88,7 +96,7 @@ BOOST_FIXTURE_TEST_SUITE(main_tests, TestingSetup)
         // If MAX_MONEY is ever raised to accommodate the real supply, re-enable
         // the MoneyRange(nSum) assertion inside the loop.
 
-        const auto chainParams = CreateChainParams(CBaseChainParams::MAIN);
+        const auto chainParams = LegacyMainnet();
         CAmount nSum = 0;
         for (int nHeight = 0; nHeight < 14000000; nHeight += 1000)
         {
@@ -124,11 +132,11 @@ BOOST_FIXTURE_TEST_SUITE(main_tests, TestingSetup)
         BOOST_CHECK(GetBlockSubsidy(H + 28800, params) < GetBlockSubsidy(H, params));
         BOOST_CHECK_EQUAL(chainParams->MaxReorganizationDepth(H - 1), 60);
         BOOST_CHECK_EQUAL(chainParams->MaxReorganizationDepth(H), 120);
-        // Mainnet and regtest do not schedule it.
-        for (const auto& network : {CBaseChainParams::MAIN, CBaseChainParams::REGTEST}) {
-            BOOST_CHECK_EQUAL(CreateChainParams(network)->GetConsensus().nBlockTimeReductionHeight,
-                              std::numeric_limits<int>::max());
-        }
+        // Regtest waits for an explicit override. Mainnet follows Positronic.
+        BOOST_CHECK_EQUAL(CreateChainParams(CBaseChainParams::REGTEST)->GetConsensus().nBlockTimeReductionHeight,
+                          Consensus::NO_ACTIVATION_HEIGHT);
+        const auto mainnet = CreateChainParams(CBaseChainParams::MAIN);
+        BOOST_CHECK_EQUAL(mainnet->GetConsensus().nBlockTimeReductionHeight, mainnet->GetConsensus().nOptInFeaturesHeight);
     }
 
     BOOST_AUTO_TEST_CASE(nip028_reorg_cap_counts_time_across_the_fork)
@@ -155,7 +163,7 @@ BOOST_FIXTURE_TEST_SUITE(main_tests, TestingSetup)
         // Not reached while the fork point is the tip's successor.
         BOOST_CHECK(!reaches(H + 5, H + 4));
         // A network without the fork keeps 60 blocks.
-        auto legacy = CreateChainParams(CBaseChainParams::MAIN);
+        auto legacy = LegacyMainnet();
         BOOST_CHECK(!legacy->ReachesMaxReorganizationDepth(H - 11, H + 47));
         BOOST_CHECK(legacy->ReachesMaxReorganizationDepth(H - 11, H + 48));
     }
@@ -180,7 +188,7 @@ BOOST_FIXTURE_TEST_SUITE(main_tests, TestingSetup)
         // on top of the 28,800 that follow, so every block that H lies into
         // its period adds one legacy reward of 3000 XNA. A fork height that
         // is a multiple of 14,400 adds nothing.
-        Consensus::Params params = CreateChainParams(CBaseChainParams::MAIN)->GetConsensus();
+        Consensus::Params params = LegacyMainnet()->GetConsensus();
         BOOST_REQUIRE_EQUAL(params.nBlockTimeReductionHeight, std::numeric_limits<int>::max());
         const CAmount nLegacy = TotalEmission(params);
         const int nInterval = params.nSubsidyHalvingInterval;

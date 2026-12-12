@@ -120,7 +120,8 @@ updated; this is intentionally incompatible.
 ### Reset testnet activation schedule
 
 The reset testnet runs blocks 1-9 with the rules that predate the new NIPs,
-and **block 10** is the first block that applies all of them:
+and **block 10** activates the following Positronic rules. Consensus cleanup
+has its own testnet activation at block 100,000.
 
 - the opt-in switches (`nOptInFeaturesHeight`): AuthScript v1, the introspection
   and hash opcodes, 64-bit arithmetic, OP_CAT/OP_SPLIT/CTV, tx v3 with `vrefin`
@@ -128,8 +129,8 @@ and **block 10** is the first block that applies all of them:
 - strict AuthScript families and NIP-041 (`nStrictAuthScriptHeight`);
 - CSFS, Ed25519, CHECKSIGADD and P-256 (`nSignatureOpcodesHeight`);
 - TXHASH (NIP-042), the NIP-043 primitives, NIP-044 script trees, NIP-046
-  budgets, `OP_ZKVERIFY` with its public-tree profile, and the Poseidon work
-  budget;
+  budgets, `OP_ZKVERIFY` with public and portable trees, Poseidon work,
+  `OP_CHECKASSETAUTH` (NIP-054) and the no-RBF sequence rule;
 - the NIP-040 asset marker (`rvn` outputs before block 10, `xna` from block 10;
   legacy `rvn` UTXOs stay spendable) and the DEPIN transfer state;
 - NIP-028: 30-second blocks, the subsidy halved (and its halving interval
@@ -138,10 +139,9 @@ and **block 10** is the first block that applies all of them:
   block (and refused before block 10) and peers below protocol 70031 dropped.
 
 The reset testnet keeps the `RUEN` message start and port 19100. It announces
-protocol 70031, the version that mainnet requires from its fork height, and
-refuses peers below it from the first handshake, which keeps nodes of the
-previous testnets (same message start, protocol 70029 or 70030) out; its new
-genesis keeps the chains apart. Mainnet and regtest announce 70031 too.
+protocol 70031 and refuses older peers from the first handshake. Mainnet
+builds with a scheduled Positronic height announce 70032 and enforce that
+minimum once their tip reaches H. Unscheduled builds announce 70031.
 
 Assets, RIP5 and the asset VersionBits deployments are active from genesis as a
 pure rule (`nAssetsActiveFromGenesis`), and the v1.0.6 consensus fixes apply
@@ -149,15 +149,19 @@ from genesis. Block validation uses
 the height of the block; wallet and mempool admission use the next block's
 height, so new-rule transactions are accepted with the tip at block 9.
 
-Mainnet remains unscheduled. Regtest applies everything from height 0 by
+Mainnet takes the entire schedule from `POSITRONIC_HEIGHT` in
+`src/chainparams.cpp`, currently unscheduled. Inspect the active network with
+`getblockchaininfo` under `positronic.heights`. Regtest applies everything from height 0 by
 default, except the NIP-040 marker and the DEPIN transfer state (height 1) and
-NIP-028, which only `-blocktimereductionheight` schedules. The regtest-only
+NIP-028, which requires `-blocktimereductionheight` or `-forkheight`.
+Regtest applies `-forkheight=H` to the whole group before the individual
 options `-optinfeaturesheight`, `-strictauthscriptheight`,
 `-signatureopcodesheight` and the per-feature overrides (`-txhashheight`,
 `-assetmessageheight`, `-inputfieldheight`, `-merkleposeidonheight`,
 `-authscripttreeheight`, `-authscriptbudgetheight`, `-zkverifyheight`,
-`-zkpublictreeheight`, `-poseidonworkheight`, `-nip040height`,
-`-depinstateheight`) move the heights for activation tests.
+`-zkpublictreeheight`, `-zkportabletreeheight`, `-poseidonworkheight`,
+`-assetauthheight`, `-nip040height`, `-rbfbanheight`, `-consensuscleanupheight`,
+`-depinstateheight`).
 
 ### Strict AuthScript activation schedule
 
@@ -1154,10 +1158,9 @@ Output is always 32 bytes (one BN254 Fr element, big-endian).
 ### Activation and flag-off behaviour
 
 - Slot `0xc9` was previously **`bad-opcode`**, never a reserved NOP.
-- Activation gates on `consensus.nPoseidonEnabled` (true on
-  testnet/regtest, applied from the opt-in activation height: block 10
-  of the reset testnet, genesis on regtest; false on mainnet until a
-  future activation NIP). Activation is a hard fork.
+- All networks enable `consensus.nPoseidonEnabled` from the opt-in
+  activation height (block 10 of the reset testnet, genesis on regtest,
+  Positronic on mainnet). Activation is a hard fork.
 - With `SCRIPT_VERIFY_POSEIDON` (bit 38) **unset**, the handler returns
   `SCRIPT_ERR_BAD_OPCODE` — *not* `DISCOURAGE_UPGRADABLE_NOPS`. This
   matches the activation pattern of NIP-026 / NIP-030 / NIP-031 /

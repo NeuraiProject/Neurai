@@ -3,7 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 // Unified fork: mainnet adopts at once every rule that testnet and regtest run.
-// Every activation height comes from one constant (MAINNET_FORK_HEIGHT) and,
+// Every activation height comes from one constant (POSITRONIC_HEIGHT) and,
 // past it, mainnet must apply the same rules as testnet. Rules that once
 // depended on the network name follow the activation height instead.
 
@@ -16,6 +16,7 @@
 #include "script/standard.h"
 #include "test/test_neurai.h"
 #include "validation.h"
+#include "version.h"
 
 #include <limits>
 #include <string>
@@ -105,13 +106,51 @@ BOOST_AUTO_TEST_CASE(mainnet_schedules_every_rule_at_one_height)
         BOOST_CHECK_MESSAGE(sw.second, sw.first << " is not scheduled on mainnet");
     }
 
-    // The fork height is not set yet: no block applies any of these rules and
-    // nothing that only checks whether a rule is scheduled sees one. Update
-    // this check together with MAINNET_FORK_HEIGHT.
-    BOOST_CHECK_EQUAL(nForkHeight, std::numeric_limits<int>::max());
+    const bool scheduled = nForkHeight != Consensus::NO_ACTIVATION_HEIGHT;
+    BOOST_CHECK_EQUAL(mainnet->ProtocolVersion(), scheduled ? POSITRONIC_VERSION : UNIFIED_FORK_VERSION);
+    BOOST_CHECK_EQUAL(mainnet->ForkMinPeerProtocolVersion(), POSITRONIC_VERSION);
     for (const auto& sw : ForkSwitches(main)) {
-        BOOST_CHECK_MESSAGE(!main.IsOptInScheduled(sw.second), sw.first << " counts as scheduled on mainnet");
+        BOOST_CHECK_EQUAL(main.IsOptInScheduled(sw.second), scheduled);
     }
+}
+
+BOOST_AUTO_TEST_CASE(positronic_boundary_and_disabled_schedule)
+{
+    const auto mainnet = CreateChainParams(CBaseChainParams::MAIN);
+    const auto& params = mainnet->GetConsensus();
+    auto check = [&](int height, bool active) {
+        const auto flags = ApplyConsensusOptIns(SCRIPT_VERIFY_NONE, params,
+            params.IsStrictAuthScriptActive(height), height);
+        BOOST_CHECK(flags == (active ? CONSENSUS_OPT_IN_FLAGS : SCRIPT_VERIFY_NONE));
+        BOOST_CHECK_EQUAL(params.IsPQWitnessActive(height), active);
+        BOOST_CHECK_EQUAL(params.IsRefInputsActive(height), active);
+        BOOST_CHECK_EQUAL(params.IsXnaAssetStrictActive(height), active);
+        BOOST_CHECK_EQUAL(IsAssetMarkerNip040Active(height, params), active);
+        BOOST_CHECK_EQUAL(IsDepinTransferStateActive(height, params), active);
+        BOOST_CHECK_EQUAL(params.IsNoRbfActive(height), active);
+        BOOST_CHECK_EQUAL(params.IsConsensusCleanupActive(height), active);
+        BOOST_CHECK_EQUAL(IsBlockTimeReductionActive(height, params), active);
+        BOOST_CHECK_EQUAL(IsWorkWeightActive(height, params), active);
+        BOOST_CHECK_EQUAL(GetEffectivePowTargetSpacing(height, params), active ? 30 : 60);
+        BOOST_CHECK_EQUAL(mainnet->MaxReorganizationDepth(height), active ? 120 : 60);
+    };
+    // Exercise the compiled schedule, then both modes regardless of release.
+    const int configured = params.nOptInFeaturesHeight;
+    check(configured - 1, false);
+    check(configured, configured != Consensus::NO_ACTIVATION_HEIGHT);
+    const int H = 1900800;
+    mainnet->UpdateUnifiedForkHeight(H);
+    BOOST_CHECK_EQUAL(mainnet->ProtocolVersion(), POSITRONIC_VERSION);
+    check(H - 1, false);
+    check(H, true);
+    check(H + 1, true);
+    mainnet->UpdateUnifiedForkHeight(Consensus::NO_ACTIVATION_HEIGHT);
+    BOOST_CHECK_EQUAL(mainnet->ProtocolVersion(), UNIFIED_FORK_VERSION);
+    check(H, false);
+    check(Consensus::NO_ACTIVATION_HEIGHT, false);
+    BOOST_CHECK(!IsNearForkActivation(params, Consensus::NO_ACTIVATION_HEIGHT));
+    BOOST_CHECK_EQUAL(params.nKAWPOWHeaderHeightCheckActivation, 1739500);
+    BOOST_CHECK_EQUAL(params.nAssetTransferOverflowCheckActivation, 1739500);
 }
 
 BOOST_AUTO_TEST_CASE(regtest_forkheight_moves_every_rule)
@@ -142,18 +181,19 @@ BOOST_AUTO_TEST_CASE(mainnet_past_the_fork_matches_testnet)
         BOOST_CHECK_MESSAGE(mainSwitches[i].second == testSwitches[i].second,
             mainSwitches[i].first << " differs between mainnet and testnet");
     }
-    // Every height of testnet is a real activation height too.
+    BOOST_CHECK_EQUAL(testnet->ProtocolVersion(), 70031);
+    BOOST_CHECK_EQUAL(testnet->MinPeerProtocolVersion(), 70031);
     for (const auto& height : ForkHeights(test)) {
-        BOOST_CHECK_MESSAGE(height.second != std::numeric_limits<int>::max(),
-            height.first << " is not scheduled on testnet");
+        const int expected = height.first == "nConsensusCleanupHeight" ? 100000 : 10;
+        BOOST_CHECK_MESSAGE(height.second == expected, height.first << " moved on testnet");
     }
 
     // NIP-028 values from the block-time reduction on.
     BOOST_CHECK_EQUAL(main.nPowTargetSpacingPost, test.nPowTargetSpacingPost);
     BOOST_CHECK_EQUAL(main.nPowTargetTimespanPost, test.nPowTargetTimespanPost);
     BOOST_CHECK_EQUAL(main.nSubsidyHalvingIntervalPost, test.nSubsidyHalvingIntervalPost);
-    const int nPast = std::numeric_limits<int>::max();
-    BOOST_CHECK_EQUAL(mainnet->MaxReorganizationDepth(nPast), testnet->MaxReorganizationDepth(nPast));
+    mainnet->UpdateUnifiedForkHeight(500);
+    BOOST_CHECK_EQUAL(mainnet->MaxReorganizationDepth(500), testnet->MaxReorganizationDepth(500));
     // Before the block-time reduction mainnet keeps its legacy values.
     BOOST_CHECK_EQUAL(mainnet->MaxReorganizationDepth(0), 60);
     BOOST_CHECK_EQUAL(main.nPowTargetSpacing, 60);
@@ -228,7 +268,7 @@ BOOST_AUTO_TEST_CASE(depin_assets_follow_the_activation_context)
 
 BOOST_AUTO_TEST_CASE(op_return_limit_follows_the_fork_height)
 {
-    // Mainnet, fork height unset.
+    // Mainnet before activation.
     BOOST_CHECK_EQUAL(GetMaxOPReturnRelay(), MAX_OP_RETURN_RELAY);
 
     SelectParams(CBaseChainParams::REGTEST);
@@ -259,11 +299,11 @@ BOOST_AUTO_TEST_CASE(op_return_limit_follows_the_fork_height)
 
 BOOST_AUTO_TEST_CASE(block_size_limit_follows_the_fork_height)
 {
-    // Mainnet keeps the RIP2 limit until its fork height is set.
+    // Mainnet keeps the RIP2 limit below its fork height.
     const auto mainnet = CreateChainParams(CBaseChainParams::MAIN);
     const Consensus::Params& main = mainnet->GetConsensus();
     BOOST_CHECK_EQUAL(GetMaxBlockSerializedSizeAtHeight(0, main), MAX_BLOCK_SERIALIZED_SIZE_RIP2);
-    BOOST_CHECK_EQUAL(GetMaxBlockSerializedSizeAtHeight(std::numeric_limits<int>::max() - 1, main), MAX_BLOCK_SERIALIZED_SIZE_RIP2);
+    BOOST_CHECK_EQUAL(GetMaxBlockSerializedSizeAtHeight(mainnet->GetConsensus().nOptInFeaturesHeight - 1, main), MAX_BLOCK_SERIALIZED_SIZE_RIP2);
 
     // Testnet and mainnet past the fork: 2 MB from the NIP-028 height on.
     const auto testnet = CreateChainParams(CBaseChainParams::TESTNET);
@@ -287,13 +327,13 @@ BOOST_AUTO_TEST_CASE(block_size_limit_follows_the_fork_height)
 
 BOOST_AUTO_TEST_CASE(relay_work_limits_follow_the_fork_height)
 {
-    // Mainnet keeps the old relay limits until its fork height is set.
+    // Mainnet keeps the old relay limits below its fork height.
     const auto mainnet = CreateChainParams(CBaseChainParams::MAIN);
     const Consensus::Params& main = mainnet->GetConsensus();
-    const int never = std::numeric_limits<int>::max() - 1;
-    BOOST_CHECK_EQUAL(GetMaxStandardTxPoseidonWork(never, main), MAX_STANDARD_TX_POSEIDON_WORK);
-    BOOST_CHECK_EQUAL(GetMaxStandardTxAssetAuthWork(never, main), MAX_STANDARD_TX_ASSETAUTH_WORK);
-    BOOST_CHECK_EQUAL(GetMaxStandardTxWitnessSigOps(never, main), std::numeric_limits<int64_t>::max());
+    const int beforeFork = mainnet->GetConsensus().nOptInFeaturesHeight - 1;
+    BOOST_CHECK_EQUAL(GetMaxStandardTxPoseidonWork(beforeFork, main), MAX_STANDARD_TX_POSEIDON_WORK);
+    BOOST_CHECK_EQUAL(GetMaxStandardTxAssetAuthWork(beforeFork, main), MAX_STANDARD_TX_ASSETAUTH_WORK);
+    BOOST_CHECK_EQUAL(GetMaxStandardTxWitnessSigOps(beforeFork, main), std::numeric_limits<int64_t>::max());
 
     // Testnet: lower from the NIP-028 height on.
     const auto testnet = CreateChainParams(CBaseChainParams::TESTNET);
@@ -309,12 +349,12 @@ BOOST_AUTO_TEST_CASE(relay_work_limits_follow_the_fork_height)
 
 BOOST_AUTO_TEST_CASE(block_work_budgets_follow_the_fork_height)
 {
-    // Mainnet keeps the budgets until its fork height is set.
+    // Mainnet keeps the budgets below its fork height.
     const auto mainnet = CreateChainParams(CBaseChainParams::MAIN);
     const Consensus::Params& main = mainnet->GetConsensus();
-    const int never = std::numeric_limits<int>::max() - 1;
-    BOOST_CHECK_EQUAL(GetMaxBlockPoseidonWork(never, main), 200000U);
-    BOOST_CHECK_EQUAL(GetMaxBlockAssetAuthWork(never, main), 450000U);
+    const int beforeFork = mainnet->GetConsensus().nOptInFeaturesHeight - 1;
+    BOOST_CHECK_EQUAL(GetMaxBlockPoseidonWork(beforeFork, main), 200000U);
+    BOOST_CHECK_EQUAL(GetMaxBlockAssetAuthWork(beforeFork, main), 450000U);
 
     // From the NIP-028 height on, half: the same work per second with blocks
     // of 30 s (B2-a).
@@ -348,8 +388,8 @@ BOOST_AUTO_TEST_CASE(ed25519_counts_three_sigops_from_the_fork_height)
 
     // The flag follows the NIP-028 height, on its own as well.
     const auto mainnet = CreateChainParams(CBaseChainParams::MAIN);
-    const int never = std::numeric_limits<int>::max() - 1;
-    BOOST_CHECK(!(ApplyConsensusOptIns(SCRIPT_VERIFY_NONE, mainnet->GetConsensus(), false, never) & SCRIPT_VERIFY_ED25519_COST));
+    const int beforeFork = mainnet->GetConsensus().nOptInFeaturesHeight - 1;
+    BOOST_CHECK(!(ApplyConsensusOptIns(SCRIPT_VERIFY_NONE, mainnet->GetConsensus(), false, beforeFork) & SCRIPT_VERIFY_ED25519_COST));
     const auto testnet = CreateChainParams(CBaseChainParams::TESTNET);
     const Consensus::Params& test = testnet->GetConsensus();
     const int h = test.nBlockTimeReductionHeight;
@@ -388,9 +428,9 @@ BOOST_AUTO_TEST_CASE(p256_follows_the_signature_opcode_height)
     const auto mainnet = CreateChainParams(CBaseChainParams::MAIN);
     const Consensus::Params& main = mainnet->GetConsensus();
     BOOST_CHECK(main.nP256Enabled);
-    const int never = std::numeric_limits<int>::max() - 1;
-    BOOST_CHECK(!(ApplyConsensusOptIns(SCRIPT_VERIFY_NONE, main, false, never) & SCRIPT_VERIFY_P256));
-    BOOST_CHECK_EQUAL(GetP256SigOps(ApplyConsensusOptIns(SCRIPT_VERIFY_NONE, main, false, never)), 0U);
+    const int beforeFork = mainnet->GetConsensus().nOptInFeaturesHeight - 1;
+    BOOST_CHECK(!(ApplyConsensusOptIns(SCRIPT_VERIFY_NONE, main, false, beforeFork) & SCRIPT_VERIFY_P256));
+    BOOST_CHECK_EQUAL(GetP256SigOps(ApplyConsensusOptIns(SCRIPT_VERIFY_NONE, main, false, beforeFork)), 0U);
 
     const auto testnet = CreateChainParams(CBaseChainParams::TESTNET);
     const Consensus::Params& test = testnet->GetConsensus();
@@ -421,10 +461,10 @@ BOOST_AUTO_TEST_CASE(work_weight_follows_the_fork_height)
     BOOST_CHECK_EQUAL(WORK_WEIGHT_PER_POSEIDON_PERMUTATION, 80);
     BOOST_CHECK_EQUAL(WORK_WEIGHT_PER_ASSETAUTH_UNIT, 36);
 
-    // Mainnet: no work weight until its fork height is set.
+    // Mainnet: no work weight below its fork height.
     const auto mainnet = CreateChainParams(CBaseChainParams::MAIN);
-    const int never = std::numeric_limits<int>::max() - 1;
-    BOOST_CHECK_EQUAL(GetTransactionWorkWeight(5000, 15000, never, mainnet->GetConsensus()), 0);
+    const int beforeFork = mainnet->GetConsensus().nOptInFeaturesHeight - 1;
+    BOOST_CHECK_EQUAL(GetTransactionWorkWeight(5000, 15000, beforeFork, mainnet->GetConsensus()), 0);
 
     // Testnet: from the NIP-028 height on, the larger of the two works.
     const auto testnet = CreateChainParams(CBaseChainParams::TESTNET);
@@ -484,11 +524,13 @@ BOOST_AUTO_TEST_CASE(rejections_near_the_fork_do_not_ban)
     BOOST_CHECK(IsNearForkActivation(regtest, 700));
     BOOST_CHECK(!IsNearForkActivation(regtest, 700 + K));
 
-    // Mainnet has no fork height yet: no window anywhere.
+    // A disabled schedule has no window anywhere.
     SelectParams(CBaseChainParams::MAIN);
+    UpdateUnifiedForkHeight(Consensus::NO_ACTIVATION_HEIGHT);
     for (const int nHeight : {0, 1, 1000000, 10000000}) {
         BOOST_CHECK(!IsNearForkActivation(GetParams().GetConsensus(), nHeight));
     }
+    SelectParams(CBaseChainParams::MAIN);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

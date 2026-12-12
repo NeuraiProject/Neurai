@@ -634,9 +634,7 @@ static bool CheckInputsFromMempoolAndCache(const CTransaction& tx, CValidationSt
 bool IsInactiveAuthScriptOutput(const CScript& scriptPubKey, const Consensus::Params& consensus, int nHeight)
 {
     // Before a family activates, consensus leaves its OP_1/OP_2/OP_3 <32>
-    // outputs spendable by anyone. A network that has not scheduled AuthScript
-    // (nPQWitnessEnabled false, mainnet today) has every family inactive at any
-    // height, so none of these outputs is relayed there, as on origin/main.
+    // outputs spendable by anyone. Never relay them below their height.
     const bool fV1Active = consensus.IsPQWitnessActive(nHeight);
     const bool fStrictActive = fV1Active && consensus.IsStrictAuthScriptActive(nHeight);
     if (fStrictActive)
@@ -660,6 +658,13 @@ static bool CreatesInactiveAuthScriptOutput(const CTransaction& tx, const Consen
     return false;
 }
 
+// Use the same candidate flags for initial admission and a reorg across H.
+static bool LargeWitnessItemsActive(script_verify_flags flags)
+{
+    return bool(flags & (SCRIPT_VERIFY_MERKLE_INCLUSION | SCRIPT_VERIFY_CHECKSIGFROMSTACK |
+                    SCRIPT_VERIFY_ED25519 | SCRIPT_VERIFY_CHECKSIGADD | SCRIPT_VERIFY_P256));
+}
+
 static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool& pool, CValidationState& state, const CTransactionRef& ptx,
                               bool* pfMissingInputs, int64_t nAcceptTime,
                               bool bypass_limits, const CAmount& nAbsurdFee, std::vector<COutPoint>& coins_to_uncache, bool test_accept,
@@ -673,7 +678,6 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
     // that is the strict AuthScript activation context for every asset parser
     // reached from here (initial acceptance and re-admission after a reorg).
     const bool fStrictAuthScriptActive = chainparams.GetConsensus().IsStrictAuthScriptActive(chainActive.Height() + 1);
-    const bool fSignatureOpcodesActive = chainparams.GetConsensus().IsSignatureOpcodesActive(chainActive.Height() + 1);
     CStrictAuthScriptContext strictAuthScriptContext(fStrictAuthScriptActive);
 
     /** XNA START */
@@ -864,31 +868,16 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
 
         // Check for non-standard pay-to-script-hash in inputs
         const int nNextHeight = chainActive.Height() + 1;
-        const auto& optin = chainparams.GetConsensus();
-        if (fRequireStandard && !AreInputsStandard(tx, view,
-                GetOptionalSigOpCosts(ApplyConsensusOptIns(SCRIPT_VERIFY_NONE, optin, fStrictAuthScriptActive, nNextHeight))))
+        const auto& consensus = chainparams.GetConsensus();
+        const script_verify_flags sigOpFlags =
+            ApplyConsensusOptIns(STANDARD_SCRIPT_VERIFY_FLAGS, consensus, fStrictAuthScriptActive, nNextHeight);
+        if (fRequireStandard && !AreInputsStandard(tx, view, GetOptionalSigOpCosts(sigOpFlags)))
             return state.Invalid(false, REJECT_NONSTANDARD, "bad-txns-nonstandard-inputs");
 
-        // Check for non-standard witness in P2WSH. The wider per-item cap
-        // (MAX_CSFS_STANDARD_P2WSH_STACK_ITEM_SIZE = 3072 B) is used when
-        // any of NIP-021 (CSFS / PQ signatures), NIP-031
-        // (OP_CHECKMERKLEINCLUSION proofs), NIP-035 (Ed25519 bridge
-        // messages), or NIP-039 (OP_CHECKSIGADD — PQ signatures 2421 B,
-        // PQ pubkeys 1313 B) is active in this chain. NIP-060
-        // (OP_CHECKSIG_P256) shares their activation height, so it needs no
-        // term of its own.
-        const auto& consensus = chainparams.GetConsensus();
         if (tx.HasWitness() && fRequireStandard &&
-            !IsWitnessStandard(tx, view,
-                               consensus.IsOptInActive(consensus.nMerkleInclusionEnabled, nNextHeight) || (fSignatureOpcodesActive &&
-                               (consensus.IsOptInActive(consensus.nCSFSEnabled, nNextHeight) ||
-                                consensus.IsOptInActive(consensus.nEd25519Enabled, nNextHeight) ||
-                                consensus.IsOptInActive(consensus.nCheckSigAddEnabled, nNextHeight))),
-                               ApplyConsensusOptIns(STANDARD_SCRIPT_VERIFY_FLAGS, consensus, fStrictAuthScriptActive, chainActive.Height()+1)))
+            !IsWitnessStandard(tx, view, LargeWitnessItemsActive(sigOpFlags), sigOpFlags))
             return state.DoS(0, false, REJECT_NONSTANDARD, "bad-witness-nonstandard", true);
 
-        const script_verify_flags sigOpFlags =
-            ApplyConsensusOptIns(STANDARD_SCRIPT_VERIFY_FLAGS, consensus, fStrictAuthScriptActive, chainActive.Height() + 1);
         int64_t nSigOpsCost = GetTransactionSigOpCost(tx, view, sigOpFlags);
 
         // From the NIP-028 height on, a standard transaction runs a bounded
@@ -2122,7 +2111,7 @@ static void MempoolCheckScriptRuleTransition(CTxMemPool& pool,
         IsWorkWeightActive(nOldCandidateHeight, params) == IsWorkWeightActive(nNewCandidateHeight, params) &&
         // Every opt-in switch (AuthScript, opcodes, tx v3, strict OP_XNA_ASSET
         // placement) shares nOptInFeaturesHeight.
-        (nOldCandidateHeight >= params.nOptInFeaturesHeight) == (nNewCandidateHeight >= params.nOptInFeaturesHeight))
+        params.IsOptInHeightActive(nOldCandidateHeight) == params.IsOptInHeightActive(nNewCandidateHeight))
         return;
     // Only a disconnect can leave parents momentarily unavailable, and only a
     // disconnect is always followed by UpdateMempoolForReorg. When connecting,
@@ -2172,9 +2161,15 @@ static void MempoolEvictScriptRuleEntries(CTxMemPool& pool)
         }
         // Structural rules that CheckInputs cannot see: reference inputs with
         // no special opcode, and the strict OP_XNA_ASSET output placement.
-        if (!tx.vrefin.empty() && !consensus.IsRefInputsActive(nCandidateHeight)) {
+        if (!consensus.IsRefInputsActive(nCandidateHeight) &&
+            (!tx.vrefin.empty() || (fRequireStandard && tx.nVersion == 3))) {
             return true;
         }
+        // A reorg can lower the data-carrier limits even for legacy outputs.
+        // UpdateTip has already selected the new candidate height.
+        std::string reason;
+        if (fRequireStandard && !IsStandardTx(tx, reason, IsWitnessEnabled(pindexTip, consensus)))
+            return true;
         // Policy: outputs to AuthScript families that no longer apply to the
         // candidate block would be unprotected if mined there.
         if (CreatesInactiveAuthScriptOutput(tx, consensus, nCandidateHeight)) {
@@ -2229,6 +2224,9 @@ static void MempoolEvictScriptRuleEntries(CTxMemPool& pool)
         if (!view.HaveInputs(tx)) {
             return false;
         }
+        if (fRequireStandard && (!AreInputsStandard(tx, view, GetOptionalSigOpCosts(flags)) ||
+            (tx.HasWitness() && !IsWitnessStandard(tx, view, LargeWitnessItemsActive(flags), flags))))
+            return true;
         // Evict affected entries and descendants so stored sigop costs and
         // ancestor/package sizes cannot survive an activation boundary stale.
         if (GetTransactionSigOpCost(tx, view, flags) != entry.GetSigOpCost()) return true;
@@ -3292,9 +3290,10 @@ static script_verify_flags GetBlockScriptFlags(const CBlockIndex* pindex, const 
 
 bool IsNearForkActivation(const Consensus::Params& params, int nHeight)
 {
-    for (const auto height : Consensus::UNIFIED_FORK_HEIGHTS) {
-        const int64_t nActivation = params.*height;
-        if (nActivation > int64_t{nHeight} - FORK_ACTIVATION_GRACE_BLOCKS &&
+    for (const auto& rule : Consensus::POSITRONIC_RULES) {
+        const int64_t nActivation = params.*rule.height;
+        if (nActivation != Consensus::NO_ACTIVATION_HEIGHT &&
+            nActivation > int64_t{nHeight} - FORK_ACTIVATION_GRACE_BLOCKS &&
             nActivation <= int64_t{nHeight} + FORK_ACTIVATION_GRACE_BLOCKS)
             return true;
     }
@@ -8137,7 +8136,7 @@ bool IsDGWActive(unsigned int nBlockNumber) {
 
 bool IsBlockTimeReductionActive(int nHeight, const Consensus::Params& params)
 {
-    return nHeight >= params.nBlockTimeReductionHeight;
+    return params.IsBlockTimeReductionActive(nHeight);
 }
 
 bool IsBlockTimeReductionActiveOnTip()

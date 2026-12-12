@@ -1485,6 +1485,31 @@ void BIP9SoftForkDescPushBack(UniValue& bip9_softforks, const std::string &name,
         bip9_softforks.push_back(Pair(name, BIP9SoftForkDesc(consensusParams, id)));
 }
 
+// Testnet and per-rule overrides on regtest may split the schedule.
+// Report the actual heights and require every rule for aggregate activation.
+static UniValue PositronicStatus(const Consensus::Params& params, int tip)
+{
+    UniValue status(UniValue::VOBJ);
+    UniValue heights(UniValue::VOBJ);
+    const int common = params.nOptInFeaturesHeight;
+    bool unified = true;
+    bool atTip = true;
+    bool next = true;
+    for (const auto& rule : Consensus::POSITRONIC_RULES) {
+        const int height = params.*rule.height;
+        heights.pushKV(rule.name, height == Consensus::NO_ACTIVATION_HEIGHT ? UniValue() : UniValue(height));
+        unified &= height == common;
+        atTip &= Consensus::IsHeightActive(tip, height);
+        next &= Consensus::IsHeightActive(tip + 1, height);
+    }
+    status.push_back(Pair("unified", unified));
+    status.pushKV("activation_height", unified && common != Consensus::NO_ACTIVATION_HEIGHT ? UniValue(common) : UniValue());
+    status.push_back(Pair("active_at_tip", atTip));
+    status.push_back(Pair("active_for_next_block", next));
+    status.pushKV("heights", heights);
+    return status;
+}
+
 UniValue getblockchaininfo(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() != 0)
@@ -1504,6 +1529,13 @@ UniValue getblockchaininfo(const JSONRPCRequest& request)
             "  \"chainwork\": \"xxxx\"     (string) total amount of work in active chain, in hexadecimal\n"
             "  \"size_on_disk\": xxxxxx,   (numeric) the estimated size of the block and undo files on disk\n"
             "  \"pruned\": xx,             (boolean) if the blocks are subject to pruning\n"
+            "  \"positronic\": {           (object) Positronic upgrade schedule\n"
+            "    \"unified\": b,           (boolean) whether all rules share the same schedule\n"
+            "    \"activation_height\": n, (numeric or null) common height, null if split or unscheduled\n"
+            "    \"active_at_tip\": b,     (boolean) all rules apply to the current block\n"
+            "    \"active_for_next_block\": b, (boolean) all rules apply to the candidate block\n"
+            "    \"heights\": {...}        (object) first block per rule, null if unscheduled\n"
+            "  },\n"
             "  \"zk_public_tree\": {       (object) profile-2 public-transition activation\n"
             "    \"activation_height\": n, (numeric or null) scheduled height, null when unscheduled\n"
             "    \"active_at_tip\": b,     (boolean) whether the current block uses profile 2\n"
@@ -1572,6 +1604,7 @@ UniValue getblockchaininfo(const JSONRPCRequest& request)
     // Asset transactions enter the mempool for the next block, so expose the
     // marker required at that candidate height rather than that of the tip.
     obj.push_back(Pair("asset_marker", IsAssetMarkerNip040Active(chainActive.Height() + 1, consensusParams) ? "xna" : "rvn"));
+    obj.pushKV("positronic", PositronicStatus(consensusParams, chainActive.Height()));
     // Wallets must distinguish an upgraded node from an older node and use
     // the candidate block's rules before constructing profile-2 spends.
     UniValue publicTree(UniValue::VOBJ);
@@ -1596,7 +1629,7 @@ UniValue getblockchaininfo(const JSONRPCRequest& request)
     else
         signatureOpcodes.push_back(Pair("activation_height", signatureHeight));
     const auto signatureActive = [&](int height) {
-        return height >= consensusParams.nOptInFeaturesHeight && consensusParams.IsSignatureOpcodesActive(height);
+        return consensusParams.IsOptInHeightActive(height) && consensusParams.IsSignatureOpcodesActive(height);
     };
     signatureOpcodes.push_back(Pair("active_at_tip", signatureActive(chainActive.Height())));
     signatureOpcodes.push_back(Pair("active_for_next_block", signatureActive(chainActive.Height() + 1)));

@@ -109,7 +109,7 @@ public:
     void UpdateOptInFeaturesHeight(int nHeight) { consensus.nOptInFeaturesHeight = nHeight; }
     void UpdateBlockTimeReductionHeight(int nHeight) { consensus.nBlockTimeReductionHeight = nHeight; }
     /** Unified fork: move every activation height of the fork to nHeight.
-     *  Mainnet takes its heights from here (MAINNET_FORK_HEIGHT), so this is
+     *  Mainnet takes its heights from here (POSITRONIC_HEIGHT), so this is
      *  the one list of what the fork activates. */
     void UpdateUnifiedForkHeight(int nHeight);
     void UpdateProtocolVersion(int nVersion) { nProtocolVersion = nVersion; }
@@ -175,7 +175,7 @@ public:
      *  the legacy nMaxReorganizationDepth. On chains that did not opt
      *  in, both values are equal so the function is a no-op. */
     int MaxReorganizationDepth(int nHeight) const {
-        return nHeight >= consensus.nBlockTimeReductionHeight
+        return consensus.IsBlockTimeReductionActive(nHeight)
             ? nMaxReorganizationDepthPost
             : nMaxReorganizationDepth;
     }
@@ -185,6 +185,8 @@ public:
      *  30 s), so a reorg that crosses it counts each disconnected block at the
      *  spacing it was mined under, not at the cap of its first height. */
     bool ReachesMaxReorganizationDepth(int nForkHeight, int nTipHeight) const {
+        if (!consensus.IsBlockTimeReductionActive(nTipHeight))
+            return int64_t{nTipHeight} - nForkHeight + 1 >= nMaxReorganizationDepth;
         const int nActivation = consensus.nBlockTimeReductionHeight;
         const int64_t nPre = std::max(0, std::min(nTipHeight, nActivation - 1) - nForkHeight + 1);
         const int64_t nPost = std::max(0, nTipHeight - std::max(nForkHeight, nActivation) + 1);

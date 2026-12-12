@@ -139,11 +139,12 @@ BOOST_AUTO_TEST_CASE(activation_helper_boundary)
         BOOST_CHECK(MarkerForNewAssetOutput(10, testnet) == AssetMarker::NEURAI_XNA);
     }
 
-    // Mainnet has not scheduled the fork: never active, whatever the height.
+    // Mainnet keeps rvn through the last block before Positronic.
     SelectParams(CBaseChainParams::MAIN);
     const Consensus::Params& mainnet = GetParams().GetConsensus();
-    BOOST_CHECK(!IsAssetMarkerNip040Active(10000000, mainnet));
-    BOOST_CHECK(MarkerForNewAssetOutput(10000000, mainnet) == AssetMarker::LEGACY_RVN);
+    const int before = mainnet.nOptInFeaturesHeight - 1;
+    BOOST_CHECK(!IsAssetMarkerNip040Active(before, mainnet));
+    BOOST_CHECK(MarkerForNewAssetOutput(before, mainnet) == AssetMarker::LEGACY_RVN);
 }
 
 // --- Constructors and dual parser, both wrappers, both networks -------------
@@ -473,13 +474,18 @@ BOOST_AUTO_TEST_CASE(check_tx_assets_marker_frontier)
         BOOST_CHECK(!RunTransferAtHeight(AssetMarker::LEGACY_RVN, H + 1, reason));
     }
 
-    // Mainnet params: the fork is unscheduled, legacy stays valid and xna
-    // stays rejected at any plausible height. Below the fork an "xna" output
-    // is not an asset at all, as in 1.0.7, so the asset spent has no output.
+    // Before Positronic an xna output is not an asset, as in 1.0.7.
     SelectParams(CBaseChainParams::MAIN);
-    BOOST_CHECK_MESSAGE(RunTransferAtHeight(AssetMarker::LEGACY_RVN, 10000000, reason), reason);
-    BOOST_CHECK(!RunTransferAtHeight(AssetMarker::NEURAI_XNA, 10000000, reason));
+    const int H = GetParams().GetConsensus().nOptInFeaturesHeight;
+    BOOST_CHECK_MESSAGE(RunTransferAtHeight(AssetMarker::LEGACY_RVN, H - 1, reason), reason);
+    BOOST_CHECK(!RunTransferAtHeight(AssetMarker::NEURAI_XNA, H - 1, reason));
     BOOST_CHECK_EQUAL(reason, "bad-tx-asset-inputs-size-does-not-match-outputs-size");
+    if (H != Consensus::NO_ACTIVATION_HEIGHT) {
+        CStrictAuthScriptContext active(true);
+        BOOST_CHECK_MESSAGE(RunTransferAtHeight(AssetMarker::NEURAI_XNA, H, reason), reason);
+        BOOST_CHECK(!RunTransferAtHeight(AssetMarker::LEGACY_RVN, H, reason));
+        BOOST_CHECK_EQUAL(reason, "bad-txns-legacy-asset-marker-after-nip040");
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

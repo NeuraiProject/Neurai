@@ -838,7 +838,7 @@ BOOST_AUTO_TEST_CASE(testnet_activation_schedule)
     const auto& consensus = testnet->GetConsensus();
     BOOST_REQUIRE_EQUAL(consensus.nStrictAuthScriptHeight, 10);
     BOOST_CHECK(consensus.nPQWitnessEnabled);
-    BOOST_CHECK_EQUAL(mainnet->GetConsensus().nStrictAuthScriptHeight, std::numeric_limits<int>::max());
+    BOOST_CHECK_EQUAL(mainnet->GetConsensus().nStrictAuthScriptHeight, mainnet->GetConsensus().nOptInFeaturesHeight);
     BOOST_CHECK_EQUAL(regtest->GetConsensus().nStrictAuthScriptHeight, 0);
     auto previous = consensus;
     previous.nStrictAuthScriptHeight = std::numeric_limits<int>::max();
@@ -1184,7 +1184,7 @@ BOOST_AUTO_TEST_CASE(wallet_never_owns_generic_v1)
     BOOST_CHECK(IsMine(keystore, GetScriptForDestination(strict)) == ISMINE_SPENDABLE);
 }
 
-// Mainnet has not scheduled AuthScript. Consensus leaves an OP_1/OP_2/OP_3 <32>
+// With AuthScript unscheduled, consensus leaves an OP_1/OP_2/OP_3 <32>
 // output spendable by anyone until its family activates, so such outputs must
 // never be relayed there (origin/main treated them as non-standard). Networks
 // that schedule AuthScript keep their height-based schedule.
@@ -1192,6 +1192,7 @@ BOOST_AUTO_TEST_CASE(unscheduled_network_refuses_authscript_outputs)
 {
     const auto mainnet = CreateChainParams(CBaseChainParams::MAIN);
     const auto testnet = CreateChainParams(CBaseChainParams::TESTNET);
+    mainnet->UpdateUnifiedForkHeight(Consensus::NO_ACTIVATION_HEIGHT);
     const Consensus::Params& mainParams = mainnet->GetConsensus();
     const Consensus::Params& testParams = testnet->GetConsensus();
     BOOST_REQUIRE(!mainParams.IsOptInScheduled(mainParams.nPQWitnessEnabled));
@@ -1236,6 +1237,7 @@ BOOST_AUTO_TEST_CASE(unscheduled_network_refuses_v1_addresses)
     const WitnessV1AuthScript v1(uint256S("4242424242424242424242424242424242424242424242424242424242424242"));
 
     SelectParams(CBaseChainParams::MAIN);
+    UpdateUnifiedForkHeight(Consensus::NO_ACTIVATION_HEIGHT);
     BOOST_REQUIRE(!IsStrictAuthScriptActiveInContext());
     const std::string mainnetAddress = EncodeDestination(v1);
     BOOST_CHECK_EQUAL(mainnetAddress.substr(0, 4), "nc1p");

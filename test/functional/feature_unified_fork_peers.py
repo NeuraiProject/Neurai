@@ -5,10 +5,10 @@
 
 """Nodes that did not upgrade are left out at the fork height (-forkheight).
 
-Upgraded nodes announce protocol 70031 and, once their tip reaches H, refuse
+Upgraded nodes announce protocol 70032 and, once their tip reaches H, refuse
 and drop peers below it. Nodes that did not upgrade are played with the old
 rules (-forkheight far away) and an old version (-announceversion): node1 is
-1.0.7 (70028) and node2 a 2.0 build without the mainnet fork height (70029).
+1.0.7 (70028) and node2 a 2.0 build without the mainnet fork height (70031).
 node0 and node3 are upgraded; node4 and node5 start empty later.
 
 - C-01: before H every version connects, inbound and outbound
@@ -34,9 +34,9 @@ from test_framework.util import assert_equal, connect_nodes_bi, p2p_port, sync_b
 
 H = 200
 FAR = 1000000
-FORK_VERSION = 70031
+FORK_VERSION = 70032
 OLD_1_0_7 = 70028
-OLD_2_0 = 70029
+UNSCHEDULED = 70031
 
 
 class UnifiedForkPeersTest(NeuraiTestFramework):
@@ -46,7 +46,7 @@ class UnifiedForkPeersTest(NeuraiTestFramework):
         new = ["-forkheight=%d" % H]
         self.extra_args = [new,
                            ["-forkheight=%d" % FAR, "-announceversion=%d" % OLD_1_0_7],
-                           ["-forkheight=%d" % FAR, "-announceversion=%d" % OLD_2_0],
+                           ["-forkheight=%d" % FAR, "-announceversion=%d" % UNSCHEDULED],
                            new, new, new]
 
     def setup_network(self):
@@ -85,17 +85,17 @@ class UnifiedForkPeersTest(NeuraiTestFramework):
         sync_blocks(self.nodes[:4])
         assert_equal(node0.getnetworkinfo()["protocolversion"], FORK_VERSION)
         assert_equal(self.nodes[1].getnetworkinfo()["protocolversion"], OLD_1_0_7)
-        assert_equal(self.versions(node0), [OLD_1_0_7] * 2 + [OLD_2_0] * 2 + [FORK_VERSION] * 2)
+        assert_equal(self.versions(node0), [OLD_1_0_7] * 2 + [UNSCHEDULED] * 2 + [FORK_VERSION] * 2)
 
     def test_fork_height_drops_old_peers(self):
         node0 = self.nodes[0]
-        self.log.info("C-02, C-05: at tip H node0 drops 70028 and 70029 and keeps 70031")
+        self.log.info("C-02, C-05: at tip H node0 drops 70028 and 70031 and keeps 70032")
         node0.generate(2)
         sync_blocks([node0, self.nodes[3]])
         assert_equal(node0.getblockcount(), H)
         wait_until(lambda: self.versions(node0) == [FORK_VERSION] * 2, timeout=30,
                    err_msg="node0 kept an old peer")
-        for version in (OLD_1_0_7, OLD_2_0):
+        for version in (OLD_1_0_7, UNSCHEDULED):
             assert self.log_count(node0, "using obsolete version %d; disconnecting post-activation per NIP-028"
                                   % version) >= 1, version
         assert_equal(node0.listbanned(), [])
@@ -109,7 +109,7 @@ class UnifiedForkPeersTest(NeuraiTestFramework):
         self.addnode(node0, 2)   # outbound from node0
         wait_until(lambda: self.log_count(node0, refused) >= before + 2, timeout=30,
                    err_msg="node0 did not refuse both handshakes")
-        for version in (OLD_1_0_7, OLD_2_0):
+        for version in (OLD_1_0_7, UNSCHEDULED):
             assert self.log_count(node0, "using obsolete version %d; %s" % (version, refused)) >= 1, version
         wait_until(lambda: self.versions(node0) == [FORK_VERSION] * 2, timeout=30,
                    err_msg="an old node stayed connected")
@@ -125,11 +125,11 @@ class UnifiedForkPeersTest(NeuraiTestFramework):
         start = time.time()
         for _ in range(attempts // batch):
             peers = []
-            for _ in range(batch):
+            for i in range(batch):
                 peer = NodeConnCB()
                 conn = NodeConn("127.0.0.1", p2p_port(0), node0, peer, send_version=False)
                 version = MsgVersion()
-                version.nVersion = OLD_1_0_7
+                version.nVersion = (OLD_1_0_7, 70029, UNSCHEDULED)[i % 3]
                 version.addrTo.ip = "127.0.0.1"
                 version.addrTo.port = p2p_port(0)
                 conn.send_message(version, True)

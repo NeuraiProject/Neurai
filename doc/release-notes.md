@@ -13,11 +13,12 @@ This is a new major version release. It brings the rule set developed on the
 covenant and introspection opcodes, zero-knowledge proof verification, DePIN
 assets and messaging, silent payments and a privacy pool prototype.
 
-**No new consensus rule is scheduled on mainnet by this release.** The new
-rules are active on testnet and regtest only; every mainnet activation height
-comes from one constant, `MAINNET_FORK_HEIGHT`, which is unset (`INT_MAX`),
-and mainnet is to adopt them in a single coordinated hard fork in a later
-release. See [Consensus](#consensus).
+**Positronic has no mainnet activation height in this release.** The single
+constant `POSITRONIC_HEIGHT` in [chainparams.cpp](../src/chainparams.cpp)
+controls all 19 rule groups. It defaults to `Consensus::NO_ACTIVATION_HEIGHT`
+(`INT_MAX`). Once scheduled, block H is the first block enforcing the rules.
+With the tip at H−1, mining and mempool admission already target H. See
+[Consensus](#consensus).
 
 A full mainnet `-reindex` of the release code accepts the whole mainnet history
 and reproduces exactly the chain state of the 8 October 2026 reference run (see
@@ -96,7 +97,7 @@ Testnet was restarted from a new genesis block (2026-11-05). The new chain:
 
 - uses SHA256d proof of work instead of KAWPOW;
 - keeps the `RUEN` message start and port 19100, but announces protocol
-  70031 (the mainnet fork version) and refuses older peers, so earlier
+  70031 and refuses older peers, so earlier
   versions cannot connect to it;
 - stores its data in `testnet/` instead of `testnet7/`. The old `testnet7/`
   directory is not read, and its coins do not exist on the new chain;
@@ -207,13 +208,15 @@ the block being validated; the mempool, the wallet and block templates use
 the height of the next block, and a reorganization that crosses an activation
 height revalidates the mempool.
 
-- **Mainnet:** nothing scheduled.
-- **Testnet:** blocks 1-9 run the previous rules; block 10
-  (`TESTNET_FEATURES_HEIGHT`) is the first block that applies all the new
-  ones.
+- **Mainnet** uses a single compiled Positronic height. Nodes cannot
+  override this height locally. The Qt wallet can prepare or restore strict
+  wallets once H is scheduled. Legacy remains the mainnet default before
+  candidate H. Payments to strict destinations wait for candidate H.
+- **Testnet** starts 18 rule groups at block 10. Consensus cleanup starts at
+  block 100,000.
 - **Regtest:** everything is active from height 0 by default, except the
   NIP-040 marker and the DEPIN transfer state (height 1) and NIP-028 (only
-  scheduled with `-blocktimereductionheight`). The regtest-only options in
+  scheduled with `-blocktimereductionheight` or `-forkheight`). The regtest-only options in
   the last column move the heights for activation tests; they are listed by
   `-help-debug`. `-forkheight=<n>` moves all of them at once, as mainnet will
   activate them, and the single-rule options given with it still move one
@@ -234,7 +237,9 @@ height revalidates the mempool.
   1.0.7 cannot read and which is only valid from the reference inputs height.
   A version 3 transaction mined by 1.0.7 used to be unreadable for 2.0. Below
   that height version 3 is valid but not relayed, as in 1.0.7, and a
-  reorganization below it drops reference inputs from the mempool.
+  reorganization below it removes transactions with reference inputs.
+  Under standard policy the node also drops version 3 transactions without
+  references and data outputs exceeding the restored relay limits.
 - **A block takes the units of a transferred asset only from the confirmed
   assets** (the chain and the earlier transactions of the block), as in
   1.0.7. Development builds also took them from an issuance output the
@@ -269,6 +274,7 @@ height revalidates the mempool.
 | Asset payload marker `rvn` → `xna` for new asset outputs; existing `rvn` outputs stay spendable | NIP-040 | not scheduled | 10 | 1, `-nip040height` |
 | DEPIN transfer state (open, close, seal) | — | not scheduled | 10 | 1, `-depinstateheight` |
 | No-RBF sequence rule: every non-coinbase input uses sequence `0xffffffff`, `0xfffffffe` or, in a version 2 or 3 transaction, a BIP 68 relative lock; a value that only signals BIP 125 replaceability makes the transaction invalid (`bad-txns-rbf-sequence`). See [No-RBF sequence rule](#no-rbf-sequence-rule) | — | not scheduled | 10 | 0, `-rbfbanheight` |
+| Consensus cleanup covering block times, legacy signature operations and 64-byte transactions | BIP-54 adaptation | not scheduled | 100,000 | 0, `-consensuscleanupheight` |
 | Block time 60 s → 30 s, subsidy halved with the halving interval doubled to 28,800 blocks (from the 3,000 XNA tranche on, half the reward of the tranche below: 1,000, 500, 250 and 125 XNA), 120-block reorganization limit, block version bit `0x40000000` required from the activation height and refused below it | NIP-028 | not scheduled | 10 | not scheduled, `-blocktimereductionheight` |
 
 <!-- TODO: confirm the NIP numbers. No NIP is given in doc/ for AuthScript,
@@ -480,12 +486,11 @@ Opcode details, encodings and covenant patterns are in
 P2P and network
 ---------------
 
-- **Protocol version.** Mainnet and regtest announce 70031 (mainnet was
-  70028); the minimum peer version is unchanged (70025) until the fork. From
-  the fork height on the tip, they refuse and disconnect peers below 70031:
-  1.0.7 (70028) and 2.0 builds without the mainnet fork height (70029). The
-  reset testnet announces 70031 too and refuses peers below it from the first
-  handshake. `getnetworkinfo` reports the version the node announces.
+- **Protocol version.** Mainnet builds without H announce 70031. Once H
+  is compiled in, nodes announce 70032. They allow peers down to 70025
+  until their tip reaches H, then drop and refuse peers below 70032.
+  Regtest with `-forkheight=H` rehearses this transition. Testnet continues
+  to announce and require 70031 from the first handshake.
 - **Peers on the other side of the fork.** A peer that sends a header refused
   for the NIP-028 version flag (missing from the fork height, or set before
   it) is disconnected without a ban: its chain is not ours. A node still below
@@ -1071,8 +1076,12 @@ Result changes:
   `strict_ecdsa_derivation_path` (ecdsa wallets),
   `external_derivation_path`, `internal_derivation_path` and post-quantum key
   information.
-- `getnetworkinfo`: `protocolversion` is the version the node announces
-  (70031 on every network).
+- `getnetworkinfo` reports the announced version in `protocolversion`.
+- `getblockchaininfo.positronic` reports the common `activation_height`
+  or null for a split or unscheduled deployment. `unified` distinguishes a
+  single schedule from a split one. `heights` lists the first block for each
+  rule, with null for unscheduled rules. `active_at_tip` and
+  `active_for_next_block` require every rule to be active at that height.
 - `getblockchaininfo`: new `asset_services` with the state of the legacy
   messages and rewards stores.
 - `getsnapshot`: new `block_hash`, `snapshot_hash`, `format` and, for

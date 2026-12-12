@@ -24,6 +24,7 @@
 #include "utilitydialog.h"
 
 #ifdef ENABLE_WALLET
+#include "assets/assets.h"
 #include "walletframe.h"
 #include "walletmodel.h"
 #include "mnemonicdialog.h"
@@ -1482,6 +1483,11 @@ void NeuraiGUI::setNumBlocks(int count, const QDateTime& blockDate, double nVeri
     if (!clientModel)
         return;
 
+#ifdef ENABLE_WALLET
+    // A block or reorg can change DePIN availability without a wallet transaction.
+    if (!header && overviewAction->isEnabled()) checkAssets();
+#endif
+
     // Prevent orphan statusbar messages (e.g. hover Quit in main menu, wait until chain-sync starts -> garbled text)
     statusBar()->clearMessage();
 
@@ -1732,18 +1738,12 @@ void NeuraiGUI::checkAssets()
         manageAssetAction->setDisabled(true);
         }
 
-    if (AreRestrictedAssetsDeployed()) {
-        restrictedAssetAction->setDisabled(false);
-        restrictedAssetAction->setToolTip(tr("Manage restricted assets"));
-        depinAssetAction->setDisabled(false);
-        depinAssetAction->setToolTip(tr("Manage DePIN assets"));
-
-    } else {
-        restrictedAssetAction->setDisabled(true);
-        restrictedAssetAction->setToolTip(tr("Restricted Assets not yet active"));
-        depinAssetAction->setDisabled(true);
-        depinAssetAction->setToolTip(tr("DePIN not yet active"));
-    }
+    const bool restricted = AreRestrictedAssetsDeployed();
+    restrictedAssetAction->setEnabled(restricted);
+    restrictedAssetAction->setToolTip(restricted ? tr("Manage restricted assets") : tr("Restricted Assets not yet active"));
+    const bool depin = restricted && AreDepinAssetsActiveInContext();
+    depinAssetAction->setEnabled(depin);
+    depinAssetAction->setToolTip(depin ? tr("Manage DePIN assets") : tr("DePIN not yet active"));
 }
 #endif // ENABLE_WALLET
 

@@ -106,11 +106,10 @@ BOOST_AUTO_TEST_CASE(coinbase_is_exempt)
 
 BOOST_AUTO_TEST_CASE(activation_height_per_network)
 {
-    const int never = std::numeric_limits<int>::max();
-
     SelectParams(CBaseChainParams::MAIN);
-    BOOST_CHECK_EQUAL(GetParams().GetConsensus().nNoRbfHeight, never);
-    BOOST_CHECK(!GetParams().GetConsensus().IsNoRbfActive(never - 1));
+    const int height = GetParams().GetConsensus().nOptInFeaturesHeight;
+    BOOST_CHECK_EQUAL(GetParams().GetConsensus().nNoRbfHeight, height);
+    BOOST_CHECK(!GetParams().GetConsensus().IsNoRbfActive(height - 1));
 
     SelectParams(CBaseChainParams::TESTNET);
     BOOST_CHECK_EQUAL(GetParams().GetConsensus().nNoRbfHeight, 10);

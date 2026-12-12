@@ -34,7 +34,7 @@ from test_framework.siphash import siphash256
 from test_framework.util import hex_str_to_bytes, bytes_to_hex_str
 
 BIP0031_VERSION = 60000
-MY_VERSION = 70031  # UNIFIED_FORK_VERSION in version.h: what regtest announces, and requires from the fork height
+MY_VERSION = 70032  # POSITRONIC_VERSION, required at the regtest -forkheight boundary
 MY_SUBVERSION = b"/python-mininode-tester:0.0.3/"
 MY_RELAY = 1  # from version 70001 onwards, fRelay should be appended to version messages (BIP37)
 

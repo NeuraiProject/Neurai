@@ -174,7 +174,7 @@ BOOST_AUTO_TEST_CASE(txhash_network_schedules)
         const auto params = CreateChainParams(network);
         const auto& consensus = params->GetConsensus();
         // Reset testnet: every new NIP applies from block 10 (plan 2026-09-26 v2).
-        const int expected = network == CBaseChainParams::MAIN ? std::numeric_limits<int>::max() :
+        const int expected = network == CBaseChainParams::MAIN ? consensus.nOptInFeaturesHeight :
             (network == CBaseChainParams::TESTNET ? 10 : 0);
         BOOST_CHECK_EQUAL(consensus.nTxHashHeight, expected);
         for (int height : {0, 1, 9, 10, 11, 120}) {

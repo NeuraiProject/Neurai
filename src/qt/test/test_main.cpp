@@ -56,12 +56,12 @@ extern void noui_connect();
 // This is all you need to run all the tests
 int main(int argc, char *argv[])
 {
-    // NEURAI_QT_TEST=silentpayments runs only the NIP-047 GUI tests, which
-    // were written for the current UI; the rest of the suite stays off.
+    // Only the silentpayments and positronic suites exercise the current UI.
+    // The legacy tests remain disabled until adapted.
     const char* selected = getenv("NEURAI_QT_TEST");
     const bool silentPaymentsOnly = selected && std::string(selected) == "silentpayments";
-    if (!silentPaymentsOnly)
-    return 0; //~~ The QT UI has had major changes made to it.  This test suite needs to be re-written/adapted to the new changes.  Until then, just return true so that make check passes for auto-build-testing.
+    const bool positronicOnly = selected && std::string(selected) == "positronic";
+    if (!silentPaymentsOnly && !positronicOnly) return 0;
     SetupEnvironment();
     SetupNetworking();
     SelectParams(CBaseChainParams::MAIN);
@@ -92,7 +92,7 @@ int main(int argc, char *argv[])
 
     SSL_library_init();
 
-    if (!silentPaymentsOnly) {
+    if (!silentPaymentsOnly && !positronicOnly) {
     URITests test1;
     if (QTest::qExec(&test1) != 0)
     {
@@ -122,9 +122,13 @@ int main(int argc, char *argv[])
 #endif
     }
 #ifdef ENABLE_WALLET
-    SilentPaymentTests test6;
-    if (QTest::qExec(&test6) != 0) {
-        fInvalid = true;
+    if (positronicOnly) {
+        Q_INIT_RESOURCE(neurai);
+        WalletTests wallet;
+        fInvalid = QTest::qExec(&wallet, QStringList{"test_neurai-qt", "positronicWalletSetup"}) != 0;
+    } else {
+        SilentPaymentTests test6;
+        if (QTest::qExec(&test6) != 0) fInvalid = true;
     }
 #endif
 

@@ -10,6 +10,7 @@ class WalletTests : public QObject
 
 private Q_SLOTS:
     void walletTests();
+    void positronicWalletSetup();
 };
 
 #endif // NEURAI_QT_TEST_WALLETTESTS_H

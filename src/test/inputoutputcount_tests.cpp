@@ -386,10 +386,11 @@ BOOST_AUTO_TEST_CASE(inputoutputcount_depin_network_activation)
     SelectParams(CBaseChainParams::REGTEST);
     BOOST_CHECK(GetParams().GetConsensus().IsOptInScheduled(GetParams().GetConsensus().nINPUTOUTPUTCOUNTEnabled));
 
-    // Mainnet schedules the switch with the unified fork, which has no height yet.
+    // Mainnet schedules the switch with Positronic.
     SelectParams(CBaseChainParams::MAIN);
     BOOST_CHECK(GetParams().GetConsensus().nINPUTOUTPUTCOUNTEnabled);
-    BOOST_CHECK(!GetParams().GetConsensus().IsOptInScheduled(GetParams().GetConsensus().nINPUTOUTPUTCOUNTEnabled));
+    const auto& main = GetParams().GetConsensus();
+    BOOST_CHECK_EQUAL(main.IsOptInScheduled(main.nINPUTOUTPUTCOUNTEnabled), main.nOptInFeaturesHeight != Consensus::NO_ACTIVATION_HEIGHT);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
