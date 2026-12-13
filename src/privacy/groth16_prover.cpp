@@ -6,11 +6,17 @@
 
 #include "crypto/mcl_backend.h"
 #include "random.h"
+#include "support/allocators/zeroafterfree.h"
 
 #include <mcl/bn.hpp>
 
 #include <algorithm>
+#include <bit>
+#include <future>
 #include <thread>
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 namespace privacy {
 namespace {
@@ -20,6 +26,7 @@ using mcl::Fp2;
 using mcl::Fr;
 using mcl::G1;
 using mcl::G2;
+using PrivateScalars = std::vector<Fr, zero_after_free_allocator<Fr>>;
 
 constexpr size_t FIELD_BYTES = 32;
 constexpr size_t G1_BYTES = 2 * FIELD_BYTES;
@@ -132,6 +139,32 @@ bool DecodePoints(const ProvingKey& key, size_t offset, size_t count, size_t str
     return true;
 }
 
+size_t WorkerLimit()
+{
+    size_t available = std::thread::hardware_concurrency();
+#if defined(__linux__) && defined(CPU_COUNT)
+    // hardware_concurrency can include CPUs outside a wallet's cpuset.
+    cpu_set_t allowed;
+    if (sched_getaffinity(0, sizeof(allowed), &allowed) == 0) available = CPU_COUNT(&allowed);
+#endif
+    return std::clamp<size_t>(available, 1, 16);
+}
+
+// The caller participates. The default async policy permits deferred execution
+// on resource-constrained systems. Futures also join on exceptional exit.
+template <typename Work>
+void RunTasks(size_t count, Work work)
+{
+    const size_t workers = std::min(count, WorkerLimit());
+    auto run = [&](size_t i) {
+        for (; i < count; i += workers) work(i);
+    };
+    std::vector<std::future<void>> futures;
+    for (size_t i = 1; i < workers; ++i) futures.emplace_back(std::async(run, i));
+    run(0);
+    for (auto& f : futures) f.get();
+}
+
 /** Multi-scalar multiplication split across threads (mcl is built without OpenMP). */
 template <typename Point>
 Point MultiExp(std::vector<Point>& points, const Fr* scalars, size_t n)
@@ -139,26 +172,19 @@ Point MultiExp(std::vector<Point>& points, const Fr* scalars, size_t n)
     Point result;
     result.clear();
     if (n == 0) return result;
-    const size_t hardware = std::max<size_t>(1, std::thread::hardware_concurrency());
-    const size_t threads = std::min<size_t>({hardware, 16, (n + 4095) / 4096});
-    std::vector<Point> partial(threads);
-    std::vector<std::thread> workers;
-    const size_t chunk = (n + threads - 1) / threads;
-    for (size_t t = 0; t < threads; ++t) {
-        const size_t begin = t * chunk, end = std::min(n, begin + chunk);
-        if (begin >= end) {
-            partial[t].clear();
-            continue;
-        }
-        workers.emplace_back([&, t, begin, end] { Point::mulVec(partial[t], points.data() + begin, scalars + begin, end - begin); });
-    }
-    for (std::thread& worker : workers) worker.join();
+    // Partition by public circuit size only, never by scalar value.
+    const size_t threads = std::min(WorkerLimit(), 1 + (n - 1) / 1024);
+    std::vector<Point, zero_after_free_allocator<Point>> partial(threads);
+    RunTasks(threads, [&](size_t t) {
+        const size_t begin = t * n / threads, end = (t + 1) * n / threads;
+        Point::mulVec(partial[t], points.data() + begin, scalars + begin, end - begin);
+    });
     for (const Point& p : partial) result += p;
     return result;
 }
 
 /** In-place radix-2 FFT over Fr: evaluations of the coefficient vector at root^i. */
-void Fft(std::vector<Fr>& a, const Fr& root)
+void Fft(PrivateScalars& a, const Fr& root)
 {
     const size_t n = a.size();
     for (size_t i = 1, j = 0; i < n; ++i) {
@@ -186,20 +212,14 @@ void Fft(std::vector<Fr>& a, const Fr& root)
     }
 }
 
-void InverseFft(std::vector<Fr>& a, const Fr& root)
+/** From evaluations on the domain to evaluations on the odd coset (inc * w^i). */
+void ToOddCoset(PrivateScalars& a, const Fr& root, const Fr& inc)
 {
-    Fr inverseRoot, inverseN;
+    Fr inverseRoot, factor;
     Fr::inv(inverseRoot, root);
     Fft(a, inverseRoot);
-    Fr::inv(inverseN, Fr(static_cast<int64_t>(a.size())));
-    for (Fr& value : a) value *= inverseN;
-}
-
-/** From evaluations on the domain to evaluations on the odd coset (inc * w^i). */
-void ToOddCoset(std::vector<Fr>& a, const Fr& root, const Fr& inc)
-{
-    InverseFft(a, root);
-    Fr factor = 1;
+    // Combine inverse FFT normalization with the coset shift: inc^i / n.
+    Fr::inv(factor, Fr(static_cast<int64_t>(a.size())));
     for (Fr& value : a) {
         value *= factor;
         factor *= inc;
@@ -227,12 +247,13 @@ void CompressG2(const G2& point, uint8_t* out)
 
 Fr RandomScalar()
 {
-    // 64 random bytes so that the reduction modulo r is unbiased
+    // Wide reduction makes the bias negligible.
     uint8_t bytes[64];
     GetStrongRandBytes(bytes, 32);
     GetStrongRandBytes(bytes + 32, 32);
     Fr value;
     value.setLittleEndianMod(bytes, sizeof(bytes));
+    memory_cleanse(bytes, sizeof(bytes));
     return value;
 }
 
@@ -251,7 +272,7 @@ bool LoadProvingKey(std::vector<uint8_t> data, ProvingKey& key, std::string& err
     std::array<size_t, 11> offset{}, size{};
     size_t pos = 12;
     for (uint32_t i = 0; i < nSections; ++i) {
-        if (pos + 12 > d.size()) {
+        if (d.size() - pos < 12) {
             error = "truncated zkey file";
             return false;
         }
@@ -287,12 +308,11 @@ bool LoadProvingKey(std::vector<uint8_t> data, ProvingKey& key, std::string& err
     key.nPublic = ReadU32(&d[h + 76]);
     key.domainSize = ReadU32(&d[h + 80]);
     key.header = h + 84;
-    while ((1u << key.power) < key.domainSize) ++key.power;
-    if (key.domainSize == 0 || (1u << key.power) != key.domainSize || key.power >= MAX_POWER ||
-        key.nPublic + 1 > key.nVars) {
+    if (!std::has_single_bit(key.domainSize) || key.domainSize >= (1u << MAX_POWER) || key.nPublic >= key.nVars) {
         error = "invalid zkey dimensions";
         return false;
     }
+    key.power = std::countr_zero(key.domainSize);
     key.coeffs = offset[4];
     key.coeffsSize = size[4];
     key.pointsA = offset[5];
@@ -301,9 +321,9 @@ bool LoadProvingKey(std::vector<uint8_t> data, ProvingKey& key, std::string& err
     key.pointsC = offset[8];
     key.pointsH = offset[9];
     if (size[4] < 4 || (size[4] - 4) % COEF_BYTES != 0 || (size[4] - 4) / COEF_BYTES != ReadU32(&d[offset[4]]) ||
-        size[5] != size_t(key.nVars) * G1_BYTES || size[6] != size_t(key.nVars) * G1_BYTES ||
-        size[7] != size_t(key.nVars) * G2_BYTES || size[8] != size_t(key.nVars - key.nPublic - 1) * G1_BYTES ||
-        size[9] != size_t(key.domainSize) * G1_BYTES) {
+        size[5] != uint64_t(key.nVars) * G1_BYTES || size[6] != uint64_t(key.nVars) * G1_BYTES ||
+        size[7] != uint64_t(key.nVars) * G2_BYTES || size[8] != uint64_t(key.nVars - key.nPublic - 1) * G1_BYTES ||
+        size[9] != uint64_t(key.domainSize) * G1_BYTES) {
         error = "inconsistent zkey sections";
         return false;
     }
@@ -323,11 +343,11 @@ bool ProveGroth16(const ProvingKey& key, const std::vector<FieldLE>& witness, Gr
     const Constants& k = GetConstants();
     const size_t n = key.domainSize;
 
-    std::vector<Fr> w(key.nVars);
+    PrivateScalars w(key.nVars);
     for (size_t i = 0; i < w.size(); ++i) w[i].setLittleEndianMod(witness[i].data(), FIELD_BYTES);
 
     // Evaluations of A and B on the domain from the sparse QAP coefficients.
-    std::vector<Fr> a(n), b(n), c(n);
+    PrivateScalars a(n), b(n), c(n);
     for (size_t i = 0; i < n; ++i) a[i].clear(), b[i].clear();
     const uint8_t* coef = key.data.data() + key.coeffs + 4;
     const size_t nCoef = (key.coeffsSize - 4) / COEF_BYTES;
@@ -346,11 +366,10 @@ bool ProveGroth16(const ProvingKey& key, const std::vector<FieldLE>& witness, Gr
 
     const Fr& root = k.roots[key.power];
     const Fr& inc = k.roots[key.power + 1];
-    ToOddCoset(a, root, inc);
-    ToOddCoset(b, root, inc);
-    ToOddCoset(c, root, inc);
-    std::vector<Fr> h(n);
-    for (size_t i = 0; i < n; ++i) h[i] = a[i] * b[i] - c[i];
+    std::array<PrivateScalars*, 3> polynomials{&a, &b, &c};
+    RunTasks(polynomials.size(), [&](size_t i) { ToOddCoset(*polynomials[i], root, inc); });
+    for (size_t i = 0; i < n; ++i) a[i] = a[i] * b[i] - c[i];
+    const auto& h = a;
 
     std::vector<G1> g1;
     std::vector<G2> g2;
@@ -375,7 +394,7 @@ bool ProveGroth16(const ProvingKey& key, const std::vector<FieldLE>& witness, Gr
         return false;
     }
 
-    const Fr r = RandomScalar(), s = RandomScalar();
+    Fr r = RandomScalar(), s = RandomScalar();
     G1 term;
     G2 term2;
     piA += alpha1;
@@ -394,6 +413,8 @@ bool ProveGroth16(const ProvingKey& key, const std::vector<FieldLE>& witness, Gr
     piC += term;
     G1::mul(term, delta1, -(r * s));
     piC += term;
+    memory_cleanse(&r, sizeof(r));
+    memory_cleanse(&s, sizeof(s));
 
     piA.normalize();
     piB.normalize();

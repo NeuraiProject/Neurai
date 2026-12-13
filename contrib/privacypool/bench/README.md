@@ -90,3 +90,30 @@ repeats the nine fixed records 1000 times under a foreign account.
 The node caches up to 8 MiB of verified public chunk encodings per process. Queries still check pool membership,
 seal depth, active-chain ancestry and the captured tip. A cache miss rebuilds the part and checks its digest.
 The cache does not persist across restarts. It affects neither compact tail queries nor consensus.
+
+## C7 prover comparison
+
+The [Positronic proving report](positronic-c7-prover.md) covers the field backend, the Groth16 worker
+limit and the separate verification checks. Use only the published TEST artifacts in a local directory.
+The benchmark needs D, T2 and W. The extended test also needs T1 and T3. Each form needs its
+`.wasm` and `.zkey` alongside `c7-testnet.json`. The test checks the release pins before proving.
+
+```sh
+export NEURAI_C7_TEST_DIR=/path/to/test-files
+NEURAI_C7_EXTENDED=1 src/test/test_neurai \
+  -t privacy_c7_tests/c7_test_proofs,c7_witness_module_selection -l message --report_level=short
+python3 contrib/privacypool/bench/prove_c7.py "$NEURAI_C7_TEST_DIR" \
+  --baseline /path/to/previous/test_neurai --rounds 7
+```
+
+The extended test compares all wires from the interpreter and the native field backend on little-endian
+hosts. It checks fresh proof randomness, public inputs, encodings, dimensions and fallback for a changed
+module digest. T3 replays against the original deposit. T1 and a withdrawal without change use a separate
+one-leaf tree and exercise proving and verification only.
+
+The comparison script requires Linux and Python 3.9 or newer. Omit `--baseline` for one build.
+Use `--binary` to select the candidate executable. Both executables must contain the three-form
+`c7_test_proofs` test. Each JSON line records a fresh process. Execution order alternates by round.
+Wall time, CPU time and peak RSS include the whole test process. Per-operation times measure witness,
+proof and local verification only. The final rows give per-column medians. Extended checks are disabled
+during the timing runs. Neither command starts a node or submits a transaction.

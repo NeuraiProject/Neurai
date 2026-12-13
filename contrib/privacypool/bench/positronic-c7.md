@@ -1,61 +1,63 @@
-# C7 en Positronic · Pruebas de arranque, rendimiento y privacidad
+# C7 on Positronic · Service startup, performance and privacy tests
 
-12 de diciembre de 2026 · Rama `positronic-upgrade-v1`, base `1337121`. Docker en Linux x86-64, sin red externa, con nodo local y carteras de regtest. El perfil sigue siendo **C7-XNA-TEST-v1**. Los cambios conservan los circuitos, los formatos publicados, la política de consenso y la altura de Positronic.
+December 12, 2026 · Branch `positronic-upgrade-v1` · Baseline `1337121`
 
-## Arranque del servicio
+The tests ran in Docker on Linux x86-64 with external networking disabled, using a local node and regtest wallets. The profile remains **C7-XNA-TEST-v1**. The changes preserve the circuits, published formats, consensus rules and Positronic activation height.
 
-1. Si la instancia ya existe, conservar su identidad y su salida de nacimiento. Desplegar otra instancia separaría la liquidez y el conjunto de usuarios entre dos pools. Para arrancar otro servidor de lectura basta con indexar la instancia existente.
-2. Para una instancia nueva de pruebas, ejecutar [la comprobación previa](../privacy-c7/README.md#contract-keys-and-deployment) con la plantilla publicada, un nombre disponible y, si están instalados, los archivos de prueba. Verificar los resultados de `report.json`. En el ensayo se comprobaron doce archivos WASM y zkey y se rechazó una plantilla alterada antes de la emisión. El saldo, la mempool y la altura permanecieron iguales.
-3. En el despliegue, confirmar la raíz no reemitible y UNIQUE. Usar el cambio de la emisión si llega a 2 XNA. Sin ese cambio se conserva el pago de financiación independiente, probado también en regtest forzando la selección de esa rama. Verificar el importe de la comisión, la salida 0 del contrato y la quema del token de control en la salida 1. Ante un fallo tras la emisión, revisar los txids del informe antes de reintentar.
-4. Separar el nodo de lectura de la cartera que crea el pool. El fichero generado `pool-index.conf` contiene solo las opciones de índices. Comprobar `txindex`, `spentindex` y la salida exacta de `privacypoolindex` en la red elegida. Reconstruir los índices si el directorio preexistente lo requiere. Tras el reinicio consultar `getprivacypoolinfo`, `getprivacypoolchunks` y la cola compacta de `getprivacypoolupdates`. En el arranque desde cero se obtuvo una lista vacía válida.
-5. Servir únicamente lecturas públicas a clientes remotos mediante una interfaz separada del RPC administrativo. Mantener el descifrado en el cliente. Pedir intervalos comunes de historial sin enviar direcciones, claves de visualización ni consultas distintas según el resultado de descifrar una nota. Limitar registros de IP, cursores y tiempos por usuario. El tamaño y la frecuencia de las consultas también tienen consecuencias para la privacidad.
+## Starting the service
 
-## Mediciones
+1. If the pool already exists, keep its identity and birth outpoint. Deploying another instance would split liquidity and users between two pools. To start another read server, index the existing instance.
+2. For a new test instance, run the [preflight check](../privacy-c7/README.md#contract-keys-and-deployment) with the published template, an available name and the test artifacts if installed. Review the results in `report.json`. The test checked twelve WASM and zkey files and rejected a modified template before issuance. The wallet balance, mempool and chain height remained unchanged.
+3. During deployment, confirm issuance of the non-reissuable root asset and the UNIQUE asset. Use the change from issuance if it reaches 2 XNA. Otherwise, fund the birth with a separate payment. The regtest run also forced this fallback to exercise it. Verify the fee, the contract at output 0 and the owner token burn at output 1. If deployment fails after issuance, review the transaction IDs in the report before retrying.
+4. Keep the read node separate from the wallet that creates the pool. The generated `pool-index.conf` contains only index settings. Check `txindex`, `spentindex` and the exact outpoint configured for `privacypoolindex` on the selected network. Rebuild the indexes if the existing data directory requires it. After restarting, query `getprivacypoolinfo`, `getprivacypoolchunks` and the compact tail from `getprivacypoolupdates`. Starting from scratch returned a valid empty list.
+5. Expose only public read operations to remote clients through an interface separate from the administrative RPC. Keep decryption on the client. Request common history ranges without sending addresses or viewing keys, and keep requests independent of whether a note decrypts successfully. Limit logging of IP addresses, cursors and per-user timing data. Request size and frequency can also reveal information.
 
-Se alternaron tres rondas de la base y tres de la versión final. Cada ronda creó cinco pools distintos, con la activación de regtest en 400 y el ensayo desde el bloque 500. Se informa la mediana de las medianas de cada ronda. Los tiempos de nacimiento incluyen procesos Python, RPC y minería local, sin la comprobación opcional del directorio de archivos. La reducción de un bloque de espera es más representativa para una red pública que los milisegundos de regtest.
+## Measurements
 
-| Operación | Base | Revisada |
+The benchmark alternated between three baseline rounds and three rounds of the revised build. Each round created five distinct pools. Regtest activation was set to height 400 and testing started at block 500. The tables report the median of the per-round medians. Birth times include Python processes, RPC calls and local mining. They exclude the optional artifact directory check. On a public network, saving a block of waiting time matters more than the millisecond differences measured on regtest.
+
+| Operation | Baseline | Revised |
 | --- | ---: | ---: |
-| Transacciones y bloques hasta el nacimiento con cambio suficiente | 4 y 4 | 3 y 3 |
-| Nacimiento | 310,45 ms | 272,15 ms |
-| Construcción inicial del índice y primer sellado | 25,00 ms | 23,71 ms |
-| 400 lecturas en serie, tiempo de pared | 711 ms | 365 ms |
-| 400 lecturas en serie, CPU del nodo | 680 ms | 340 ms |
-| 400 lecturas con cuatro clientes, tiempo de pared | 187 ms | 101 ms |
-| 400 lecturas con cuatro clientes, CPU del nodo | 650 ms | 290 ms |
-| Pico RSS del nodo durante la ronda completa | 149 028 KiB | 151 676 KiB |
+| Transactions and blocks until birth with sufficient change | 4 and 4 | 3 and 3 |
+| Pool birth | 310.45 ms | 272.15 ms |
+| Initial index build and first seal | 25.00 ms | 23.71 ms |
+| 400 sequential reads, wall time | 711 ms | 365 ms |
+| 400 sequential reads, node CPU time | 680 ms | 340 ms |
+| 400 reads with four clients, wall time | 187 ms | 101 ms |
+| 400 reads with four clients, node CPU time | 650 ms | 290 ms |
+| Peak node RSS over the full round | 149,028 KiB | 151,676 KiB |
 
-El historial del ensayo de lectura es un hilo sintético independiente de 1 024 transiciones confirmadas con 150 confirmaciones de la última. Se comprobaron los bytes y SHA-256 de ambas partes. Las lecturas alternaron estado y registros. La caché LRU retiene hasta 8 MiB de cadenas hexadecimales públicas, además de la sobrecarga de objetos y respuestas en curso. Los accesos pasan por las comprobaciones de cadena y profundidad incluso con acierto. Los resultados del primer sellado son variables y no establecen una mejora en frío. Falta medir con muchos segmentos distintos, una base de datos fría y clientes móviles por WAN.
+The read benchmark used a separate synthetic state thread with 1,024 confirmed transitions. The last transition had 150 confirmations. The benchmark checked the bytes and SHA-256 digests of both parts. Reads alternated between state and records. The LRU cache holds up to 8 MiB of public hex strings, plus overhead for objects and in-flight responses. Chain and depth checks still run on cache hits. First-seal times varied too much to establish a cold-start improvement. Further tests should cover many distinct chunks, a cold database and mobile clients over a WAN.
 
-| Forma de leer esas 1 024 transiciones | Volumen | Peticiones de datos |
+| Read format for the same 1,024 transitions | Payload size | Data requests |
 | --- | ---: | ---: |
-| JSON completo | 46 349 183 bytes aprox. | 12 |
-| JSON sin repetir witness | 23 624 827 bytes aprox. | 12 |
-| JSON compacto | 727 409 bytes aprox. | 2 |
-| Partes selladas una vez decodificadas | 95 487 + 206 388 bytes binarios | 2 |
+| Full JSON | Approximately 46,349,183 bytes | 12 |
+| JSON without duplicate witness data | Approximately 23,624,827 bytes | 12 |
+| Compact JSON | Approximately 727,409 bytes | 2 |
+| Decoded sealed parts | 95,487 + 206,388 bytes | 2 |
 
-El RPC devuelve las partes selladas en hexadecimal. El tamaño binario excluye esa codificación y la consulta del listado. Estos formatos ya existían en la base. La mejora de esta revisión consiste en reutilizar las partes verificadas y evitar leer y codificar las 1 024 filas en cada petición repetida.
+The RPC returns sealed parts as hex strings. The binary size excludes hex encoding and the listing request. The baseline already supported these formats. The revised build reuses verified parts so that repeated requests avoid reading and encoding all 1,024 rows again.
 
-### Cartera y pruebas Groth16
+### Wallet and Groth16 proofs
 
-En siete comparaciones alternadas, 9 000 intentos de escaneo de notas ajenas pasaron de 308 a 279 ms de mediana, repitiendo nueve vectores. La multiplicación Ristretto valida el punto una sola vez. Se deriva la clave de cifrado únicamente si procede comprobar el registro. Las pruebas negativas conservan sus motivos de rechazo. La búsqueda de predecesores de compromisos y nullifiers usa un mapa ordenado en vez del recorrido lineal. Se contrastó la raíz resultante con la anterior. La creación del árbol y la copia del estado aún tienen otros costes.
+Across seven alternating comparisons, the median time for 9,000 attempts to scan notes belonging to other accounts fell from 308 to 279 ms. The benchmark reused nine test vectors. Ristretto multiplication validates the point once. The wallet derives the encryption key only when the record needs to be checked. Negative tests retained their expected rejection reasons. Predecessor lookups for commitments and nullifiers now use an ordered map in place of a linear scan. The resulting root matched the previous implementation's root. Tree construction and state copying still contribute to the cost.
 
-Medianas de tres ejecuciones locales de las fases criptográficas, con los archivos de prueba verificados. Los tiempos excluyen lectura inicial, preparación, firma, red y confirmación.
+The table reports median times for each cryptographic stage over three local runs with verified test artifacts. Timings exclude initial file reads, preparation, signing, network activity and confirmation.
 
-| Operación | Testigo WASM | Generación | Verificación |
+| Operation | WASM witness | Proof generation | Verification |
 | --- | ---: | ---: | ---: |
-| Depósito | 678 ms | 273 ms | 4,3 ms |
-| Transferencia T2 | 1 773 ms | 679 ms | 5,2 ms |
-| Retirada parcial | 1 432 ms | 662 ms | 4,6 ms |
+| Deposit | 678 ms | 273 ms | 4.3 ms |
+| T2 transfer | 1,773 ms | 679 ms | 5.2 ms |
+| Partial withdrawal | 1,432 ms | 662 ms | 4.6 ms |
 
-En un ensayo adicional con un adaptador temporal de regtest, el nodo aceptó un depósito de 400 XNA con comisión de 0,1. A esa tarifa rechazó T2 y la retirada por política de retransmisión. Con 0,2 aceptó depósito, T2 y retirada en las pruebas de admisión, con 6 780, 14 020 y 10 080 vbytes respectivamente. Se confirmó T2 y se rechazó la retirada incompatible por falta de entradas. Tras invalidar el bloque, el historial volvió a una transición. Tras reiniciar sin persistencia de mempool se confirmó la retirada en la otra rama, se comprobó su txid en el historial compacto y se rechazó T2. La comisión aplicable depende de la política local y del trabajo de cada forma. Qt ya la comprueba antes de generar la prueba.
+In a separate test with a temporary regtest adapter, the node accepted a 400 XNA deposit with a fee of 0.1 XNA. At that fee, relay policy rejected the T2 transfer and the withdrawal. With a fee of 0.2 XNA, the deposit, T2 transfer and withdrawal passed mempool admission checks at 6,780, 14,020 and 10,080 vbytes respectively. After T2 confirmed, the node rejected the conflicting withdrawal because its inputs were missing. Invalidating the block brought the history back to one transition. After a restart with mempool persistence disabled, the withdrawal confirmed on the alternate branch. The test checked its transaction ID in the compact history and confirmed that the node rejected T2. The required fee depends on local policy and the work each transaction form requires. Qt already checks the fee before generating the proof.
 
-Los [comandos del benchmark](README.md#c7-service-startup) reproducen el despliegue, la medición del servidor, el escaneo y la prueba criptográfica local con reconstrucción de transacciones. El ensayo adicional de envío y cambio de rama se hizo solo en el contenedor. No se conectó el nodo a una red pública.
+The [benchmark commands](README.md#c7-service-startup) reproduce deployment, server measurements, scanning and local proof generation with transaction reconstruction. The additional transaction submission and branch switch ran only in the container. The node never connected to a public network.
 
-## Comparación y próximos pasos
+## Comparison and next steps
 
-- [Arquitectura de lightwalletd](https://raw.githubusercontent.com/zcash/lightwalletd/master/docs/architecture.md). Conviene separar ingestión y lectura. Para C7, publicar por hash las dos partes selladas y refrescar la cola reciente desde un cursor verificado. El cliente debe comprobar la continuidad y contrastar el estado final con su ancla de cadena. Un servidor puede ocultar datos aunque los hashes que entregue sean coherentes.
-- [Recuperación ante reorganizaciones en Zcash](https://docs.rs/zcash_client_backend/latest/zcash_client_backend/data_api/trait.WalletWrite.html). Se comprueba que la punta capturada sigue activa y se descarta la recuperación anterior al reproducir la cadena. La siguiente mejora sería guardar puntos de control autenticados y cifrados, con altura y hash, y probar retroceso y recuperación desde semilla. Una fecha de creación de cuenta permite omitir descifrado antiguo únicamente si el estado público se reconstruye o valida por otra vía.
-- [ZIP 212](https://zips.z.cash/zip-0212), [descifrado por lotes de Zcash](https://docs.rs/zcash_note_encryption/latest/zcash_note_encryption/index.html) y [etiquetas de vista en Monero](https://github.com/monero-project/monero/blob/master/src/cryptonote_basic/cryptonote_format_utils.cpp). Mantener la comprobación de la clave efímera derivada y utilizar la etiqueta solo como filtro. El siguiente ensayo debe comparar lotes en ARM con notas propias, ajenas y etiquetas coincidentes, comprobando batería, memoria y ausencia de filtraciones por consultas selectivas.
-- [Halo 2 en Zcash](https://electriccoin.co/blog/ecc-releases-code-for-halo-2/) elimina la necesidad de una ceremonia de parámetros de confianza para ese sistema. Una migración de C7 requeriría evaluar circuitos, verificador, costes, formato y compatibilidad. La prioridad medible es acelerar el testigo WASM local conservando las señales públicas y la verificación. Evitar enviar secretos a un proveedor de pruebas.
-- Para producción quedan pendientes la auditoría de circuitos y contrato, la procedencia de parámetros Groth16 y claves de producción, un manifiesto de mainnet verificable por canales independientes y pruebas de recuperación, concurrencia de escritores y privacidad de metadatos. El estado único del pool serializa las actualizaciones. La velocidad de lectura medida aquí no indica capacidad de escritura ni tamaño del conjunto de anonimato.
+- The [lightwalletd architecture](https://raw.githubusercontent.com/zcash/lightwalletd/master/docs/architecture.md) provides a model for separating ingestion from reads. For C7, publish the two sealed parts by hash and refresh the recent tail from a verified cursor. The client should check continuity and compare the final state against its chain anchor. A server can withhold data even when the hashes it supplies are consistent.
+- [Zcash reorganization recovery](https://docs.rs/zcash_client_backend/latest/zcash_client_backend/data_api/trait.WalletWrite.html) offers a reference for handling chain changes. The implementation checks that the captured tip is still active and discards the previous recovery state when replaying the chain. The next step is to store authenticated, encrypted checkpoints with block heights and hashes, then test rollback and recovery from seed. An account creation date lets a client skip decrypting older notes only if it can reconstruct or validate the public state independently.
+- [ZIP 212](https://zips.z.cash/zip-0212), [Zcash batch decryption](https://docs.rs/zcash_note_encryption/latest/zcash_note_encryption/index.html) and [Monero view tags](https://github.com/monero-project/monero/blob/master/src/cryptonote_basic/cryptonote_format_utils.cpp) inform the scanning strategy. Keep the derived ephemeral key check and use the view tag only as a filter. The next ARM benchmark should compare batches of notes belonging to the wallet, notes belonging to other accounts and notes with matching tags. Measure battery and memory use and check for information leaks through selective requests.
+- [Halo 2 in Zcash](https://electriccoin.co/blog/ecc-releases-code-for-halo-2/) removes the need for a trusted setup ceremony for that proving system. Migrating C7 would require evaluating the circuits, verifier, costs, format and compatibility. The immediate performance priority is to accelerate local WASM witness generation while preserving public signals and verification. Keep secrets local when generating proofs.
+- Production readiness still requires a circuit and contract audit, verification of the provenance of Groth16 parameters and production keys, a mainnet manifest verifiable through independent channels, and tests for recovery, concurrent writers and metadata privacy. The pool's single state serializes updates. The read speeds measured here do not establish write throughput or anonymity set size.

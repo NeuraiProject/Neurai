@@ -4,13 +4,22 @@
 
 #include "privacy/circom_witness.h"
 
+#include "crypto/poseidon_bn254.h"
+#include "privacy/primitives.h"
+
 #include <univalue.h>
 
-extern "C" {
-#include "wasm3/wasm3.h"
-}
-
+#include <algorithm>
+#include <bit>
+#include <cstring>
 #include <memory>
+
+extern "C" {
+#include "wasm3/m3_env.h"
+// Internal wasm3 v0.5.0 binding primitive (m3_bind.c). The public API
+// only links imports. Keep the vendor-specific calls in this translation unit.
+M3Result LinkRawFunction(IM3Module, IM3Function, const char*, const void*, const void*);
+}
 
 namespace privacy {
 namespace {
@@ -40,7 +49,7 @@ bool DecimalToLE(const std::string& text, FieldLE& out)
     return true;
 }
 
-bool Flatten(const UniValue& value, std::vector<FieldLE>& out)
+bool Flatten(const UniValue& value, InputFields& out)
 {
     if (value.isArray()) {
         for (size_t i = 0; i < value.size(); ++i) {
@@ -92,9 +101,74 @@ m3ApiRawFunction(Ignore)
     m3ApiSuccess();
 }
 
+// Exact C7-XNA-TEST-v1 binaries whose internal Fr ABI has been checked.
+// Neither module-supplied names nor a new manifest authorize substitution.
+bool SupportsNativeFields(const Bytes& wasm)
+{
+    if constexpr (std::endian::native != std::endian::little) return false;
+    static constexpr const char* digests[] = {
+        "53e0d7a21d5e839cc552cf5ccae4df6e479f2cc5c13f9fcca509f5851e1c4098", // D
+        "df68de6e167575770b2cd9cf77e0e167aee7dcd560e0aba28573ce478dffec09", // T1
+        "fa583aa0d85d81be67f8ce3fa85687d70c18f5b0f17b481a65192c3232233989", // T2
+        "0ac4477d069b6689ee96d27d453dd5cab4ca192bffcc4f23193517ba50efb2f7", // T3
+        "4f39790c2d7e996679a36b33b3d846039a9f18b5a9dc5f60f992bf45f97d176d", // W
+    };
+    const std::string digest = Hex(Sha256(wasm));
+    return std::find(std::begin(digests), std::end(digests), digest) != std::end(digests);
+}
+
+// Fr_F1m_* operates directly on 32-byte BN254 Montgomery residues (R = 2^256).
+// Read both operands before writing. Circom uses unaligned and in-place calls.
+template <auto operation, bool square = false>
+m3ApiRawFunction(FieldOperation)
+{
+    using crypto::poseidon_bn254_detail::Fr;
+    static_assert(sizeof(Fr) == 32);
+    // wasm3 uses 8-byte argument slots, but only the i32 portion is set.
+    auto offset = [&](size_t index) {
+        uint32_t value;
+        std::memcpy(&value, reinterpret_cast<const uint8_t*>(_sp) + index * sizeof(*_sp), sizeof(value));
+        return value;
+    };
+    const uint32_t a = offset(0), b = square ? a : offset(1), dest = offset(square ? 1 : 2);
+    const uint32_t size = m3_GetMemorySize(runtime);
+    if (size < sizeof(Fr) || a > size - sizeof(Fr) || b > size - sizeof(Fr) || dest > size - sizeof(Fr)) {
+        m3ApiTrap(m3Err_trapOutOfBoundsMemoryAccess);
+    }
+    auto* memory = static_cast<uint8_t*>(_mem);
+    Fr x, y;
+    std::memcpy(&x, memory + a, sizeof(x));
+    std::memcpy(&y, memory + b, sizeof(y));
+    const Fr result = operation(x, y);
+    std::memcpy(memory + dest, &result, sizeof(result));
+    m3ApiSuccess();
+}
+
+bool BindNativeFields(IM3Module module)
+{
+    using namespace crypto::poseidon_bn254_detail;
+    auto bind = [&](const char* name, const char* signature, M3RawCall fn) {
+        auto* f = static_cast<IM3Function>(v_FindFunction(module, name));
+        return f && !f->compiled && !LinkRawFunction(module, f, signature, reinterpret_cast<const void*>(fn), nullptr);
+    };
+    return bind("Fr_F1m_mul", "v(iii)", FieldOperation<FrMul>) &&
+           bind("Fr_F1m_square", "v(ii)", FieldOperation<FrMul, true>) &&
+           bind("Fr_F1m_add", "v(iii)", FieldOperation<FrAdd>) &&
+           bind("Fr_F1m_sub", "v(iii)", FieldOperation<FrSub>);
+}
+
 struct Wasm3Deleter {
     void operator()(M3Environment* env) const { m3_FreeEnvironment(env); }
-    void operator()(M3Runtime* runtime) const { m3_FreeRuntime(runtime); }
+    void operator()(M3Runtime* runtime) const
+    {
+        // Both can contain private inputs even after a circuit exception.
+        if (runtime->memory.mallocated) {
+            uint32_t size = 0;
+            if (auto* memory = m3_GetMemory(runtime, &size, 0)) Wipe(memory, size);
+        }
+        Wipe(runtime->stack, runtime->numStackSlots * sizeof(m3slot_t));
+        m3_FreeRuntime(runtime);
+    }
 };
 
 const char* CircomError(int32_t code)
@@ -131,8 +205,17 @@ bool ParseCircuitInputs(const UniValue& json, std::vector<CircuitInput>& out, st
 }
 
 bool ComputeWitness(const std::vector<uint8_t>& wasm, const std::vector<CircuitInput>& inputs,
-                    std::vector<FieldLE>& witness, std::string& error)
+                    std::vector<FieldLE>& witness, std::string& error, WitnessMode mode)
 {
+    if (wasm.empty() || wasm.size() > UINT32_MAX) {
+        error = "invalid witness generator size";
+        return false;
+    }
+    const bool native = mode != WitnessMode::Interpreted && SupportsNativeFields(wasm);
+    if (!native && mode == WitnessMode::Native) {
+        error = "unsupported native field module";
+        return false;
+    }
     std::unique_ptr<M3Environment, Wasm3Deleter> env(m3_NewEnvironment());
     if (!env) {
         error = "cannot create the WebAssembly environment";
@@ -155,6 +238,11 @@ bool ComputeWitness(const std::vector<uint8_t>& wasm, const std::vector<CircuitI
     if (result) {
         m3_FreeModule(module);
         error = std::string("cannot load the witness generator: ") + result;
+        return false;
+    }
+    // Install all four bindings before compiling any caller or passing inputs.
+    if (native && !BindNativeFields(module)) {
+        error = "cannot bind native field operations";
         return false;
     }
     // Messages printed by the circuit are diagnostics only; failures arrive through

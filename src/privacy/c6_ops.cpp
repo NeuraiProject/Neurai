@@ -30,24 +30,24 @@ FieldLE LE(const Bytes32& be)
 
 FieldLE LE(uint64_t value) { return LE(FieldFromU64(value)); }
 
-std::vector<FieldLE> ByteArray(const uint8_t* data, size_t size)
+InputFields ByteArray(const uint8_t* data, size_t size)
 {
-    std::vector<FieldLE> out(size, FieldLE{});
+    InputFields out(size, FieldLE{});
     for (size_t i = 0; i < size; ++i) out[i][0] = data[i];
     return out;
 }
 
 template <typename T>
-std::vector<FieldLE> ByteArray(const T& data) { return ByteArray(data.data(), data.size()); }
+InputFields ByteArray(const T& data) { return ByteArray(data.data(), data.size()); }
 
-void Input(std::vector<CircuitInput>& inputs, const std::string& name, std::vector<FieldLE> values)
+void Input(std::vector<CircuitInput>& inputs, const std::string& name, InputFields values)
 {
     inputs.emplace_back(name, std::move(values));
 }
 
 void Input(std::vector<CircuitInput>& inputs, const std::string& name, const FieldLE& value)
 {
-    inputs.emplace_back(name, std::vector<FieldLE>{value});
+    inputs.emplace_back(name, InputFields{value});
 }
 
 /** Inputs shared by every operation: pool context, instance, quantum and fee. */
@@ -65,7 +65,7 @@ bool Context(const C6Config& config, const std::string& op, uint64_t fee, C6Prep
     Input(out.inputs, "D", ByteArray(config.domain));
     Input(out.inputs, "AID", ByteArray(config.assetId));
     Input(out.inputs, "unit", LE(1));
-    Input(out.inputs, "registryRoot", std::vector<FieldLE>(32, FieldLE{}));
+    Input(out.inputs, "registryRoot", InputFields(32, FieldLE{}));
     Input(out.inputs, "fee", LE(fee));
     return true;
 }
@@ -111,7 +111,7 @@ bool Spent(const C6Config& config, const C6Spend& spend, const Bytes32& spendSec
     Input(out.inputs, "spentCm", LE(cm));
     Input(out.inputs, "spentAmount", LE(note.amount));
     Input(out.inputs, "spentIndex", LE(spend.index));
-    std::vector<FieldLE> path;
+    InputFields path;
     for (const Bytes32& node : spend.path) path.push_back(LE(node));
     Input(out.inputs, "spentPath", std::move(path));
     return true;
@@ -357,7 +357,7 @@ bool PrepareC6Transfer(const C6Config& config, const C6Spend& spend, const Bytes
     Publication publication;
     publication.nf = nf;
     Bytes notes;
-    std::vector<FieldLE> amounts, cms, flags;
+    InputFields amounts, cms, flags;
     for (size_t i = 0; i < outputs.size(); ++i) {
         SealedNote created;
         if (!SealFor(config, outputs[i].recipient, outputs[i].amount, created, error)) return false;

@@ -7,6 +7,7 @@
 // instance derivation, every intermediate value of keys, addresses and
 // records, both scanners, and the negative cases with their reason.
 
+#include "crypto/groth16_bn254.h"
 #include "crypto/public_tree_transition.h"
 #include "hash.h"
 #include "privacy/c6_ops.h"
@@ -25,6 +26,7 @@
 #include <univalue.h>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -116,6 +118,78 @@ std::string FullOutcome(const Bytes& record, const Bytes32& cm, const Account& a
     OwnedNote note;
     std::string reason;
     return ScanFull(record, cm, account, note, reason) ? "owned" : reason;
+}
+
+// Extra negative cases need only the smallest proof fixture.
+void CheckC7DepositFailures(const privacy::C6Config& config, const privacy::C6Prepared& op, const Bytes& wasm,
+                            const privacy::ProvingKey& pk, const std::vector<privacy::FieldLE>& reference)
+{
+    using privacy::WitnessMode;
+    std::string error;
+    std::vector<privacy::FieldLE> actual;
+    // A custom section keeps the executable code and names intact
+    // but changes the digest. Automatic must use the interpreter.
+    Bytes other = wasm;
+    other.insert(other.end(), {0, 4, 3, 'r', 'e', 'f'});
+    BOOST_CHECK(!privacy::ComputeWitness(other, op.inputs, actual, error, WitnessMode::Native));
+    BOOST_CHECK_EQUAL(error, "unsupported native field module");
+    BOOST_REQUIRE_MESSAGE(privacy::ComputeWitness(other, op.inputs, actual, error), error);
+    BOOST_CHECK(actual == reference);
+    auto bad = op;
+    bad.publics.front().back() ^= 1;
+    std::array<uint8_t, 128> unused{};
+    BOOST_CHECK(!privacy::ProveC6(config, bad, wasm, pk, unused, error));
+    BOOST_CHECK_EQUAL(error, "public signals differ from the wallet intent");
+    bad.inputs.front().second.front().fill(0xff);
+    for (auto mode : {WitnessMode::Automatic, WitnessMode::Interpreted}) {
+        BOOST_CHECK(!privacy::ComputeWitness(wasm, bad.inputs, actual, error, mode));
+        BOOST_CHECK_EQUAL(error, "non-canonical value for circuit input ctx");
+    }
+    // The domain size and public count immediately precede the zkey points.
+    for (const auto& [offset, value] : std::vector<std::pair<size_t, uint32_t>>{
+             {4, 0}, {4, 3}, {4, 1U << 28}, {4, UINT32_MAX}, {8, pk.nVars}, {8, UINT32_MAX}}) {
+        Bytes altered = pk.data;
+        const auto word = privacy::U32LE(value);
+        std::copy(word.begin(), word.end(), altered.begin() + pk.header - offset);
+        privacy::ProvingKey invalid;
+        BOOST_CHECK(!privacy::LoadProvingKey(std::move(altered), invalid, error));
+        BOOST_CHECK_EQUAL(error, "invalid zkey dimensions");
+    }
+}
+
+void CheckC7Proof(const privacy::C6Config& config, const privacy::C6Prepared& op, const Bytes& wasm,
+                  const privacy::ProvingKey& pk, const std::array<uint8_t, 128>& proof)
+{
+    std::string error;
+    using privacy::WitnessMode;
+    using neurai::zk::Result;
+    std::vector<privacy::FieldLE> reference, actual;
+    BOOST_REQUIRE_MESSAGE(privacy::ComputeWitness(wasm, op.inputs, reference, error, WitnessMode::Interpreted), error);
+    if constexpr (std::endian::native == std::endian::little) {
+        BOOST_REQUIRE_MESSAGE(privacy::ComputeWitness(wasm, op.inputs, actual, error, WitnessMode::Native), error);
+        BOOST_REQUIRE(actual == reference);
+    }
+    BOOST_REQUIRE_EQUAL(reference.size(), pk.nVars);
+    BOOST_TEST_MESSAGE(op.operation << " reference wires " << reference.size());
+    // Same statement, fresh blinding, verified without either cache.
+    privacy::Groth16Proof second;
+    BOOST_REQUIRE_MESSAGE(privacy::ProveGroth16(pk, reference, second, error), error);
+    BOOST_CHECK(second.compressed != proof);
+    const auto& vk = config.vks.at(op.operation);
+    Bytes inputs;
+    for (const auto& value : op.publics) privacy::Append(inputs, value);
+    BOOST_REQUIRE(neurai::zk::Verify(vk, second.compressed, inputs, false) == Result::VALID);
+    for (size_t i = 31; i < inputs.size(); i += 32) {
+        inputs[i] ^= 1;
+        BOOST_CHECK(neurai::zk::Verify(vk, proof, inputs, false) == Result::INVALID);
+        inputs[i] ^= 1;
+    }
+    for (size_t offset : {31, 95, 127}) {
+        auto invalid = proof;
+        invalid[offset] ^= 0x40; // reserved coordinate bit
+        BOOST_CHECK(neurai::zk::Verify(vk, invalid, inputs, false) == Result::PROOF_ENCODING);
+    }
+    if (op.operation == "D") CheckC7DepositFailures(config, op, wasm, pk, reference);
 }
 
 } // namespace
@@ -685,13 +759,30 @@ BOOST_AUTO_TEST_CASE(indexed_tree_predecessors)
     BOOST_CHECK_EQUAL(HexOf(tree.Root()), "2fab05066bc36b6c643da49c2d725905d7a4ae7fc493a31d33b873a104633c13");
 }
 
+BOOST_AUTO_TEST_CASE(c7_witness_module_selection)
+{
+    // Valid WebAssembly with no functions. Never authorize a native call
+    // merely because the caller requested one.
+    const Bytes emptyModule{0, 'a', 's', 'm', 1, 0, 0, 0};
+    std::vector<privacy::FieldLE> witness;
+    std::string error;
+    BOOST_CHECK(!privacy::ComputeWitness(emptyModule, {}, witness, error, privacy::WitnessMode::Native));
+    BOOST_CHECK_EQUAL(error, "unsupported native field module");
+    BOOST_CHECK(!privacy::ComputeWitness(emptyModule, {}, witness, error));
+    BOOST_CHECK_EQUAL(error, "not a circom 2 witness generator");
+    BOOST_CHECK(!privacy::ComputeWitness({}, {}, witness, error));
+    BOOST_CHECK_EQUAL(error, "invalid witness generator size");
+}
+
 // Optional integration run with the separately distributed public TEST keys.
 // No user wallet, RPC connection or broadcast. Each spend is an independent
 // candidate on the same deposit, not a sequence of accepted transactions.
 BOOST_AUTO_TEST_CASE(c7_test_proofs)
 {
+    const bool extended = std::getenv("NEURAI_C7_EXTENDED") != nullptr;
     const char* dir = std::getenv("NEURAI_C7_TEST_DIR");
     if (!dir) {
+        BOOST_REQUIRE_MESSAGE(!extended, "NEURAI_C7_EXTENDED needs NEURAI_C7_TEST_DIR");
         BOOST_TEST_MESSAGE("Set NEURAI_C7_TEST_DIR to run the C7 proving benchmark");
         return;
     }
@@ -727,7 +818,7 @@ BOOST_AUTO_TEST_CASE(c7_test_proofs)
     privacy::C6PoolState state;
     state.opening = config.anchorOpening;
     state.statePoint = COutPoint(uint256(std::vector<unsigned char>(config.anchorTxid.begin(), config.anchorTxid.end())), 0);
-    auto prove = [&](const privacy::C6Prepared& op) {
+    auto prove = [&](const privacy::C6Prepared& op, bool replayTx = true) {
         const auto& files = config.artifacts.at(op.operation);
         const Bytes wasm = read(files.wasm);
         Bytes key = read(files.zkey);
@@ -744,6 +835,8 @@ BOOST_AUTO_TEST_CASE(c7_test_proofs)
         };
         BOOST_TEST_MESSAGE(op.operation << " witness/prove/verify ms " << ms("witness", "proving") << " / "
                            << ms("proving", "verifying") << " / " << ms("verifying", "end"));
+        if (extended) CheckC7Proof(config, op, wasm, pk, proof);
+        if (!replayTx) return;
         CMutableTransaction tx;
         std::string form;
         int fundingInput;
@@ -779,6 +872,24 @@ BOOST_AUTO_TEST_CASE(c7_test_proofs)
     payout[24] = 0xac;
     BOOST_REQUIRE_MESSAGE(privacy::PrepareC6Withdrawal(config, spend, secret, unit, fee, payout, op, error), error);
     prove(op);
+    if (extended) {
+        BOOST_REQUIRE_MESSAGE(privacy::PrepareC6Transfer(config, spend, secret, {{self, unit}, {self, unit}}, fee, op, error), error);
+        BOOST_REQUIRE_EQUAL(op.operation, "T3");
+        prove(op);
+        // A deposit is a multiple of the quantum. Use a separate one-leaf
+        // tree for exact spends of a change-sized note, with no ledger replay.
+        SealedNote exact;
+        BOOST_REQUIRE_MESSAGE(SealNote({self.owner, self.diversifier, self.viewPub}, unit + fee, Bytes32{1},
+                                       {"tnzk", config.domain, config.assetId}, exact, error), error);
+        spend.note = exact.note;
+        privacy::SparseSnapshot({exact.cm}, 1, 0, spend.root, spend.path);
+        BOOST_REQUIRE_MESSAGE(privacy::PrepareC6Transfer(config, spend, secret, {{self, unit}}, fee, op, error), error);
+        BOOST_REQUIRE_EQUAL(op.operation, "T1");
+        prove(op, false);
+        BOOST_REQUIRE_MESSAGE(privacy::PrepareC6Withdrawal(config, spend, secret, unit, fee, payout, op, error), error);
+        BOOST_REQUIRE(!op.hasChange);
+        prove(op, false);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
