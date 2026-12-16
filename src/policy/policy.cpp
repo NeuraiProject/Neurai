@@ -7,6 +7,10 @@
 // NOTE: This file is intended to be customised by the end user, and includes only local node policy logic
 
 #include "policy/policy.h"
+#ifdef ENABLE_C8P1
+#include "reserve.h"
+#include "work.h"
+#endif
 
 #include "consensus/params.h"
 #include "consensus/validation.h"
@@ -199,6 +203,19 @@ bool IsStandardTx(const CTransaction& tx, std::string& reason, const bool witnes
     txnouttype whichType;
     for (const CTxOut& txout : tx.vout) {
         if (!::IsStandard(txout.scriptPubKey, whichType, witnessEnabled)) {
+#ifdef ENABLE_C8P1
+            // Only the canonical first output can exceed the normal data
+            // limit. The next-block admission check still verifies the proof.
+            if (fAcceptDatacarrier && whichType == TX_NULL_DATA && &txout == &tx.vout.front() &&
+                txout.scriptPubKey.size() > GetMaxDatacarrierBytes() && c8p1::Configured()) {
+                c8p1::Bytes row;
+                c8p1::Work work;
+                if (c8p1::Row(tx, row) && work.Add(row, true, true)) {
+                    ++nDataOut;
+                    continue;
+                }
+            }
+#endif
             reason = "scriptpubkey";
             return false;
         }

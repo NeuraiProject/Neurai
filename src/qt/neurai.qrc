@@ -86,7 +86,6 @@
         <file alias="nav_restricted">res/icons/nav_restricted.png</file>
         <file alias="nav_depin">res/icons/nav_depin.png</file>
         <file alias="nav_assets">res/icons/nav_assets.png</file>
-        <file alias="nav_privacy">res/icons/nav_privacy.png</file>
         <file alias="qr_logo">res/icons/qr_logo.png</file>
         <file alias="status_sync">res/icons/status_sync.png</file>
         <file alias="status_lock">res/icons/status_lock.png</file>

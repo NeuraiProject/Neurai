@@ -13,6 +13,12 @@
 #include "protocol.h"
 #include "util.h"
 #include "utilstrencodings.h"
+#ifdef ENABLE_C8P1
+#include <wallet_layout.h>
+#ifdef ENABLE_C8P1_SQLITE
+#include <wallet_sqlite.h>
+#endif
+#endif
 
 #include <stdint.h>
 
@@ -397,6 +403,9 @@ void CDBEnv::CheckpointLSN(const std::string& strFile)
 
 CDB::CDB(CWalletDBWrapper& dbw, const char* pszMode, bool fFlushOnCloseIn) : pdb(nullptr), activeTxn(nullptr)
 {
+#ifdef ENABLE_C8P1_SQLITE
+    if (dbw.sqlite) throw std::logic_error("Cannot open a SQLite wallet with Berkeley DB");
+#endif
     fReadOnly = (!strchr(pszMode, '+') && !strchr(pszMode, 'w'));
     fFlushOnClose = fFlushOnCloseIn;
     env = dbw.env;
@@ -429,6 +438,17 @@ CDB::CDB(CWalletDBWrapper& dbw, const char* pszMode, bool fFlushOnCloseIn) : pdb
                 }
             }
 
+#ifdef ENABLE_C8P1
+            // DB_CREATE also opens existing databases. Only set a page size on
+            // exclusive creation, never on a reopen, a backup or a mock handle.
+            if (!fMockDb && fCreate && gArgs.IsArgSet("-c8cwalletpagekib") &&
+                c8c::IsolatedWallet() && !fs::exists(GetDataDir() / strFilename)) {
+                nFlags |= DB_EXCL;
+                const auto bytes = gArgs.GetArg("-c8cwalletpagekib", 0) * 1024;
+                if (pdb_temp->set_pagesize(bytes) != 0)
+                    throw std::runtime_error("CDB: Cannot set the new " C8_IPA_MARKER " wallet page size");
+            }
+#endif
             ret = pdb_temp->open(nullptr,                             // Txn pointer
                             fMockDb ? nullptr : strFilename.c_str(),  // Filename
                             fMockDb ? strFilename.c_str() : "main",   // Logical db name
@@ -529,11 +549,24 @@ bool CDB::Rewrite(CWalletDBWrapper& dbw, const char* pszSkip)
                     CDB db(dbw, "r");
                     Db* pdbCopy = new Db(env->dbenv, 0);
 
+                    unsigned int flags = DB_CREATE;
+#ifdef ENABLE_C8P1
+                    // Encryption rewrites the wallet in a new file. Carry over
+                    // the source layout even when the creation flag changed.
+                    if (!env->IsMock() && c8c::IsolatedWallet()) {
+                        u_int32_t bytes;
+                        if (db.pdb->get_pagesize(&bytes) != 0 || pdbCopy->set_pagesize(bytes) != 0) {
+                            delete pdbCopy;
+                            return error("CDB::Rewrite: Cannot preserve the " C8_IPA_MARKER " wallet page size");
+                        }
+                        flags |= DB_EXCL;
+                    }
+#endif
                     int ret = pdbCopy->open(nullptr,               // Txn pointer
                                             strFileRes.c_str(), // Filename
                                             "main",             // Logical db name
                                             DB_BTREE,           // Database type
-                                            DB_CREATE,          // Flags
+                                            flags,              // Flags
                                             0);
                     if (ret > 0) {
                         LogPrintf("CDB::Rewrite: Can't create database file %s\n", strFileRes);
@@ -638,6 +671,9 @@ void CDBEnv::Flush(bool fShutdown)
 
 bool CDB::PeriodicFlush(CWalletDBWrapper& dbw)
 {
+#ifdef ENABLE_C8P1_SQLITE
+    if (dbw.sqlite) return dbw.sqlite->Flush(false);
+#endif
     if (dbw.IsDummy()) {
         return true;
     }
@@ -681,11 +717,21 @@ bool CDB::PeriodicFlush(CWalletDBWrapper& dbw)
 
 bool CWalletDBWrapper::Rewrite(const char* pszSkip)
 {
+#ifdef ENABLE_C8P1_SQLITE
+    if (sqlite) return !pszSkip && sqlite->RewriteEncrypted();
+#endif
     return CDB::Rewrite(*this, pszSkip);
 }
 
 bool CWalletDBWrapper::Backup(const std::string& strDest)
 {
+#ifdef ENABLE_C8P1_SQLITE
+    if (sqlite) {
+        fs::path dest(strDest);
+        if (fs::is_directory(dest)) dest /= strFile;
+        return sqlite->Backup(dest.string());
+    }
+#endif
     if (IsDummy()) {
         return false;
     }
@@ -722,6 +768,12 @@ bool CWalletDBWrapper::Backup(const std::string& strDest)
 
 void CWalletDBWrapper::Flush(bool shutdown)
 {
+#ifdef ENABLE_C8P1_SQLITE
+    if (sqlite) {
+        if (!sqlite->Flush(shutdown)) LogPrintf(C8_IPA_MARKER " SQLite checkpoint deferred\n");
+        return;
+    }
+#endif
     if (!IsDummy()) {
         env->Flush(shutdown);
     }

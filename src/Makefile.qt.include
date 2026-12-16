@@ -154,8 +154,6 @@ QT_MOC_CPP = \
   qt/moc_myrestrictedassettablemodel.cpp \
   qt/moc_peertablemodel.cpp \
   qt/moc_paymentserver.cpp \
-  qt/moc_privacypage.cpp \
-  qt/moc_privacypoolmodel.cpp \
   qt/moc_qvalidatedlineedit.cpp \
   qt/moc_qvaluecombobox.cpp \
   qt/moc_receivecoinsdialog.cpp \
@@ -249,8 +247,6 @@ NEURAI_QT_H = \
   qt/paymentserver.h \
   qt/peertablemodel.h \
   qt/platformstyle.h \
-  qt/privacypage.h \
-  qt/privacypoolmodel.h \
   qt/qrimage.h \
   qt/qvalidatedlineedit.h \
   qt/qvaluecombobox.h \
@@ -346,7 +342,6 @@ RES_ICONS = \
   qt/res/icons/nav_restricted.png \
   qt/res/icons/nav_depin.png \
   qt/res/icons/nav_assets.png \
-  qt/res/icons/nav_privacy.png \
   qt/res/icons/qr_logo.png \
   qt/res/icons/status_sync.png \
   qt/res/icons/status_lock.png \
@@ -437,8 +432,6 @@ NEURAI_QT_WALLET_CPP = \
   qt/myrestrictedassetrecord.cpp \
   qt/paymentrequestplus.cpp \
   qt/paymentserver.cpp \
-  qt/privacypage.cpp \
-  qt/privacypoolmodel.cpp \
   qt/receivecoinsdialog.cpp \
   qt/receiverequestdialog.cpp \
   qt/recentrequeststablemodel.cpp \
@@ -537,7 +530,7 @@ endif
 if TARGET_WINDOWS
   qt_neurai_qt_SOURCES += $(NEURAI_RC)
 endif
-qt_neurai_qt_LDADD = qt/libneuraiqt.a $(LIBQRKUDE) $(LIBNEURAI_PRIVACY) $(LIBNEURAI_SERVER)
+qt_neurai_qt_LDADD = qt/libneuraiqt.a $(LIBQRKUDE) $(LIBNEURAI_SERVER)
 if ENABLE_WALLET
 qt_neurai_qt_LDADD += $(LIBNEURAI_WALLET)
 endif

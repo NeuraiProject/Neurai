@@ -5,6 +5,10 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "miner.h"
+#ifdef ENABLE_C8P1
+#include "reserve.h"
+#include "work.h"
+#endif
 
 #include "amount.h"
 #include "chain.h"
@@ -131,6 +135,9 @@ void BlockAssembler::resetBlock()
     nBlockSigOpsCost = 400;
     nBlockPoseidonWork = 0;
     nBlockAssetAuthWork = 0;
+#ifdef ENABLE_C8P1
+    nBlockC8PWork = 0;
+#endif
     fIncludeWitness = false;
 
     // These counters do not include coinbase tx
@@ -311,11 +318,20 @@ bool BlockAssembler::TestPackageSize(const CTxMemPool::setEntries& package) cons
 //   segwit activation)
 bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& package)
 {
+#ifdef ENABLE_C8P1
+    c8p1::Work privacy;
+    privacy.units = nBlockC8PWork;
+#endif
     uint64_t poseidonWork = nBlockPoseidonWork;
     uint64_t assetAuthWork = nBlockAssetAuthWork;
     const uint64_t nMaxPoseidonWork = GetMaxBlockPoseidonWork(nHeight, chainparams.GetConsensus());
     const uint64_t nMaxAssetAuthWork = GetMaxBlockAssetAuthWork(nHeight, chainparams.GetConsensus());
     for (const CTxMemPool::txiter it : package) {
+#ifdef ENABLE_C8P1
+        c8p1::Bytes row;
+        if (!c8p1::Row(it->GetTx(), row)) return false;
+        if (!row.empty() && (!c8p1::Enabled(nHeight) || !privacy.Add(row, true, true))) return false;
+#endif
         if (chainparams.GetConsensus().IsPoseidonWorkActive(nHeight)) {
             if (it->GetPoseidonWork() > nMaxPoseidonWork - poseidonWork) return false;
             poseidonWork += it->GetPoseidonWork();
@@ -360,6 +376,11 @@ void BlockAssembler::AddToBlock(CTxMemPool::txiter iter)
     nBlockSigOpsCost += iter->GetSigOpCost();
     nBlockPoseidonWork += iter->GetPoseidonWork();
     nBlockAssetAuthWork += iter->GetAssetAuthWork();
+#ifdef ENABLE_C8P1
+    c8p1::Bytes row;
+    if (c8p1::Row(iter->GetTx(), row) && !row.empty())
+        nBlockC8PWork += c8p1::UNITS[row.front()];
+#endif
     nFees += iter->GetFee();
     inBlock.insert(iter);
 

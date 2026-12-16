@@ -95,16 +95,6 @@ using namespace boost::placeholders;
 #define QTversionPreFiveEleven
 #endif
 
-namespace {
-/** The privacy pool page serves testnet pool instances, and C7 test instances on
- *  regtest; the model rejects any other config. */
-bool PrivacyPoolNetwork()
-{
-    const std::string network = GetParams().NetworkIDString();
-    return network == CBaseChainParams::TESTNET || network == CBaseChainParams::REGTEST;
-}
-} // namespace
-
 const std::string NeuraiGUI::DEFAULT_UIPLATFORM =
 #if defined(Q_OS_MAC)
         "macosx"
@@ -397,13 +387,6 @@ void NeuraiGUI::createActions()
     depinAssetAction->setShortcut(QKeySequence(Qt::ALT | Qt::Key_9));
     tabGroup->addAction(depinAssetAction);
 
-    // Privacy pool (C6/C7 XNA): testnet, and C7 on regtest for testing
-    privacyAction = new QAction(platformStyle->NavigationIcon(":/icons/nav_privacy"), tr("&Privacy"), this);
-    privacyAction->setStatusTip(PrivacyPoolNetwork() ? tr("Private XNA notes in the privacy pool") : tr("Privacy pool: available on testnet only"));
-    privacyAction->setToolTip(privacyAction->statusTip());
-    privacyAction->setCheckable(true);
-    privacyAction->setEnabled(false);
-    tabGroup->addAction(privacyAction);
 
     // Asset pages share a single navigation entry with a drop-down menu.
     // The menu holds plain proxies so that it shows no radio indicators.
@@ -465,8 +448,6 @@ void NeuraiGUI::createActions()
     connect(restrictedAssetAction, SIGNAL(triggered()), this, SLOT(gotoRestrictedAssetsPage()));
     connect(depinAssetAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
     connect(depinAssetAction, SIGNAL(triggered()), this, SLOT(gotoDepinAssetsPage()));
-    connect(privacyAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
-    connect(privacyAction, SIGNAL(triggered()), this, SLOT(gotoPrivacyPage()));
     // TODO add messaging actions to go to messaging page when clicked
     // TODO add voting actions to go to voting page when clicked
 #endif // ENABLE_WALLET
@@ -721,7 +702,6 @@ void NeuraiGUI::createToolBars()
 //        m_toolbar->addAction(messagingAction);
 //        m_toolbar->addAction(votingAction);
         m_toolbar->addAction(depinAssetAction);
-        m_toolbar->addAction(privacyAction);
         // The asset pages are reached through the menu; keep their Alt+N shortcuts
         addAction(createAssetAction);
         addAction(transferAssetAction);
@@ -1230,7 +1210,6 @@ void NeuraiGUI::setWalletActionsEnabled(bool enabled)
     restrictedAssetAction->setEnabled(false);
     depinAssetAction->setEnabled(false);
     /** XNA END */
-    privacyAction->setEnabled(enabled && PrivacyPoolNetwork());
 }
 
 void NeuraiGUI::createTrayIcon(const NetworkStyle *networkStyle)
@@ -1412,11 +1391,6 @@ void NeuraiGUI::gotoDepinAssetsPage()
     if (walletFrame) walletFrame->gotoDepinAssetsPage();
 };
 
-void NeuraiGUI::gotoPrivacyPage()
-{
-    privacyAction->setChecked(true);
-    if (walletFrame) walletFrame->gotoPrivacyPage();
-}
 /** XNA END */
 #endif // ENABLE_WALLET
 

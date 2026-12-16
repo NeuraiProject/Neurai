@@ -547,6 +547,17 @@ public:
         nExtCoinType = 1;
 
         vFixedSeeds = std::vector<SeedSpec6>(pnSeed6_test, pnSeed6_test + ARRAYLEN(pnSeed6_test));
+#ifdef ENABLE_C8P1
+        // Keep the real testnet genesis and consensus parameters. Separate
+        // the isolated network's wire messages, peer discovery and block files.
+        pchMessageStart[0] = 0x43;
+        pchMessageStart[1] = 0x38;
+        pchMessageStart[2] = 0x50;
+        pchMessageStart[3] = 0x4c;
+        nDefaultPort = 29200;
+        vSeeds.clear();
+        vFixedSeeds.clear();
+#endif
 
         fDefaultConsistencyChecks = false;
         fRequireStandard = false;

@@ -18,6 +18,9 @@
 #include "script/sign.h"
 #include "wallet/crypter.h"
 #include "wallet/walletdb.h"
+#ifdef ENABLE_C8P1
+#include <wallet_history.h>
+#endif
 #include "wallet/rpcwallet.h"
 #include "silentpayments.h"
 #include "assets/assettypes.h"
@@ -225,7 +228,11 @@ private:
     static const uint256 ABANDON_HASH;
 
 public:
+#ifdef ENABLE_C8P1
+    c8c::HistoryRef tx;
+#else
     CTransactionRef tx;
+#endif
     uint256 hashBlock;
 
     /* An nIndex == -1 means that hashBlock (in nonzero) refers to the earliest
@@ -291,8 +298,13 @@ public:
     bool isAbandoned() const { return (hashBlock == ABANDON_HASH); }
     void setAbandoned() { hashBlock = ABANDON_HASH; }
 
+#ifdef ENABLE_C8P1
+    const uint256& GetHash() const { return tx.Hash(); }
+    bool IsCoinBase() const { return !tx.Deferred() && tx->IsCoinBase(); }
+#else
     const uint256& GetHash() const { return tx->GetHash(); }
     bool IsCoinBase() const { return tx->IsCoinBase(); }
+#endif
 };
 
 /** 
@@ -418,6 +430,16 @@ public:
 
     template <typename Stream, typename Operation>
     inline void SerializationOp(Stream& s, Operation ser_action) {
+#ifdef ENABLE_C8P1
+        // Resolve first so a failed read cannot leave temporary serialization
+        // fields in the wallet entry or emit a partial transaction.
+        if (!ser_action.ForRead() && tx.Deferred()) {
+            CWalletTx view(*this);
+            view.SetTx(tx.Read());
+            view.SerializationOp(s, ser_action);
+            return;
+        }
+#endif
         if (ser_action.ForRead())
             Init(nullptr);
         bool fSpent = false;
@@ -756,6 +778,10 @@ private:
 
     void SyncMetaData(std::pair<TxSpends::iterator, TxSpends::iterator>);
 
+#ifdef ENABLE_C8P1_SQLITE
+    bool SyncSQLiteDeposits(const CBlock& block, const CBlockIndex* index);
+#endif
+
     /* Used by TransactionAddedToMemorypool/BlockConnected/Disconnected.
      * Should be called with pindexBlock and posInBlock if this is for a transaction that is included in a block. */
     void SyncTransaction(const CTransactionRef& tx, const CBlockIndex *pindex = nullptr, int posInBlock = 0);
@@ -845,7 +871,11 @@ private:
      */
     bool AddWatchOnly(const CScript& dest) override;
 
+#ifdef ENABLE_C8P1
+    std::shared_ptr<CWalletDBWrapper> dbw;
+#else
     std::unique_ptr<CWalletDBWrapper> dbw;
+#endif
 
 public:
     /*
@@ -854,6 +884,11 @@ public:
      */
     mutable CCriticalSection cs_wallet;
 
+#ifdef ENABLE_C8P1
+    // On first reuse check every saved receipt page. Subsequent scans
+    // rotate through the directory. Protected by cs_wallet.
+    uint32_t c8pNextReceipt{UINT32_MAX};
+#endif
     /** Get database handle used by this wallet. Ideally this function would
      * not be necessary.
      */
@@ -1109,6 +1144,9 @@ public:
     CAmount GetBalance() const;
     CAmount GetUnconfirmedBalance() const;
     CAmount GetImmatureBalance() const;
+#ifdef ENABLE_C8P1
+    bool UnwatchedDeposit(const c8c::HistoryRef& ref) const;
+#endif
     CAmount GetWatchOnlyBalance() const;
     CAmount GetUnconfirmedWatchOnlyBalance() const;
     CAmount GetImmatureWatchOnlyBalance() const;
@@ -1333,7 +1371,7 @@ public:
     bool IsFirstRun();
 
     DBErrors LoadWallet(bool& fFirstRunRet);
-    DBErrors ZapWalletTx(std::vector<CWalletTx>& vWtx);
+    DBErrors ZapWalletTx(WalletRescanRows& vWtx);
     DBErrors ZapSelectTx(std::vector<uint256>& vHashIn, std::vector<uint256>& vHashOut);
 
     bool SetAddressBook(const CTxDestination& address, const std::string& strName, const std::string& purpose);

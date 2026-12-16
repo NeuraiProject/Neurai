@@ -29,6 +29,12 @@
 #include "wallet/depinkemwallet.h"
 #include "wallet/wallet.h"
 #include "wallet/walletdb.h"
+#ifdef ENABLE_C8P1
+#include <wallet_layout.h>
+#include <wallet_readers.h>
+#include <wallet_scan.h>
+#include <array>
+#endif
 
 #include <init.h>  // For StartShutdown
 
@@ -119,6 +125,161 @@ std::string AccountFromValue(const UniValue& value)
         throw JSONRPCError(RPC_WALLET_INVALID_ACCOUNT_NAME, "Invalid account name");
     return strAccount;
 }
+
+#ifdef ENABLE_C8P1
+extern "C" int32_t neurai_c8p1_address(const unsigned char*, size_t,
+    const unsigned char*, size_t, const unsigned char*, size_t, uint32_t, unsigned char*, size_t);
+
+static UniValue getnewprivateaddress(const JSONRPCRequest& request)
+{
+    CWallet* const wallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
+    if (request.fHelp || !request.params.empty()) {
+        throw std::runtime_error(
+            "getnewprivateaddress\n"
+            "Derive a new experimental " C8_IPA_MARKER " " C8C_NETWORK_LABEL " recipient from the unlocked BIP39 wallet.\n"
+            "Returns a lowercase " C8_IPA_PREFIX " address for testing only. Back up the wallet after issue.\n"
+            "Private funds and automatic account discovery are not supported by this RPC.\n");
+    }
+    const auto scope = c8c::Scope();
+    const auto& profile = c8p1::Settings().Keys();
+    LOCK(wallet->cs_wallet);
+    const auto seed = c8c::Seed(*wallet);
+    uint32_t index;
+    try {
+        if (!CWalletDB(wallet->GetDBHandle()).ReserveC8CAccount(scope, index))
+            throw JSONRPCError(RPC_DATABASE_ERROR, C8_IPA_MARKER " address counter unavailable");
+    } catch (const std::exception&) {
+        throw JSONRPCError(RPC_DATABASE_ERROR, C8_IPA_MARKER " address counter update failed");
+    }
+    std::array<unsigned char, 2597> text;
+    if (neurai_c8p1_address(reinterpret_cast<const unsigned char*>(profile.data()), profile.size(),
+            scope.data(), 36, seed.data(), seed.size(), index, text.data(), text.size()) != 1)
+        throw JSONRPCError(RPC_WALLET_ERROR, C8_IPA_MARKER " public address derivation failed");
+    return std::string(text.begin(), text.end());
+}
+
+static uint32_t C8CNumber(const UniValue& params, size_t index, uint32_t fallback, uint32_t maximum)
+{
+    if (params.size() <= index) return fallback;
+    uint32_t value;
+    const auto& arg = params[index];
+    if ((!arg.isNum() && !arg.isStr()) ||
+        !ParseUInt32(arg.isNum() ? arg.getValStr() : arg.get_str(), &value) || value > maximum)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected a bounded nonnegative integer");
+    return value;
+}
+
+static CAmount C8CAmount(const UniValue& arg)
+{
+    CAmount amount;
+    if ((!arg.isNum() && !arg.isStr()) ||
+        !ParseInt64(arg.isNum() ? arg.getValStr() : arg.get_str(), &amount) || amount <= 0 || !MoneyRange(amount))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected positive integer base units");
+    return amount;
+}
+
+static UniValue C8CPayment(const JSONRPCRequest& request, uint32_t op)
+{
+    auto* wallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
+    const auto& params = request.params;
+    const size_t required = op == 1 ? 4 : 5;
+    if (request.fHelp || params.size() < required || params.size() > required + 1) {
+        const std::string usage = op == 1 ? "privatedeposit txid vout amount fee ( account )" :
+            op == 2 ? "privatesend txid vout amount fee recipient ( account )" :
+                      "privatewithdraw txid vout amount fee destination ( account )";
+        throw std::runtime_error(usage + "\nSubmit one " C8_IPA_MARKER " " C8C_NETWORK_LABEL " action. Amount and fee are positive integer base units.\n"
+            "Use an unlocked wallet and a confirmed P2PKH input worth exactly amount plus fee for a deposit, or fee otherwise.\n"
+            "The default account is zero. Sends use one exact note, a split or a two-note exact join. Withdrawals require an exact note.\n"
+            "Returns the transaction ID. Check wallet history before repeating an interrupted request.\n");
+    }
+    if (!params[0].isStr() || params[0].get_str().size() != 64 || !IsHex(params[0].get_str()) ||
+        (op != 1 && !params[4].isStr()))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid " C8_IPA_MARKER " outpoint or destination");
+    const COutPoint point(uint256S(params[0].get_str()), C8CNumber(params, 1, 0, UINT32_MAX - 1));
+    const auto amount = C8CAmount(params[2]);
+    const auto fee = C8CAmount(params[3]);
+    if (op == 1 && !MoneyRange(amount + fee))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Deposit and fee exceed the money range");
+    const auto account = C8CNumber(params, required, 0, 63);
+    c8c::Scan scan(*wallet);
+    scan.AwaitPayment();
+    if (op == 3 && gArgs.GetBoolArg("-c8parchive", false)) {
+        scan.Archive(1, account, amount);
+        return scan.Payment(point, amount, fee, account, op, params[4].get_str());
+    }
+    if (op == 1) scan.BeginDeposit();
+    if (op == 1 && gArgs.GetBoolArg("-c8pdepositrefresh", false))
+        return scan.QueuedDeposit(point, amount, fee, account);
+    using Mode = c8c::Scan::Mode;
+    if (op == 1) scan.Run(Mode::Resume);
+    else scan.Run(op == 2 ? Mode::Send : Mode::Withdraw, amount, account);
+    return scan.Payment(point, amount, fee, account, op, op == 1 ? "" : params[4].get_str());
+}
+
+static UniValue privatedeposit(const JSONRPCRequest& request) { return C8CPayment(request, 1); }
+static UniValue privatesend(const JSONRPCRequest& request) { return C8CPayment(request, 2); }
+static UniValue privatewithdraw(const JSONRPCRequest& request) { return C8CPayment(request, 3); }
+
+static UniValue getprivatebalance(const JSONRPCRequest& request)
+{
+    auto* wallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
+    if (request.fHelp || request.params.size() > 2)
+        throw std::runtime_error("getprivatebalance ( minconf account )\n"
+            "Return " C8_IPA_MARKER " " C8C_NETWORK_LABEL " balances as decimal base-unit strings. Defaults to one confirmation and all issued accounts.\n"
+            "Pending, reserved, immature, spent and orphaned values are excluded from confirmed.\n");
+    const auto depth = C8CNumber(request.params, 0, 1, INT_MAX);
+    const auto account = C8CNumber(request.params, 1, UINT32_MAX, 63);
+    c8c::Scan scan(*wallet);
+    if (gArgs.GetBoolArg("-c8parchive", false)) return scan.Archive(depth, account);
+    scan.Recover(depth > 1 ? c8c::Scan::Mode::History : c8c::Scan::Mode::Balance);
+    return scan.View(false, depth, account);
+}
+
+static UniValue listprivatetransactions(const JSONRPCRequest& request)
+{
+    auto* wallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
+    if (request.fHelp || request.params.size() > 2)
+        throw std::runtime_error("listprivatetransactions ( count skip )\n"
+            "List " C8_IPA_MARKER " " C8C_NETWORK_LABEL " receipts, including current status and any spending transaction.\n"
+            "Defaults to 10 receipts, maximum 100. Amounts are decimal base-unit strings.\n");
+    const auto count = C8CNumber(request.params, 0, 10, 100);
+    const auto skip = C8CNumber(request.params, 1, 0, c8p::MAX_NOTES);
+    if (!count) throw JSONRPCError(RPC_INVALID_PARAMETER, "Count must be positive");
+    c8c::Scan scan(*wallet);
+    scan.Recover(c8c::Scan::Mode::History);
+    return scan.View(true, skip, count);
+}
+
+static UniValue rescanprivatewallet(const JSONRPCRequest& request)
+{
+    auto* wallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
+    if (request.fHelp || request.params.size() > 1)
+        throw std::runtime_error("rescanprivatewallet ( \"mode\" )\n"
+            C8_IPA_MARKER " " C8C_NETWORK_LABEL " wallet scan. Use start (default) for a full scan, resume for the last complete snapshot, status or abort.\n"
+            "Use check to inspect the saved paged journal and witnesses, or repair to restore recoverable records and refresh parity.\n"
+            "With -c8presume=1 and incremental mode, resume can reuse encrypted block intervals during cold recovery. Start always reads the blocks.\n"
+            "Read-only recovery can follow verified extensions within a bounded catch-up window. A detached tip requires a new scan.\n"
+            "With -c8ppaymentqueue=1, status reports queue_position for this wallet (1 is next, 0 is not waiting). Use abort to cancel a waiting payment.\n"
+            );
+    if (request.params.size() && !request.params[0].isStr())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected a scan mode");
+    const auto mode = request.params.size() ? request.params[0].get_str() : "start";
+    if (mode == "status" || mode == "abort") return c8c::Scan::Progress(*wallet, mode == "abort");
+    using Mode = c8c::Scan::Mode;
+    if (mode == "check" || mode == "repair")
+        return c8c::Scan(*wallet).Run(mode == "repair" ? Mode::RepairStorage : Mode::CheckStorage);
+    if (mode != "start" && mode != "resume")
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown " C8_IPA_MARKER " scan mode");
+    c8c::Scan scan(*wallet);
+    scan.Recover(mode == "start" ? Mode::Full : Mode::Resume);
+    return scan.View(false, 1, UINT32_MAX);
+}
+#endif
 
 UniValue getmywords(const JSONRPCRequest& request)
 {
@@ -883,6 +1044,9 @@ UniValue getreceivedbyaddress(const JSONRPCRequest& request)
     CAmount nAmount = 0;
     for (const std::pair<uint256, CWalletTx>& pairWtx : pwallet->mapWallet) {
         const CWalletTx& wtx = pairWtx.second;
+#ifdef ENABLE_C8P1
+        if (wtx.tx.Deferred()) continue; // OP_RETURN has no receiving address.
+#endif
         if (wtx.IsCoinBase() || !CheckFinalTx(*wtx.tx))
             continue;
 
@@ -939,6 +1103,9 @@ UniValue getreceivedbyaccount(const JSONRPCRequest& request)
     CAmount nAmount = 0;
     for (const std::pair<uint256, CWalletTx>& pairWtx : pwallet->mapWallet) {
         const CWalletTx& wtx = pairWtx.second;
+#ifdef ENABLE_C8P1
+        if (wtx.tx.Deferred()) continue; // OP_RETURN has no receiving address.
+#endif
         if (wtx.IsCoinBase() || !CheckFinalTx(*wtx.tx))
             continue;
 
@@ -1514,6 +1681,9 @@ UniValue ListReceived(CWallet * const pwallet, const UniValue& params, bool fByA
     for (const std::pair<uint256, CWalletTx>& pairWtx : pwallet->mapWallet) {
         const CWalletTx& wtx = pairWtx.second;
 
+#ifdef ENABLE_C8P1
+        if (wtx.tx.Deferred()) continue; // OP_RETURN has no receiving address.
+#endif
         if (wtx.IsCoinBase() || !CheckFinalTx(*wtx.tx))
             continue;
 
@@ -2224,6 +2394,17 @@ UniValue listsinceblock(const JSONRPCRequest& request)
     return ret;
 }
 
+#ifdef ENABLE_C8P1
+static c8c::WalletReaders* DeferredReaders()
+{
+    // WalletParameterInteraction checked the range before RPC startup.
+    static const bool enabled = gArgs.IsArgSet("-c8cwalletreaders");
+    if (!enabled) return nullptr;
+    static c8c::WalletReaders readers(static_cast<int>(gArgs.GetArg("-c8cwalletreaders", 0)));
+    return &readers;
+}
+#endif
+
 UniValue gettransaction(const JSONRPCRequest& request)
 {
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -2287,7 +2468,9 @@ UniValue gettransaction(const JSONRPCRequest& request)
         );
 
     ObserveSafeMode();
+#ifndef ENABLE_C8P1
     LOCK2(cs_main, pwallet->cs_wallet);
+#endif
 
     uint256 hash;
     hash.SetHex(request.params[0].get_str());
@@ -2297,12 +2480,46 @@ UniValue gettransaction(const JSONRPCRequest& request)
         if(request.params[1].get_bool())
             filter = filter | ISMINE_WATCH_ONLY;
 
+#ifdef ENABLE_C8P1
+    // Copy only the immutable locator under the wallet lock. Release it
+    // before Berkeley DB I/O. Never take cs_main while holding cs_wallet.
+    c8c::HistoryRef locator;
+    {
+        LOCK(pwallet->cs_wallet);
+        const auto found = pwallet->mapWallet.find(hash);
+        if (found != pwallet->mapWallet.end() && found->second.tx.Deferred())
+            locator = found->second.tx;
+    }
+    CTransactionRef body;
+    std::string encoded;
+    if (locator.Deferred()) {
+        if (auto* readers = DeferredReaders()) {
+            c8c::WalletReaders::Permit permit(*readers);
+            body = locator.Read();
+        } else {
+            body = locator.Read();
+        }
+        encoded = c8c::EncodeHistoryHex(*body, RPCSerializationFlags());
+    }
+    LOCK2(cs_main, pwallet->cs_wallet);
+#endif
+
     UniValue entry(UniValue::VOBJ);
     auto it = pwallet->mapWallet.find(hash);
     if (it == pwallet->mapWallet.end()) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid or non-wallet transaction id");
     }
+#ifdef ENABLE_C8P1
+    // Resolve all metadata and confirmations against the current tip.
+    // A different locator could belong to a replacement wallet entry.
+    if (it->second.tx.Deferred() && !locator.SameDeposit(it->second.tx))
+        throw JSONRPCError(RPC_WALLET_ERROR, "Wallet transaction changed during lookup, retry");
+    CWalletTx wtx = it->second;
+    if (wtx.tx.Deferred()) wtx.SetTx(std::move(body));
+    else encoded.clear();
+#else
     const CWalletTx& wtx = it->second;
+#endif
 
     CAmount nCredit = wtx.GetCredit(filter);
     CAmount nDebit = wtx.GetDebit(filter);
@@ -2321,8 +2538,13 @@ UniValue gettransaction(const JSONRPCRequest& request)
     entry.push_back(Pair("details", details));
     entry.push_back(Pair("asset_details", assetDetails));
 
+#ifdef ENABLE_C8P1
+    if (encoded.empty()) encoded = EncodeHexTx(*wtx.tx, RPCSerializationFlags());
+    entry.push_back(Pair("hex", encoded));
+#else
     std::string strHex = EncodeHexTx(static_cast<CTransaction>(wtx), RPCSerializationFlags());
     entry.push_back(Pair("hex", strHex));
+#endif
 
     return entry;
 }
@@ -2385,9 +2607,28 @@ UniValue backupwallet(const JSONRPCRequest& request)
             + HelpExampleRpc("backupwallet", "\"backup.dat\"")
         );
 
-    LOCK2(cs_main, pwallet->cs_wallet);
-
     std::string strDest = request.params[0].get_str();
+#ifdef ENABLE_C8P1_SQLITE
+    if (gArgs.GetBoolArg("-c8csqlitebackup", false)) {
+        const auto db = pwallet->GetDBHandle().sqlite;
+        if (!db) throw JSONRPCError(RPC_WALLET_ERROR, "SQLite backup unavailable");
+        try {
+            fs::path dest(strDest);
+            if (fs::is_directory(dest)) dest /= pwallet->GetName();
+            std::unique_ptr<c8c::sql::Database::Snapshot> snapshot;
+            {
+                LOCK2(cs_main, pwallet->cs_wallet);
+                snapshot = std::make_unique<c8c::sql::Database::Snapshot>(*db);
+            }
+            LogPrintf(C8_IPA_MARKER " SQLite backup pinned\n");
+            if (snapshot->Copy(dest.string())) return NullUniValue;
+        } catch (const std::exception&) {
+            // Do not expose paths or attempt a second copy from a newer tip.
+        }
+        throw JSONRPCError(RPC_WALLET_ERROR, "Error: Wallet backup failed!");
+    }
+#endif
+    LOCK2(cs_main, pwallet->cs_wallet);
     if (!pwallet->BackupWallet(strDest)) {
         throw JSONRPCError(RPC_WALLET_ERROR, "Error: Wallet backup failed!");
     }
@@ -2666,6 +2907,10 @@ UniValue encryptwallet(const JSONRPCRequest& request)
     // slack space in .dat files; that is bad if the old data is
     // unencrypted private keys. So:
     StartShutdown();
+#ifdef ENABLE_C8P1_SQLITE
+    if (pwallet->GetDBHandle().sqlite)
+        return "SQLite wallet keys encrypted. Restart with -c8csqliteencrypt=1 and make a new backup. History remains readable.";
+#endif
     return "wallet encrypted; Neurai server stopping, restart to run with encrypted wallet. The keypool has been flushed and a new HD seed was generated (if you are using HD). You need to make a new backup.";
 }
 
@@ -3596,6 +3841,15 @@ static const CRPCCommand commands[] =
     { "wallet",             "getmasterkeyinfo",         &getmasterkeyinfo,         {} },
     { "wallet",             "getmywords",               &getmywords,                        {} },
     { "wallet",             "getnewaddress",            &getnewaddress,            {"account","address_type"} },
+#ifdef ENABLE_C8P1
+    { "wallet",             "getnewprivateaddress",     &getnewprivateaddress,     {} },
+    { "wallet",             "privatedeposit",           &privatedeposit,           {"txid", "vout", "amount", "fee", "account"} },
+    { "wallet",             "privatesend",              &privatesend,              {"txid", "vout", "amount", "fee", "recipient", "account"} },
+    { "wallet",             "privatewithdraw",          &privatewithdraw,          {"txid", "vout", "amount", "fee", "destination", "account"} },
+    { "wallet",             "getprivatebalance",        &getprivatebalance,        {"minconf", "account"} },
+    { "wallet",             "listprivatetransactions",  &listprivatetransactions,  {"count", "skip"} },
+    { "wallet",             "rescanprivatewallet",      &rescanprivatewallet,      {"mode"} },
+#endif
     { "wallet",             "getrawchangeaddress",      &getrawchangeaddress,      {"address_type"} },
     { "wallet",             "getreceivedbyaccount",     &getreceivedbyaccount,     {"account","minconf"} },
     { "wallet",             "getreceivedbyaddress",     &getreceivedbyaddress,     {"address","minconf"} },

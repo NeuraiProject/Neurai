@@ -147,7 +147,6 @@ private:
     QAction *restrictedAssetAction = nullptr;
     QAction *depinAssetAction = nullptr;
     QAction *assetsMenuAction = nullptr;
-    QAction *privacyAction = nullptr;
     QFrame *headerWidget = nullptr;
     QToolButton *headerSyncButton = nullptr;
     QLabel *labelHeaderEncryption = nullptr;
@@ -319,8 +318,6 @@ private Q_SLOTS:
     void gotoRestrictedAssetsPage();
     void gotoDepinAssetsPage();
     /** XNA END */
-    /** Switch to the privacy pool page */
-    void gotoPrivacyPage();
 
 #endif // ENABLE_WALLET
     /** Show configuration dialog */

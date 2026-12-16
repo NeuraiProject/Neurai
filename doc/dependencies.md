@@ -46,6 +46,8 @@ Bundled in the source tree (no installation needed):
 | Ed25519 ref10 (from libsodium) | | `src/crypto/ed25519` |
 | mcl | commit `cbb18eb` ([herumi/mcl](https://github.com/herumi/mcl)) | `src/crypto/mcl` |
 | Fiat Cryptography P-256 field and scalar arithmetic (MIT) | commit `3d2880e` ([mit-plv/fiat-crypto](https://github.com/mit-plv/fiat-crypto)) | `src/crypto/p256/fiat` |
-| Monocypher | 4.0.2 | `src/monocypher` |
 | QRKude (GUI QR codes) | 0.1.0 | `src/qrkude` |
-| wasm3 | 0.5.0 | `src/wasm3` |
+
+The [isolated C8P1 build](../contrib/privacypool/privacy-c8pasta/README.md)
+uses Rust 1.97 and the dependencies pinned in its Cargo.lock file. SQLite
+3.51.3 or later is optional for that build.

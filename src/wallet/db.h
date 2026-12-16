@@ -21,6 +21,10 @@
 #include <vector>
 
 #include <db_cxx.h>
+#ifdef ENABLE_C8P1_SQLITE
+#include <memory>
+namespace c8c::sql { class Database; }
+#endif
 
 static const unsigned int DEFAULT_WALLET_DBLOGSIZE = 100;
 static const bool DEFAULT_WALLET_PRIVDB = true;
@@ -96,6 +100,9 @@ class CWalletDBWrapper
 {
     friend class CDB;
 public:
+#ifdef ENABLE_C8P1_SQLITE
+    std::shared_ptr<c8c::sql::Database> sqlite;
+#endif
     /** Create dummy DB handle */
     CWalletDBWrapper() : nUpdateCounter(0), nLastSeen(0), nLastFlushed(0), nLastWalletUpdate(0), env(nullptr)
     {
@@ -174,6 +181,59 @@ public:
     static bool VerifyDatabaseFile(const std::string& walletFile, const fs::path& dataDir, std::string& warningStr, std::string& errorStr, CDBEnv::recoverFunc_type recoverFunc);
 
 public:
+#ifdef ENABLE_C8P1
+    // Enumerate only keys and serialized value sizes. A wallet can have
+    // hundreds of MiB of optional scan records. Never materialize them here.
+    template<typename Visit>
+    bool ForEachKeySize(CDataStream prefix, Visit visit)
+    {
+        Dbc* cursor = GetCursor();
+        if (!cursor) return false;
+        struct Close {
+            Dbc* cursor;
+            ~Close() { cursor->close(); }
+        } close{cursor};
+        Dbt key, empty;
+        empty.set_flags(DB_DBT_PARTIAL);
+        key.set_data(prefix.data());
+        key.set_size(prefix.size());
+        for (int op = DB_SET_RANGE;; op = DB_NEXT) {
+            const int rc = cursor->get(&key, &empty, op);
+            if (rc == DB_NOTFOUND) return true;
+            if (rc != 0) return false;
+            if (key.get_size() < prefix.size() ||
+                std::memcmp(key.get_data(), prefix.data(), prefix.size())) return true;
+            if (key.get_size() > 256) return false;
+            CDataStream encoded(SER_DISK, CLIENT_VERSION);
+            encoded.write(static_cast<const char*>(key.get_data()), key.get_size());
+            Dbt value, current;
+            value.set_flags(DB_DBT_USERMEM);
+            const int sizeRc = cursor->get(&current, &value, DB_CURRENT);
+            if (sizeRc != DB_BUFFER_SMALL && sizeRc != 0) return false;
+            if (!visit(encoded, value.get_size())) return false;
+        }
+    }
+
+    // Let Berkeley DB fill one caller-owned buffer. The encrypted segment
+    // length is bounded by the wallet before requesting any database bytes.
+    template <typename K>
+    bool ReadBounded(const K& key, CDataStream& result, uint32_t limit)
+    {
+        if (!pdb) return false;
+        CDataStream encoded(SER_DISK, CLIENT_VERSION, key);
+        Dbt datKey(encoded.data(), encoded.size());
+        result.clear();
+        result.resize(limit);
+        Dbt value;
+        value.set_flags(DB_DBT_USERMEM);
+        value.set_data(result.data());
+        value.set_ulen(limit);
+        if (pdb->get(activeTxn, &datKey, &value, 0) != 0 || value.get_size() > limit) return false;
+        result.resize(value.get_size());
+        return true;
+    }
+#endif
+
     template <typename K, typename T>
     bool Read(const K& key, T& value)
     {

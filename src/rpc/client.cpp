@@ -29,16 +29,6 @@ public:
  */
 static const CRPCConvertParam vRPCConvertParams[] =
 {
-    { "getprivacypoolinfo", 0, "pool" },
-    { "getprivacypoolinfo", 1, "limit" },
-    { "getprivacypoolupdates", 0, "pool" },
-    { "getprivacypoolupdates", 1, "cursor" },
-    { "getprivacypoolupdates", 2, "limit" },
-    { "getprivacypoolupdates", 3, "options" },
-    { "getprivacypoolchunks", 0, "pool" },
-    { "getprivacypoolchunks", 1, "sequence" },
-    { "getprivacypoolchunk", 0, "pool" },
-    { "getprivacypoolchunk", 1, "index" },
     { "issue", 1, "qty" },
     { "issue", 4, "units" },
     { "issue", 5, "reissuable" },

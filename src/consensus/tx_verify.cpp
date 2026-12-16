@@ -25,6 +25,10 @@
 #include "txmempool.h"
 #include "utilmoneystr.h"
 
+#ifdef ENABLE_C8P1
+#include <reserve.h>
+#endif
+
 namespace {
 
 bool HasAssetOpcodeInExpectedPosition(const CScript& scriptPubKey)
@@ -895,6 +899,11 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, c
     // here. The no-RBF sequence rule (CheckNoRbfSequences) is applied by the
     // callers that know the block height.
 
+#ifdef ENABLE_C8P1
+    if (!c8p1::CheckReserve(tx, inputs, nSpendHeight, nValueIn)) {
+        return state.Invalid(false, REJECT_INVALID, "bad-c8p1-reserve");
+    }
+#endif
     const CAmount value_out = tx.GetValueOut(AreEnforcedValuesDeployed());
     if (nValueIn < value_out) {
         return state.DoS(100, false, REJECT_INVALID, "bad-txns-in-belowout", false,

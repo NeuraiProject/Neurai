@@ -10,6 +10,9 @@
 #include "consensus/tx_verify.h"
 #include "consensus/validation.h"
 #include "validation.h"
+#ifdef ENABLE_C8P1
+#include <pending.h>
+#endif
 #include "policy/policy.h"
 #include "policy/fees.h"
 #include "reverse_iterator.h"
@@ -378,6 +381,9 @@ bool CTxMemPool::addUnchecked(const uint256& hash, const CTxMemPoolEntry &entry,
     // all the appropriate checks.
     LOCK(cs);
     indexed_transaction_set::iterator newit = mapTx.insert(entry).first;
+#ifdef ENABLE_C8P1
+    if (this == &mempool && c8p1::Incremental()) c8p1::Pending().Insert(newit->GetSharedTx());
+#endif
     mapLinks.insert(std::make_pair(newit, TxLinks()));
 
     // Update transaction for any feeDelta created by PrioritiseTransaction
@@ -642,6 +648,9 @@ void CTxMemPool::removeUnchecked(txiter it, MemPoolRemovalReason reason)
     cachedInnerUsage -= it->DynamicMemoryUsage();
     cachedInnerUsage -= memusage::DynamicUsage(mapLinks[it].parents) + memusage::DynamicUsage(mapLinks[it].children);
     mapLinks.erase(it);
+#ifdef ENABLE_C8P1
+    if (this == &mempool && c8p1::Incremental()) c8p1::Pending().Remove(hash);
+#endif
     mapTx.erase(it);
     nTransactionsUpdated++;
     if (minerPolicyEstimator) {minerPolicyEstimator->removeTx(hash, false);}
@@ -1391,6 +1400,9 @@ void CTxMemPool::clear()
 {
     LOCK(cs);
     _clear();
+#ifdef ENABLE_C8P1
+    if (this == &mempool && c8p1::Incremental()) c8p1::Pending().Clear();
+#endif
 
     // The pending reissues describe this mempool too. They are not members:
     // cs_main guards them, and the caller holds it. They are left out of

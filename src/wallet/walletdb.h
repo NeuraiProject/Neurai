@@ -10,6 +10,12 @@
 #include "amount.h"
 #include "primitives/transaction.h"
 #include "wallet/db.h"
+#ifdef ENABLE_C8P1
+#include "crypto/common.h"
+#endif
+#ifdef ENABLE_C8P1_SQLITE
+#include <wallet_batch.h>
+#endif
 #include "key.h"
 #include "keystore.h"
 #include "wallet/bip39.h"
@@ -46,6 +52,12 @@ class CMasterKey;
 class CScript;
 class CWallet;
 class CWalletTx;
+#ifdef ENABLE_C8P1
+namespace c8c { class RescanRows; }
+using WalletRescanRows = c8c::RescanRows;
+#else
+using WalletRescanRows = std::vector<CWalletTx>;
+#endif
 class uint160;
 class uint256;
 
@@ -229,6 +241,110 @@ public:
     CWalletDB(const CWalletDB&) = delete;
     CWalletDB& operator=(const CWalletDB&) = delete;
 
+#ifdef ENABLE_C8P1
+    // Called with cs_wallet held. If a read failed, a non-overwriting insert
+    // must succeed before index zero can be handed out. A damaged counter
+    // must never silently rewind the account sequence.
+    bool ReserveC8CAccount(const std::vector<unsigned char>& scope, uint32_t& index)
+    {
+        const auto key = std::make_pair(std::string("c8caddr1"), scope);
+        std::pair<uint64_t, uint64_t> record{};
+        const bool present = batch.Read(key, record);
+        if (present && (record.first == 0 || record.first >= 64 || record.second != ~record.first))
+            return false;
+        const uint64_t next = present ? record.first : 0;
+        if (!WriteIC(key, std::make_pair(next + 1, ~(next + 1)), present)) return false;
+        index = static_cast<uint32_t>(next);
+        return true;
+    }
+
+    uint32_t C8CAccounts(const std::vector<unsigned char>& scope)
+    {
+        std::pair<uint64_t, uint64_t> record{};
+        if (!batch.Read(std::make_pair(std::string("c8caddr1"), scope), record) ||
+            record.first > 64 || record.second != ~record.first) return 0;
+        return static_cast<uint32_t>(record.first);
+    }
+
+    using C8CJournal = std::pair<std::pair<int, uint256>, std::pair<uint32_t, std::vector<unsigned char>>>;
+    bool ReadC8CJournal(const std::vector<unsigned char>& scope, C8CJournal& view)
+    {
+        return batch.Read(std::make_pair(std::string("c8cview1"), scope), view);
+    }
+    bool WriteC8CJournal(const std::vector<unsigned char>& scope, const C8CJournal& view, bool exists)
+    {
+        return WriteIC(std::make_pair(std::string("c8cview1"), scope), view, exists);
+    }
+#ifdef ENABLE_C8P1
+    using C8PBytes = std::vector<unsigned char>;
+    enum class C8PRecord { Legacy, Manifest, Segment, Cursor, Receipts, ReceiptParity, SegmentParity, Discovery };
+    static std::pair<std::string, C8PBytes> C8PKey(const C8PBytes& scope, C8PRecord kind, uint32_t index)
+    {
+        if (kind == C8PRecord::Legacy) return {"c8ppath1", scope};
+        if (kind == C8PRecord::Manifest) return {"c8ppath2", scope};
+        if (kind == C8PRecord::Cursor) return {"c8pcurs2", scope};
+        C8PBytes suffix(scope);
+        for (int i = 0; i < 4; ++i) suffix.push_back(index >> (8 * i));
+        if (kind == C8PRecord::Discovery) return {"c8pscan1", std::move(suffix)};
+        if (kind == C8PRecord::ReceiptParity) return {"c8prxor2", std::move(suffix)};
+        if (kind == C8PRecord::SegmentParity) return {"c8pwxor2", std::move(suffix)};
+        return {kind == C8PRecord::Receipts ? "c8pnote2" : "c8pseg2", std::move(suffix)};
+    }
+
+    bool ReadC8P(const C8PBytes& scope, C8PRecord kind, C8PBytes& value, uint32_t index = 0)
+    {
+        try {
+            return batch.Read(C8PKey(scope, kind, index), value);
+        } catch (const std::ios_base::failure&) {
+            // Malformed serialized cache values are misses. Database errors propagate.
+            return false;
+        }
+    }
+
+    bool ReadC8PBounded(const C8PBytes& scope, C8PRecord kind, uint32_t index, CDataStream& value, uint32_t limit)
+    {
+        try {
+            if (!batch.ReadBounded(C8PKey(scope, kind, index), value,
+                                   limit + GetSizeOfCompactSize(limit))) return false;
+            const auto length = ReadCompactSize(value);
+            return length <= limit && length == value.size();
+        } catch (const std::ios_base::failure&) {
+            return false;
+        }
+    }
+
+    bool ReadC8PSegment(const C8PBytes& scope, uint32_t index, CDataStream& value, uint32_t limit)
+    {
+        return ReadC8PBounded(scope, C8PRecord::Segment, index, value, limit);
+    }
+
+    template<typename Visit>
+    bool ForEachC8PDiscovery(Visit visit)
+    {
+        const CDataStream prefix(SER_DISK, CLIENT_VERSION, std::string("c8pscan1"));
+        return batch.ForEachKeySize(prefix, [&](CDataStream& key, uint32_t size) {
+            const uint64_t bytes = key.size() + uint64_t(size);
+            key.ignore(prefix.size());
+            const auto length = ReadCompactSize(key);
+            if (length != key.size() || length < 4) return false;
+            const auto* data = reinterpret_cast<const unsigned char*>(key.data());
+            const auto slot = ReadLE32(data + key.size() - 4);
+            return visit(C8PBytes(data, data + key.size() - 4), slot, bytes);
+        });
+    }
+
+    bool WriteC8P(const C8PBytes& scope, C8PRecord kind, const C8PBytes& value, uint32_t index = 0)
+    {
+        return WriteIC(C8PKey(scope, kind, index), value);
+    }
+
+    bool EraseC8P(const C8PBytes& scope, C8PRecord kind, uint32_t index = 0)
+    {
+        return EraseIC(C8PKey(scope, kind, index));
+    }
+#endif
+#endif
+
     bool WriteName(const std::string& strAddress, const std::string& strName);
     bool EraseName(const std::string& strAddress);
 
@@ -299,8 +415,8 @@ public:
     void ListAccountCreditDebit(const std::string& strAccount, std::list<CAccountingEntry>& acentries);
 
     DBErrors LoadWallet(CWallet* pwallet);
-    DBErrors FindWalletTx(std::vector<uint256>& vTxHash, std::vector<CWalletTx>& vWtx);
-    DBErrors ZapWalletTx(std::vector<CWalletTx>& vWtx);
+    DBErrors FindWalletTx(std::vector<uint256>& vTxHash, WalletRescanRows& vWtx);
+    DBErrors ZapWalletTx(WalletRescanRows& vWtx);
     DBErrors ZapSelectTx(std::vector<uint256>& vHashIn, std::vector<uint256>& vHashOut);
     /* Try to (very carefully!) recover wallet database (with a possible key type filter) */
     static bool Recover(const std::string& filename, void *callbackDataIn, bool (*recoverKVcallback)(void* callbackData, CDataStream ssKey, CDataStream ssValue), std::string& out_backup_filename);
@@ -348,7 +464,11 @@ public:
     bool WriteEncryptedRewrite();
     bool HasEncryptedRewrite();
 private:
+#ifdef ENABLE_C8P1_SQLITE
+    c8c::WalletBatch batch;
+#else
     CDB batch;
+#endif
     CWalletDBWrapper& m_dbw;
 };
 

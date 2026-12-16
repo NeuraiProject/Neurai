@@ -15,6 +15,8 @@
 #include "utilstrencodings.h"
 #include "version.h"
 
+#include <array>
+#include <cstring>
 #include <leveldb/db.h>
 #include <leveldb/write_batch.h>
 
@@ -145,6 +147,28 @@ public:
     }
 
     void Next();
+
+    // Read a fixed-width record without allocating serialization streams.
+    // Return owned bytes in the same disk order as GetKey and GetValue.
+    template <size_t K, size_t V>
+    bool GetFixedBytes(std::array<unsigned char, K>& key, std::array<unsigned char, V>& value) const
+    {
+        static_assert(K && V);
+        if (!Valid()) return false;
+        const auto k = piter->key();
+        const auto v = piter->value();
+        if (k.size() != K || v.size() != V) return false;
+        std::memcpy(key.data(), k.data(), K);
+        std::memcpy(value.data(), v.data(), V);
+        const auto& mask = dbwrapper_private::GetObfuscateKey(parent);
+        if (!mask.empty()) {
+            for (size_t i = 0, j = 0; i < V; ++i) {
+                value[i] ^= mask[j];
+                if (++j == mask.size()) j = 0;
+            }
+        }
+        return true;
+    }
 
     template<typename K> bool GetKey(K& key) {
         leveldb::Slice slKey = piter->key();

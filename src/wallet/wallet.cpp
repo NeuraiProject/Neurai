@@ -44,6 +44,9 @@
 #include <tinyformat.h>
 
 #include "assets/assets.h"
+#ifdef ENABLE_C8P1
+#include <wallet_history_impl.h>
+#endif
 
 std::vector<CWalletRef> vpwallets;
 /** Transaction fee set by the user */
@@ -714,6 +717,20 @@ bool CWallet::Lock()
     return CCryptoKeyStore::Lock();
 }
 
+#ifdef ENABLE_C8P1_SQLITE
+// A structurally valid SQLite file can still be missing a seed record.
+static bool SQLiteSeedMatches(CWallet& wallet)
+{
+    uint256 hash;
+    SecureVector words, passphrase, seed, derived;
+    wallet.GetBip39Data(hash, words, passphrase, seed);
+    if (words.empty() || seed.size() != 64 || Hash(words.begin(), words.end()) != hash) return false;
+    CMnemonic::ToSeed(SecureString(words.begin(), words.end()),
+                      SecureString(passphrase.begin(), passphrase.end()), derived);
+    return seed == derived;
+}
+#endif
+
 bool CWallet::Unlock(const SecureString& strWalletPassphrase)
 {
     CCrypter crypter;
@@ -728,6 +745,12 @@ bool CWallet::Unlock(const SecureString& strWalletPassphrase)
             if (!crypter.Decrypt(pMasterKey.second.vchCryptedKey, _vMasterKey))
                 continue; // try another master key
             if (CCryptoKeyStore::Unlock(_vMasterKey)) {
+#ifdef ENABLE_C8P1_SQLITE
+                if (dbw->sqlite && !SQLiteSeedMatches(*this)) {
+                    Lock();
+                    return false;
+                }
+#endif
                 return true;
             }
         }
@@ -735,12 +758,37 @@ bool CWallet::Unlock(const SecureString& strWalletPassphrase)
     return false;
 }
 
+#ifdef ENABLE_C8P1_SQLITE
+// Key conversion mutates the keystore in place. If persistence fails after
+// mutation starts, do not serve RPCs from a partially converted keystore.
+namespace {
+struct SQLiteKeyUpdate {
+    bool pending{false};
+    ~SQLiteKeyUpdate()
+    {
+        if (pending) {
+            LogPrintf(C8_IPA_MARKER " SQLite key update incomplete, restart required\n");
+            std::_Exit(88);
+        }
+    }
+};
+}
+#endif
+
 bool CWallet::ChangeWalletPassphrase(const SecureString& strOldWalletPassphrase, const SecureString& strNewWalletPassphrase)
 {
     bool fWasLocked = IsLocked();
 
     {
         LOCK(cs_wallet);
+#ifdef ENABLE_C8P1_SQLITE
+        std::unique_lock<std::mutex> maintenance;
+        SQLiteKeyUpdate update;
+        if (dbw->sqlite) {
+            maintenance = dbw->sqlite->TryMaintenance();
+            if (!maintenance) return false;
+        }
+#endif
         Lock();
 
         CCrypter crypter;
@@ -753,6 +801,13 @@ bool CWallet::ChangeWalletPassphrase(const SecureString& strOldWalletPassphrase,
                 return false;
             if (CCryptoKeyStore::Unlock(_vMasterKey))
             {
+#ifdef ENABLE_C8P1_SQLITE
+                if (dbw->sqlite && !SQLiteSeedMatches(*this)) {
+                    Lock();
+                    return false;
+                }
+                update.pending = bool(dbw->sqlite);
+#endif
                 int64_t nStartTime = GetTimeMillis();
                 crypter.SetKeyFromPassphrase(strNewWalletPassphrase, pMasterKey.second.vchSalt, pMasterKey.second.nDeriveIterations, pMasterKey.second.nDerivationMethod);
                 pMasterKey.second.nDeriveIterations = static_cast<unsigned int>(pMasterKey.second.nDeriveIterations * (100 / ((double)(GetTimeMillis() - nStartTime))));
@@ -770,7 +825,16 @@ bool CWallet::ChangeWalletPassphrase(const SecureString& strOldWalletPassphrase,
                     return false;
                 if (!crypter.Encrypt(_vMasterKey, pMasterKey.second.vchCryptedKey))
                     return false;
-                CWalletDB(*dbw).WriteMasterKey(pMasterKey.first, pMasterKey.second);
+#ifdef ENABLE_C8P1_SQLITE
+                if (dbw->sqlite) {
+                    if (!CWalletDB(*dbw).WriteMasterKey(pMasterKey.first, pMasterKey.second) ||
+                        !dbw->sqlite->Flush(true)) return false;
+                    update.pending = false;
+                } else
+#endif
+                {
+                    CWalletDB(*dbw).WriteMasterKey(pMasterKey.first, pMasterKey.second);
+                }
                 if (fWasLocked)
                     Lock();
                 return true;
@@ -837,6 +901,14 @@ std::set<uint256> CWallet::GetConflicts(const uint256& txid) const
 
     std::pair<TxSpends::const_iterator, TxSpends::const_iterator> range;
 
+#ifdef ENABLE_C8P1
+    if (wtx.tx.Deferred()) {
+        if (mapTxSpends.count(wtx.tx.Funding()) <= 1) return result;
+        range = mapTxSpends.equal_range(wtx.tx.Funding());
+        for (auto item = range.first; item != range.second; ++item) result.insert(item->second);
+        return result;
+    }
+#endif
     for (const CTxIn& txin : wtx.tx->vin)
     {
         if (mapTxSpends.count(txin.prevout) <= 1)
@@ -945,6 +1017,15 @@ void CWallet::AddToSpends(const uint256& wtxid)
 
 bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
 {
+#ifdef ENABLE_C8P1_SQLITE
+    std::unique_lock<std::mutex> maintenance;
+    SQLiteKeyUpdate update;
+    if (dbw->sqlite) {
+        if (!gArgs.GetBoolArg("-c8csqliteencrypt", false) || !IsBip44Enabled()) return false;
+        maintenance = dbw->sqlite->TryMaintenance();
+        if (!maintenance) return false;
+    }
+#endif
     if (IsCrypted())
         return false;
     // An imported silent payment view key is stored unencrypted and scans
@@ -983,6 +1064,9 @@ bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
 
     {
         LOCK(cs_wallet);
+#ifdef ENABLE_C8P1_SQLITE
+        update.pending = bool(dbw->sqlite);
+#endif
         mapMasterKeys[++nMasterKeyMaxID] = kMasterKey;
         assert(!pwalletdbEncryption);
         pwalletdbEncryption = new CWalletDB(*dbw);
@@ -991,7 +1075,14 @@ bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
             pwalletdbEncryption = nullptr;
             return false;
         }
-        pwalletdbEncryption->WriteMasterKey(nMasterKeyMaxID, kMasterKey);
+#ifdef ENABLE_C8P1_SQLITE
+        if (dbw->sqlite) {
+            if (!pwalletdbEncryption->WriteMasterKey(nMasterKeyMaxID, kMasterKey)) return false;
+        } else
+#endif
+        {
+            pwalletdbEncryption->WriteMasterKey(nMasterKeyMaxID, kMasterKey);
+        }
 
         if (!EncryptKeys(_vMasterKey))
         {
@@ -1042,7 +1133,13 @@ bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
         // Encryption was introduced in version 0.4.0
         SetMinVersion(FEATURE_WALLETCRYPT, pwalletdbEncryption, true);
 
+#ifdef ENABLE_C8P1_SQLITE
+        if (dbw->sqlite && !dbw->sqlite->CheckKeys(true)) return false;
+#endif
         if (!pwalletdbEncryption->TxnCommit()) {
+#ifdef ENABLE_C8P1_SQLITE
+            if (dbw->sqlite) return false;
+#endif
             delete pwalletdbEncryption;
             // We now have keys encrypted in memory, but not on disk...
             // die to avoid confusion and let the user reload the unencrypted wallet.
@@ -1053,6 +1150,17 @@ bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
         pwalletdbEncryption = nullptr;
 
         Lock();
+#ifdef ENABLE_C8P1_SQLITE
+        if (dbw->sqlite) {
+            // The BIP39 ciphertext was already written in the transaction.
+            if (!Unlock(strWalletPassphrase) || !Lock()) return false;
+            if (!dbw->Rewrite()) return false;
+            if (!CWalletDB(*dbw).WriteEncryptedRewrite() || !dbw->sqlite->Flush(true)) return false;
+            update.pending = false;
+            NotifyStatusChanged(this);
+            return true;
+        }
+#endif
         Unlock(strWalletPassphrase);
 
         // if we are using HD, replace the HD seed with a new one
@@ -1228,12 +1336,16 @@ bool CWallet::GetAccountPubkey(CPubKey &pubKey, std::string strAccount, bool bFo
             accountScripts.push_back(GetScriptForDestination(accountDest));
             for (std::map<uint256, CWalletTx>::iterator it = mapWallet.begin();
                  it != mapWallet.end() && account.vchPubKey.IsValid() && !bForceNew;
-                 ++it)
+                 ++it) {
+#ifdef ENABLE_C8P1
+                if (it->second.tx.Deferred()) continue;
+#endif
                 for (const CTxOut& txout : (*it).second.tx->vout)
                     if (std::find(accountScripts.begin(), accountScripts.end(), txout.scriptPubKey) != accountScripts.end()) {
                         bForceNew = true;
                         break;
                     }
+            }
         }
     }
 
@@ -1500,6 +1612,20 @@ bool CWallet::MarkReplaced(const uint256& originalHash, const uint256& newHash)
     return success;
 }
 
+static void NotifyWalletEntry(CWallet& wallet, const uint256& hash, bool inserted)
+{
+    wallet.NotifyTransactionChanged(&wallet, hash, inserted ? CT_NEW : CT_UPDATED);
+    std::string command = gArgs.GetArg("-walletnotify", "");
+    if (!command.empty()) {
+        boost::replace_all(command, "%s", hash.GetHex());
+        boost::thread t(runCommand, command);
+    }
+}
+
+#ifdef ENABLE_C8P1_SQLITE
+#include <wallet_sqlite_block_impl.h>
+#endif
+
 bool CWallet::AddToWallet(const CWalletTx& wtxIn, bool fFlushOnClose)
 {
     LOCK(cs_wallet);
@@ -1566,20 +1692,14 @@ bool CWallet::AddToWallet(const CWalletTx& wtxIn, bool fFlushOnClose)
         if (!walletdb.WriteTx(wtx))
             return false;
 
+#ifdef ENABLE_C8P1
+    // Only drop the in-memory body after the complete record is on disk.
+    if ((fInsertedNew || fUpdated) && !wtx.hashUnset() && wtx.nIndex >= 0) wtx.tx.Defer(dbw);
+#endif
     // Break debit/credit balance caches:
     wtx.MarkDirty();
 
-    // Notify UI of new or updated transaction
-    NotifyTransactionChanged(this, hash, fInsertedNew ? CT_NEW : CT_UPDATED);
-
-    // notify an external script when a wallet transaction comes in or is updated
-    std::string strCmd = gArgs.GetArg("-walletnotify", "");
-
-    if (!strCmd.empty())
-    {
-        boost::replace_all(strCmd, "%s", wtxIn.GetHash().GetHex());
-        boost::thread t(runCommand, strCmd); // thread runs free
-    }
+    NotifyWalletEntry(*this, hash, fInsertedNew);
 
     return true;
 }
@@ -1603,6 +1723,9 @@ bool CWallet::LoadToWallet(const CWalletTx& wtxIn)
         }
     }
 
+#ifdef ENABLE_C8P1
+    if (!wtx.hashUnset() && wtx.nIndex >= 0) wtx.tx.Defer(dbw);
+#endif
     return true;
 }
 
@@ -1857,6 +1980,20 @@ void CWallet::BlockConnected(const std::shared_ptr<const CBlock>& pblock, const 
     // are synced; a long gap behind the cursor is left to the catch-up.
     SyncSilentPaymentsOnBlock(pindex, pblock.get());
     for (size_t i = 0; i < pblock->vtx.size(); i++) {
+#ifdef ENABLE_C8P1_SQLITE
+        // Process coinbase, silent payments and conflict callbacks as usual.
+        if (i == 1 && dbw->sqlite && vtxConflicted.empty() && gArgs.GetBoolArg("-c8csqlitebatch", false)) {
+            try {
+                if (SyncSQLiteDeposits(*pblock, pindex)) return;
+            } catch (...) {
+                // Validation already advanced. A shutdown flush could record a
+                // locator beyond an uncommitted wallet block. Stop under both
+                // locks and restart from the last persisted state instead.
+                LogPrintf(C8_IPA_MARKER " SQLite deposit callback failed at height %d, restart required\n", pindex->nHeight);
+                std::_Exit(85);
+            }
+        }
+#endif
         SyncTransaction(pblock->vtx[i], pindex, i);
     }
 }
@@ -2262,6 +2399,14 @@ void CWalletTx::GetAmounts(std::list<COutputEntry>& listReceived,
 void CWalletTx::GetAmounts(std::list<COutputEntry>& listReceived,
                            std::list<COutputEntry>& listSent, CAmount& nFee, std::string& strSentAccount, const isminefilter& filter, std::list<CAssetOutputEntry>& assetsReceived, std::list<CAssetOutputEntry>& assetsSent) const
 {
+#ifdef ENABLE_C8P1
+    if (tx.Deferred()) {
+        CWalletTx view(*this);
+        view.SetTx(tx.Read());
+        view.GetAmounts(listReceived, listSent, nFee, strSentAccount, filter, assetsReceived, assetsSent);
+        return;
+    }
+#endif
     nFee = 0;
     listReceived.clear();
     listSent.clear();
@@ -2495,9 +2640,23 @@ std::set<uint256> CWalletTx::GetConflicts() const
 
 CAmount CWalletTx::GetDebit(const isminefilter& filter) const
 {
+#ifdef ENABLE_C8P1
+    if (!tx.Deferred() && tx->vin.empty())
+#else
     if (tx->vin.empty())
+#endif
         return 0;
 
+    auto computeDebit = [this](const isminefilter& scope) {
+#ifdef ENABLE_C8P1
+        if (tx.Deferred()) {
+            const CAmount value = pwallet->GetDebit(CTxIn(tx.Funding()), scope);
+            if (!MoneyRange(value)) throw std::runtime_error("GetDebit: value out of range");
+            return value;
+        }
+#endif
+        return pwallet->GetDebit(*this, scope);
+    };
     CAmount debit = 0;
     if(filter & ISMINE_SPENDABLE)
     {
@@ -2505,7 +2664,7 @@ CAmount CWalletTx::GetDebit(const isminefilter& filter) const
             debit += nDebitCached;
         else
         {
-            nDebitCached = pwallet->GetDebit(*this, ISMINE_SPENDABLE);
+            nDebitCached = computeDebit(ISMINE_SPENDABLE);
             fDebitCached = true;
             debit += nDebitCached;
         }
@@ -2516,7 +2675,7 @@ CAmount CWalletTx::GetDebit(const isminefilter& filter) const
             debit += nWatchDebitCached;
         else
         {
-            nWatchDebitCached = pwallet->GetDebit(*this, ISMINE_WATCH_ONLY);
+            nWatchDebitCached = computeDebit(ISMINE_WATCH_ONLY);
             fWatchDebitCached = true;
             debit += nWatchDebitCached;
         }
@@ -2573,6 +2732,10 @@ CAmount CWalletTx::GetImmatureCredit(bool fUseCache) const
 
 CAmount CWalletTx::GetAvailableCredit(bool fUseCache) const
 {
+#ifdef ENABLE_C8P1
+    // The sole OP_RETURN output cannot be spent.
+    if (tx.Deferred()) return 0;
+#endif
     if (pwallet == nullptr)
         return 0;
 
@@ -2617,6 +2780,14 @@ CAmount CWalletTx::GetImmatureWatchOnlyCredit(const bool& fUseCache) const
 
 CAmount CWalletTx::GetAvailableWatchOnlyCredit(const bool& fUseCache) const
 {
+#ifdef ENABLE_C8P1
+    if (tx.Deferred() && pwallet) {
+        if (pwallet->UnwatchedDeposit(tx)) return 0;
+        CWalletTx view(*this);
+        view.SetTx(tx.Read());
+        return view.GetAvailableWatchOnlyCredit(fUseCache);
+    }
+#endif
     if (pwallet == nullptr)
         return 0;
 
@@ -2662,7 +2833,12 @@ bool CWalletTx::InMempool() const
 bool CWalletTx::IsTrusted() const
 {
     // Quick answer in most cases
+#ifdef ENABLE_C8P1
+    // Only locktime-zero deposits with a final sequence can be deferred.
+    if (!tx.Deferred() && !CheckFinalTx(*this))
+#else
     if (!CheckFinalTx(*this))
+#endif
         return false;
     int nDepth = GetDepthInMainChain();
     if (nDepth >= 1)
@@ -2676,6 +2852,9 @@ bool CWalletTx::IsTrusted() const
     if (!InMempool())
         return false;
 
+#ifdef ENABLE_C8P1
+    if (tx.Deferred()) return pwallet->IsMine(CTxIn(tx.Funding())) == ISMINE_SPENDABLE;
+#endif
     // Trusted if all inputs are from us and are in the mempool:
     for (const CTxIn& txin : tx->vin)
     {
@@ -2867,6 +3046,12 @@ CAmount CWallet::GetLegacyBalance(const isminefilter& filter, int minDepth, cons
     for (const auto& entry : mapWallet) {
         const CWalletTx& wtx = entry.second;
         const int depth = wtx.GetDepthInMainChain();
+#ifdef ENABLE_C8P1
+        if (UnwatchedDeposit(wtx.tx)) {
+            if (depth >= 0 && (!account || *account == wtx.strFromAccount)) balance -= wtx.GetDebit(filter);
+            continue;
+        }
+#endif
         if (depth < 0 || !CheckFinalTx(*wtx.tx) || wtx.GetBlocksToMaturity() > 0) {
             continue;
         }
@@ -2960,6 +3145,9 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
             const uint256 &wtxid = it->first;
             const CWalletTx *pcoin = &(*it).second;
 
+#ifdef ENABLE_C8P1
+            if (UnwatchedDeposit(pcoin->tx)) continue;
+#endif
             if (!CheckFinalTx(*pcoin))
                 continue;
 
@@ -4817,7 +5005,7 @@ DBErrors CWallet::ZapSelectTx(std::vector<uint256>& vHashIn, std::vector<uint256
 
 }
 
-DBErrors CWallet::ZapWalletTx(std::vector<CWalletTx>& vWtx)
+DBErrors CWallet::ZapWalletTx(WalletRescanRows& vWtx)
 {
     DBErrors nZapWalletTxRet = CWalletDB(*dbw,"cr+").ZapWalletTx(vWtx);
     if (nZapWalletTxRet == DB_NEED_REWRITE)
@@ -5306,6 +5494,9 @@ std::map<CTxDestination, CAmount> CWallet::GetAddressBalances()
         {
             const CWalletTx *pcoin = &walletEntry.second;
 
+#ifdef ENABLE_C8P1
+            if (pcoin->tx.Deferred()) continue; // No destination for OP_RETURN.
+#endif
             if (!pcoin->IsTrusted())
                 continue;
 
@@ -5346,6 +5537,11 @@ std::set< std::set<CTxDestination> > CWallet::GetAddressGroupings()
     {
         const CWalletTx *pcoin = &walletEntry.second;
 
+#ifdef ENABLE_C8P1
+        // One input, no change or output address. Its singleton group
+        // is already contributed by the owned funding output.
+        if (pcoin->tx.Deferred()) continue;
+#endif
         if (pcoin->tx->vin.size() > 0)
         {
             bool any_mine = false;
@@ -5643,6 +5839,9 @@ void CWallet::GetKeyBirthTimes(std::map<CTxDestination, int64_t> &mapKeyBirth) c
     for (std::map<uint256, CWalletTx>::const_iterator it = mapWallet.begin(); it != mapWallet.end(); it++) {
         // iterate over all wallet transactions...
         const CWalletTx &wtx = (*it).second;
+#ifdef ENABLE_C8P1
+        if (wtx.tx.Deferred()) continue; // No affected keys in OP_RETURN.
+#endif
         BlockMap::const_iterator blit = mapBlockIndex.find(wtx.hashBlock);
         if (blit != mapBlockIndex.end() && chainActive.Contains(blit->second)) {
             // ... which are already in a block
@@ -5786,7 +5985,7 @@ std::vector<std::string> CWallet::GetDestValues(const std::string& prefix) const
 CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
 {
     // needed to restore wallet transaction meta data after -zapwallettxes
-    std::vector<CWalletTx> vWtx;
+    WalletRescanRows vWtx;
 
     if (gArgs.GetBoolArg("-zapwallettxes", false)) {
         uiInterface.InitMessage(_("Zapping all transactions from wallet..."));
@@ -5805,6 +6004,32 @@ CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
     int64_t nStart = GetTimeMillis();
     bool fFirstRun = true;
     std::unique_ptr<CWalletDBWrapper> dbw(new CWalletDBWrapper(&bitdb, walletFile));
+#ifdef ENABLE_C8P1_SQLITE
+    bool encryptedSQLite = false;
+    bool resumeSQLiteScan = false;
+    const std::string initRecord = "c8cinitializing";
+    if (gArgs.GetArg("-walletdb", "bdb") == "sqlite") {
+        if (!c8c::IsolatedWallet() || !walletFile.ends_with(".sqlite")) return nullptr;
+        try {
+            const auto path = (GetDataDir() / walletFile).string();
+            dbw->sqlite = std::make_shared<c8c::sql::Database>(path,
+                gArgs.GetArg("-c8csqlitewalpages", int64_t{1000}), gArgs.GetArg("-c8csqlitecachemib", int64_t{16}),
+                gArgs.GetBoolArg("-c8csqliteasynccheckpoint", false));
+            encryptedSQLite = dbw->sqlite->CheckKeys(gArgs.GetBoolArg("-c8csqliteencrypt", false));
+            c8c::sql::Batch init(*dbw->sqlite, true);
+            uint8_t phase;
+            if (dbw->sqlite->created) {
+                c8c::sql::Require(init.Write(initRecord, uint8_t{1}, false));
+            } else if (init.Read(initRecord, phase)) {
+                if (phase != 2) throw std::runtime_error("Incomplete SQLite key initialization");
+                resumeSQLiteScan = true;
+            }
+        } catch (const std::exception& e) {
+            InitError(strprintf(C8_IPA_MARKER " SQLite wallet open failed: %s", e.what()));
+            return nullptr;
+        }
+    }
+#endif
     CWallet *walletInstance = new CWallet(std::move(dbw));
     DBErrors nLoadWalletRet = walletInstance->LoadWallet(fFirstRun);
     if (nLoadWalletRet != DB_LOAD_OK)
@@ -5834,6 +6059,27 @@ CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
         }
     }
 
+#ifdef ENABLE_C8P1_SQLITE
+    if (walletInstance->dbw->sqlite) {
+        auto& handle = *walletInstance->dbw;
+        if (nLoadWalletRet != DB_LOAD_OK || encryptedSQLite != walletInstance->IsCrypted() ||
+            (encryptedSQLite && !walletInstance->IsBip44Enabled()) ||
+            (!fFirstRun && !encryptedSQLite && walletInstance->hdChain.IsBip44() && !SQLiteSeedMatches(*walletInstance)) ||
+            (fFirstRun && !handle.sqlite->created)) {
+            InitError("Refusing inconsistent or uninitialized SQLite test wallet");
+            delete walletInstance;
+            return nullptr;
+        }
+        // A crash after COMMIT can leave plaintext in the old file or WAL.
+        // Finish the rewrite before registering the wallet or serving RPCs.
+        if (encryptedSQLite && !CWalletDB(handle).HasEncryptedRewrite() &&
+            (!handle.Rewrite() || !CWalletDB(handle).WriteEncryptedRewrite() || !handle.sqlite->Flush(true))) {
+            InitError("Could not complete the SQLite key rewrite");
+            delete walletInstance;
+            return nullptr;
+        }
+    }
+#endif
     // Earlier builds could carry deleted unencrypted secrets into the unused
     // part of the pages they wrote when encrypting a wallet. Rewrite such a
     // wallet once, with a database that fills those pages, and record it.
@@ -6024,8 +6270,21 @@ CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
     }
 
     CBlockIndex *pindexRescan = chainActive.Genesis();
-    const bool fForceFullRescanOnFirstRun = fFirstRun;
-    if (!gArgs.GetBoolArg("-rescan", false))
+    bool fForceFullRescanOnFirstRun = fFirstRun;
+#ifdef ENABLE_C8P1_SQLITE
+    // Keep an interrupted first scan distinguishable from ordinary startup.
+    // Key generation must never be repeated over a partially created wallet.
+    if (walletInstance->dbw->sqlite && fFirstRun) {
+        c8c::sql::Batch init(*walletInstance->dbw->sqlite, true);
+        c8c::sql::Require(init.Write(initRecord, uint8_t{2}, true));
+    }
+    if (resumeSQLiteScan) fForceFullRescanOnFirstRun = true;
+#endif
+    if (!gArgs.GetBoolArg("-rescan", false)
+#ifdef ENABLE_C8P1_SQLITE
+        && !resumeSQLiteScan
+#endif
+    )
     {
         CWalletDB walletdb(*walletInstance->dbw);
         CBlockLocator locator;
@@ -6064,7 +6323,13 @@ CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
         }
 
         nStart = GetTimeMillis();
-        walletInstance->ScanForWalletTransactions(pindexRescan, nullptr, true);
+        CBlockIndex* failedScan = walletInstance->ScanForWalletTransactions(pindexRescan, nullptr, true);
+#ifdef ENABLE_C8P1_SQLITE
+        if (walletInstance->dbw->sqlite && (failedScan || walletInstance->IsAbortingRescan()))
+            throw std::runtime_error("Incomplete SQLite wallet rescan");
+#else
+        (void)failedScan;
+#endif
         LogPrintf(" rescan      %15dms\n", GetTimeMillis() - nStart);
         walletInstance->SetBestChain(chainActive.GetLocator());
         walletInstance->dbw->IncrementUpdateCounter();
@@ -6074,13 +6339,12 @@ CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
         {
             CWalletDB walletdb(*walletInstance->dbw);
 
-            for (const CWalletTx& wtxOld : vWtx)
-            {
+            auto restoreMetadata = [&](const auto& wtxOld) {
                 uint256 hash = wtxOld.GetHash();
                 std::map<uint256, CWalletTx>::iterator mi = walletInstance->mapWallet.find(hash);
                 if (mi != walletInstance->mapWallet.end())
                 {
-                    const CWalletTx* copyFrom = &wtxOld;
+                    const auto* copyFrom = &wtxOld;
                     CWalletTx* copyTo = &mi->second;
                     copyTo->mapValue = copyFrom->mapValue;
                     copyTo->vOrderForm = copyFrom->vOrderForm;
@@ -6091,11 +6355,23 @@ CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
                     copyTo->nOrderPos = copyFrom->nOrderPos;
                     walletdb.WriteTx(*copyTo);
                 }
-            }
+            };
+#ifdef ENABLE_C8P1
+            for (const auto& row : vWtx.full) restoreMetadata(row);
+            for (const auto& row : vWtx.deposits) restoreMetadata(row);
+#else
+            for (const auto& row : vWtx) restoreMetadata(row);
+#endif
         }
     }
     // NIP-047: set the scan cursor of a new identity and catch up to the tip.
     walletInstance->InitSilentPayments(fFirstRun, fRestoreMnemonic);
+#ifdef ENABLE_C8P1_SQLITE
+    if (walletInstance->dbw->sqlite && fForceFullRescanOnFirstRun) {
+        c8c::sql::Batch init(*walletInstance->dbw->sqlite, true);
+        c8c::sql::Require(init.Erase(initRecord));
+    }
+#endif
 
     walletInstance->SetBroadcastTransactions(gArgs.GetBoolArg("-walletbroadcast", DEFAULT_WALLETBROADCAST));
 

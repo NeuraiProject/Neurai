@@ -25,6 +25,9 @@
 #include "httprpc.h"
 #include "key.h"
 #include "validation.h"
+#ifdef ENABLE_C8P1
+#include <index_recovery.h>
+#endif
 #include "miner.h"
 #include "netbase.h"
 #include "net.h"
@@ -43,7 +46,6 @@
 #include "silentpaymentindex.h"
 #include "channelmessageindex.h"
 #include "depinkemindex.h"
-#include "privacypoolindex.h"
 #include "timedata.h"
 #include "txdb.h"
 #include "txmempool.h"
@@ -301,7 +303,6 @@ void PrepareShutdown()
 
         channelmessages::ShutdownIndex();
         depinkem::ShutdownIndex();
-        privacypoolindex::Shutdown();
 
         /** XNA START */
         delete passets;
@@ -540,7 +541,6 @@ std::string HelpMessage(HelpMessageMode mode)
     strUsage += HelpMessageOpt("-pubkeyindex", strprintf(_("Maintain an index of revealed public keys from spending transactions, used for encryption purposes (default: %u)"), DEFAULT_PUBKEYINDEX));
     strUsage += HelpMessageOpt("-silentpaymentindex", strprintf(_("Maintain the NIP-047 silent payment index for light clients: public tweaks and v3 outputs of eligible transactions, served by getsilentpaymenttweaks and REST (default: %u)"), DEFAULT_SILENTPAYMENTINDEX));
     strUsage += HelpMessageOpt("-channelmessageindex", strprintf(_("Maintain an index of every asset channel message (owner and message channel tokens), independent of the wallet, served by getchannelmessages and REST (default: %u)"), DEFAULT_CHANNELMESSAGEINDEX));
-    strUsage += HelpMessageOpt("-privacypoolindex=<txid>:<vout>", _("Keep on disk the state thread of the privacy pool born at this output, so that getprivacypoolupdates cursors stay valid at any depth and across restarts, its compact rows are served from the index and getprivacypoolchunks seals its history in chunks. Needs -txindex and -spentindex. Can be specified multiple times."));
     strUsage += HelpMessageOpt("-checksilentpaymentindex=<n>", strprintf(_("How many of the last blocks the startup check of -silentpaymentindex rebuilds and compares byte by byte (default: %u)"), DEFAULT_CHECKSILENTPAYMENTINDEX));
 
     strUsage += HelpMessageGroup(_("DePIN options:"));
@@ -672,6 +672,12 @@ std::string HelpMessage(HelpMessageMode mode)
         strUsage += HelpMessageOpt("-txhashheight=<n>", "Override NIP-042 TXHASH activation height (regtest-only)");
         strUsage += HelpMessageOpt("-signatureopcodesheight=<n>", "Override CSFS/Ed25519/CHECKSIGADD/P-256 activation height (regtest-only)");
         strUsage += HelpMessageOpt("-optinfeaturesheight=<n>", "Override the activation height of the opt-in feature switches (regtest-only)");
+#ifdef ENABLE_C8P1
+        strUsage += HelpMessageOpt("-c8clabheight=<n>", "Activate Positronic and C8P1 at this positive height on the isolated testnet.");
+        strUsage += HelpMessageOpt("-c8cprofile=<hex>", "Require the C8P1 verifier fingerprint for this isolated network.");
+        strUsage += HelpMessageOpt("-c8bindexlimit=<n>", "Maximum C8P1 index entries on this node (default 4000000).");
+        strUsage += HelpMessageOpt("-c8precheck=<n>", "Recheck pending C8P1 deposits on tip changes (0 full, 1 reuse exact proofs, 2 compare both, default 0).");
+#endif
         strUsage += HelpMessageOpt("-blocktimereductionheight=<n>", "Schedule the NIP-028 block-time reduction (60s -> 30s, halved subsidy) at this height (regtest-only)");
         strUsage += HelpMessageOpt("-strictauthscriptheight=<n>", "Override the strict AuthScript (witness v2/v3) activation height (regtest-only)");
         strUsage += HelpMessageOpt("-depinstateheight=<n>", "Override the DEPIN transfer state (open/close/seal) activation height (regtest-only)");
@@ -865,12 +871,24 @@ void ThreadImport(std::vector<fs::path> vImportFiles)
             if (!fs::exists(GetBlockPosFilename(pos, "blk")))
                 break; // No block files left to reindex
             FILE *file = OpenBlockFile(pos, true);
+#ifdef ENABLE_C8P1
+            if (!file && c8p1::Configured()) {
+                StartShutdown();
+                return;
+            }
+#endif
             if (!file)
                 break; // This error is logged in OpenBlockFile
             LogPrintf("Reindexing block file blk%05u.dat...\n", (unsigned int)nFile);
             LoadExternalBlockFile(chainparams, file, &pos);
             nFile++;
         }
+#ifdef ENABLE_C8P1
+        if (!c8p1::FlushImportedBlocks(chainparams)) {
+            StartShutdown();
+            return;
+        }
+#endif
         pblocktree->WriteReindexing(false);
         fReindex = false;
         LogPrintf("Reindexing finished\n");
@@ -1168,6 +1186,20 @@ static void DepinServiceFailed(const std::string& strReason)
 bool AppInitParameterInteraction()
 {
     const CChainParams& chainparams = GetParams();
+#ifdef ENABLE_C8P1
+    if (!c8p1::LabNetwork() || !c8p1::Configured() || !c8p1::Settings().valid() || c8p1::ActivationHeight() < 1 ||
+        gArgs.GetArgs("-connect") != std::vector<std::string>{"0"} ||
+        gArgs.GetBoolArg("-dnsseed", true) || gArgs.GetBoolArg("-discover", true) ||
+        gArgs.IsArgSet("-addnode") || gArgs.IsArgSet("-seednode") || gArgs.IsArgSet("-whitebind") ||
+        (gArgs.GetBoolArg("-listen", true) && gArgs.GetArgs("-bind") != std::vector<std::string>{"127.0.0.1"}))
+        return InitError(C8_IPA_MARKER " isolated testnet requires -testnet, an explicit -c8clabheight and -c8cprofile, "
+                         "-connect=0 -dnsseed=0 -discover=0 and loopback binding or -listen=0");
+    // The closed C8P1 chain rehearses all Positronic rules at one height.
+    // Never override the public testnet or Mainnet schedules.
+    if (c8ipa::neurai_c8p1_isolated_testnet() != 1)
+        return InitError("C8P1 testnet lab requires a matching Rust build");
+    UpdateUnifiedForkHeight(c8p1::ActivationHeight());
+#endif
     // ********************************************************* Step 2: parameter interactions
 
     // also see: InitParameterInteraction()
@@ -1580,6 +1612,15 @@ bool AppInitParameterInteraction()
         LogPrintf("Setting opt-in feature activation height to %ld\n", height);
     }
 
+#ifdef ENABLE_C8P1
+    // Check the effective height after the Positronic and single-rule overrides.
+    const auto recheck = gArgs.GetArg("-c8precheck", "0");
+    if (recheck != "0" && recheck != "1" && recheck != "2")
+        return InitError("Invalid -c8precheck value, expected 0, 1 or 2");
+    if (GetParams().GetConsensus().nOptInFeaturesHeight != c8p1::ActivationHeight())
+        return InitError("C8P1 lab height must match Positronic");
+#endif
+
     if (gArgs.IsArgSet("-blocktimereductionheight")) {
         if (!chainparams.MineBlocksOnDemand()) return InitError("The block-time reduction height may only be overridden on regtest.");
         int64_t height;
@@ -1936,14 +1977,6 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
     fChannelMessageIndex = gArgs.GetBoolArg("-channelmessageindex", DEFAULT_CHANNELMESSAGEINDEX);
     if (fChannelMessageIndex && gArgs.GetArg("-prune", 0))
         return InitError(_("Prune mode is incompatible with -channelmessageindex."));
-    {
-        const std::vector<std::string> pools = gArgs.GetArgs("-privacypoolindex");
-        if (!pools.empty() && (!gArgs.GetBoolArg("-txindex", DEFAULT_TXINDEX) || !gArgs.GetBoolArg("-spentindex", DEFAULT_SPENTINDEX)))
-            return InitError(_("-privacypoolindex requires -txindex and -spentindex."));
-        std::string strPoolIndexError;
-        if (!privacypoolindex::Init(pools, strPoolIndexError))
-            return InitError(strPoolIndexError);
-    }
 
     // block tree db settings
     size_t dbMaxFileSize = gArgs.GetArg("-dbmaxfilesize", DEFAULT_DB_MAX_FILE_SIZE) << 20;
@@ -1989,6 +2022,10 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
         nStart = GetTimeMillis();
         do {
             try {
+#ifdef ENABLE_C8P1
+                if (fWipeDerivedState && !c8p1::CheckBeforeRebuild(nBlockTreeDBCache, dbMaxFileSize))
+                    return InitError(_("Error initializing block database"));
+#endif
                 UnloadBlockIndex();
                 delete pcoinsTip;
                 delete pcoinsdbview;
@@ -2114,6 +2151,13 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     strLoadError = _("Error loading block database");
                     break;
                 }
+#ifdef ENABLE_C8P1
+                // An empty coins database can skip LoadChainTip during recovery.
+                if (!c8p1::CheckImportProfile()) {
+                    strLoadError = _("Error initializing block database");
+                    break;
+                }
+#endif
 
                 // If the loaded chain has a wrong genesis, bail out immediately
                 // (we're likely using a testnet datadir, or the other way around).

@@ -40,8 +40,7 @@ static constexpr uint64_t MAX_STANDARD_TX_ASSETAUTH_WORK = 45000;
  *  lower: admission runs its scripts under cs_main, so these bound each pause.
  *  Admission of an accepted transaction at each limit, on one E-core of an
  *  i9-14900K: 0.21 s of Poseidon work, 0.18 s of asset-auth work with the
- *  costliest names. The C7 pool needs at most 1,523 Poseidon permutations per
- *  operation. */
+ *  costliest names. */
 static constexpr uint64_t MAX_STANDARD_TX_POSEIDON_WORK_NIP028 = 5000;
 static constexpr uint64_t MAX_STANDARD_TX_ASSETAUTH_WORK_NIP028 = 15000;
 /** From the NIP-028 height on, the signature checks a standard transaction

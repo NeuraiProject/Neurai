@@ -51,11 +51,15 @@
 #include "versionbits.h"
 #include "warnings.h"
 #include "net.h"
+#ifdef ENABLE_C8P1
+#include <history.h>
+#endif
 
 #include <crypto/ethash/include/ethash/ethash.hpp>
 #include <new>
 #include <atomic>
 #include <deque>
+#include <optional>
 #include <sstream>
 
 #include <boost/algorithm/string/replace.hpp>
@@ -839,6 +843,9 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         if (!Consensus::CheckTxInputs(tx, state, view, nSpendHeight, nFees)) {
             return error("%s: Consensus::CheckTxInputs: %s, %s", __func__, tx.GetHash().ToString(), FormatStateMessage(state));
         }
+#ifdef ENABLE_C8P1
+        if (!c8p1::CheckPending(state, chainActive.Tip(), pool, tx)) return false;
+#endif
 
         /** XNA START */
         if (!AreAssetsDeployed()) {
@@ -3337,22 +3344,31 @@ static bool CheckBlockHeightTxRules(const CBlock& block, CValidationState& state
     return true;
 }
 
+/** Take one snapshot before acquiring the script queue. Template construction
+ * may already hold mempool.cs when entering ConnectBlock. Never take that lock
+ * from inside the queue. Copy only exact matches, including the witness.
+ * The work is a cache hint. CheckInputs still requires an exact cache hit. */
+static std::vector<std::optional<MeteredWork>> GetMempoolRecordedWork(const CBlock& block)
+{
+    AssertLockHeld(cs_main);
+    std::vector<std::optional<MeteredWork>> work;
+    if (block.vtx.size() <= 1) return work;
+    LOCK(mempool.cs);
+    if (mempool.mapTx.empty()) return work;
+    work.resize(block.vtx.size());
+    for (size_t i = 1; i < block.vtx.size(); ++i) {
+        const auto& tx = *block.vtx[i];
+        const auto it = mempool.mapTx.find(tx.GetHash());
+        if (it != mempool.mapTx.end() && it->GetTx().GetWitnessHash() == tx.GetWitnessHash()) {
+            work[i] = MeteredWork{it->GetPoseidonWork(), it->GetAssetAuthWork()};
+        }
+    }
+    return work;
+}
+
 /** Apply the effects of this block (with given index) on the UTXO set represented by coins.
  *  Validity checks that depend on the UTXO set are also done; ConnectBlock()
  *  can fail if those validity checks fail (among other reasons). */
-/** The metered work the mempool recorded for this exact transaction, witness
- * included. Only a hint: CheckInputs uses it to find a stored result, and a
- * result stored under another amount (or none) makes the scripts run. */
-static bool GetMempoolRecordedWork(const CTransaction& tx, MeteredWork& work)
-{
-    LOCK(mempool.cs);
-    const auto it = mempool.mapTx.find(tx.GetHash());
-    if (it == mempool.mapTx.end() || it->GetTx().GetWitnessHash() != tx.GetWitnessHash()) return false;
-    work.poseidon = it->GetPoseidonWork();
-    work.assetAuth = it->GetAssetAuthWork();
-    return true;
-}
-
 static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockIndex* pindex,
                   CCoinsViewCache& view, const CChainParams& chainparams, CAssetsCache* assetsCache = nullptr, bool fJustCheck = false, bool ignoreAddressIndex = false,
                   std::set<std::string>* depinRevealedKeys = nullptr)
@@ -3385,6 +3401,10 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         return true;
     }
 
+#ifdef ENABLE_C8P1
+    c8p1::Update privacyUpdate;
+    if (!c8p1::CheckBlock(state, pindex, block, view, privacyUpdate)) return false;
+#endif
     nBlocksTotal++;
 
     bool fScriptChecks = true;
@@ -3516,7 +3536,6 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
 
     auto blockExecutionStatus = std::make_shared<ScriptExecutionStatus>();
     ScriptExecutionStatusGuard localFailureGuard(blockExecutionStatus, state);
-    CCheckQueueControl<CScriptCheck> control(fScriptChecks && nScriptCheckThreads ? &scriptcheckqueue : nullptr);
 
     std::vector<int> prevheights;
     CAmount nFees = 0;
@@ -3567,6 +3586,12 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     // the check queue would hold those copies until it drains.
     std::unordered_map<COutPoint, std::shared_ptr<const CTxOut>, SaltedOutpointHasher> mapRefOutputs;
 
+    std::vector<std::optional<MeteredWork>> recordedWork;
+    if (fScriptChecks && (blockPoseidonWork || blockAssetAuthWork)) {
+        recordedWork = GetMempoolRecordedWork(block);
+    }
+    // Drain queued checks before their transaction data goes out of scope.
+    CCheckQueueControl<CScriptCheck> control(fScriptChecks && nScriptCheckThreads ? &scriptcheckqueue : nullptr);
     for (unsigned int i = 0; i < block.vtx.size(); i++)
     {
         const CTransaction &tx = *(block.vtx[i]);
@@ -3769,10 +3794,8 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
             // The mempool already ran the scripts of the transactions it
             // relayed and recorded their metered work; with that work the
             // script execution cache can serve them (see CheckInputs).
-            MeteredWork recordedWork;
-            const bool fRecorded = fScriptChecks && (blockPoseidonWork || blockAssetAuthWork) &&
-                                   GetMempoolRecordedWork(tx, recordedWork);
-            if (!CheckInputs(tx, state, view, fScriptChecks, flags, fCacheResults, fCacheResults, txdata[i], nScriptCheckThreads ? &vChecks : nullptr, pRefOutputs, chainCtx, nullptr, blockPoseidonWork, blockExecutionStatus, /*fBlockValidation=*/true, blockAssetAuthWork, fRecorded ? &recordedWork : nullptr)) {
+            const MeteredWork* hint = !recordedWork.empty() && recordedWork[i] ? &*recordedWork[i] : nullptr;
+            if (!CheckInputs(tx, state, view, fScriptChecks, flags, fCacheResults, fCacheResults, txdata[i], nScriptCheckThreads ? &vChecks : nullptr, pRefOutputs, chainCtx, nullptr, blockPoseidonWork, blockExecutionStatus, /*fBlockValidation=*/true, blockAssetAuthWork, hint)) {
                 if (blockPoseidonWork && blockPoseidonWork->Exceeded())
                     return state.DoS(100, false, REJECT_INVALID, "bad-blk-poseidon-work");
                 if (blockAssetAuthWork && blockAssetAuthWork->Exceeded())
@@ -4018,6 +4041,10 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
 #endif
 
     assert(pindex->phashBlock);
+#ifdef ENABLE_C8P1
+    if (!privacyUpdate.Publish(pindex, ignoreAddressIndex))
+        return state.Error("c8p1-index-publication");
+#endif
     // add this block to the view's block chain
     view.SetBestBlock(pindex->GetBlockHash());
 
@@ -4242,6 +4269,23 @@ bool static FlushStateToDisk(const CChainParams& chainparams, CValidationState &
     return true;
 }
 
+#ifdef ENABLE_C8P1
+bool c8p1::FlushImportedBlocks(const CChainParams& params)
+{
+    if (!Configured()) return true;
+    LOCK(cs_main);
+    if (ShutdownRequested()) return false;
+    // The restart cursor must outlive the in-memory file positions. A
+    // freshly initialized, empty directory has no imports to persist.
+    if (!mapBlockIndex.empty()) {
+        CValidationState state;
+        if (!chainActive.Tip() || !FlushStateToDisk(params, state, FLUSH_STATE_ALWAYS))
+            return error("C8P1 could not persist the imported block index");
+    }
+    return true;
+}
+#endif
+
 void FlushStateToDisk() {
     CValidationState state;
     const CChainParams& chainparams = GetParams();
@@ -4429,6 +4473,10 @@ bool static DisconnectTip(CValidationState& state, const CChainParams& chainpara
 
     // Update chainActive and related variables.
     UpdateTip(pindexDelete->pprev, chainparams);
+#ifdef ENABLE_C8P1
+    c8p1::Verified().Disconnect(pindexDelete);
+    c8p1::Recheck(chainActive.Tip(), mempool);
+#endif
     NotifyDepinMembershipTip(pindexDelete->GetBlockHash(), depinMembershipChanged);
     // NIP-040: the mempool's target height moved back from
     // pindexDelete->nHeight + 1 to pindexDelete->nHeight; if that crossed
@@ -4636,6 +4684,9 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
     disconnectpool.removeForBlock(blockConnecting.vtx);
     // Update chainActive & related variables.
     UpdateTip(pindexNew, chainparams);
+#ifdef ENABLE_C8P1
+    c8p1::Recheck(chainActive.Tip(), mempool);
+#endif
     NotifyDepinMembershipTip(pindexNew->pprev ? pindexNew->pprev->GetBlockHash() : uint256(), depinMembershipChanged);
     // NIP-040: the mempool's target height advanced from pindexNew->nHeight
     // to pindexNew->nHeight + 1; if that crossed the marker fork (i.e. we
@@ -4900,6 +4951,15 @@ bool ActivateBestChain(CValidationState &state, const CChainParams& chainparams,
             if (pindexMostWork == nullptr) {
                 pindexMostWork = FindMostWorkChain();
             }
+#ifdef ENABLE_C8P1
+            // On a resumed import the genesis callback can already see later
+            // candidates. Asset duplicate checks require reindex to be over.
+            // ThreadImport activates the full branch after clearing the flag.
+            if (fReindex && c8p1::Configured() && pindexMostWork) {
+                if (chainActive.Tip()) return true;
+                pindexMostWork = pindexMostWork->GetAncestor(0);
+            }
+#endif
 
             // Whether we have anything to do at all.
             if (pindexMostWork == nullptr || pindexMostWork == chainActive.Tip())
@@ -6655,6 +6715,9 @@ bool LoadChainTip(const CChainParams& chainparams)
     if (it == mapBlockIndex.end())
         return false;
     chainActive.SetTip(it->second);
+#ifdef ENABLE_C8P1
+    if (!c8p1::CheckTip(chainActive.Tip())) return false;
+#endif
     SetSignatureOpcodeCandidateHeight(it->second->nHeight + 1);
     SetStrictAuthScriptActiveDefault(chainparams.GetConsensus().IsStrictAuthScriptActive(it->second->nHeight + 1));
 
@@ -7386,6 +7449,9 @@ void UnloadBlockIndex()
     pendingPoWFailures.clear();
     setBlockIndexCandidates.clear();
     chainActive.SetTip(nullptr);
+#ifdef ENABLE_C8P1
+    c8p1::Verified() = c8p1::VerifiedIndex{};
+#endif
     pindexBestInvalid = nullptr;
     pindexBestHeader = nullptr;
     mempool.clear();

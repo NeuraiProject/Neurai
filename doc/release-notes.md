@@ -11,7 +11,7 @@ Neurai version 2.0.0 is now available from:
 This is a new major version release. It brings the rule set developed on the
 `DePIN-Test` branch: AuthScript with post-quantum (ML-DSA-44) signatures,
 covenant and introspection opcodes, zero-knowledge proof verification, DePIN
-assets and messaging, silent payments and a privacy pool prototype.
+assets and messaging, silent payments and an isolated privacy pool build.
 
 **Positronic has no mainnet activation height in this release.** The single
 constant `POSITRONIC_HEIGHT` in [chainparams.cpp](../src/chainparams.cpp)
@@ -652,8 +652,7 @@ GUI:
   restoring, the type must be the one the wallet was created with.
 - New option "Use the test network (testnet) from the next start";
   `-testnet`/`-regtest` take precedence.
-- DePIN management in the restricted assets page, and a Privacy page on
-  testnet (see [Privacy pool](#privacy-pool)).
+- DePIN management in the restricted assets page.
 
 DePIN
 -----
@@ -765,49 +764,17 @@ specification is [depin-messaging-protocol.md](depin-messaging-protocol.md).
 Privacy pool
 ------------
 
-Experimental and not audited. The pool contracts are AuthScript state threads,
-so they only exist where AuthScript is active (testnet, regtest), and the GUI
-page is disabled on mainnet.
+The C8P1 privacy pool is available through RPC in a separate isolated
+Positronic build. It uses Pasta, Halo2 IPA with Zakura, the Priority
+scheduler and ML-KEM-768 note delivery. Its activation height is specific
+to the isolated network. Independent review is pending.
 
-- **Consensus building blocks** (testnet): `OP_ZKVERIFY` with the public-tree
-  (C5, profile `02`) and portable-tree (C6, profile `03`) transitions, and
-  `OP_POSEIDON`.
-- **RPC prototype:** `getprivacypoolinfo` and `getprivacypoolupdates` return
-  the public history of a pool given its birth outpoint, with no registry,
-  new consensus rule. They need `-spentindex` and `-txindex`. Pages hold 1 to
-  1000 transitions (default 100) and at most 1 MiB of raw transactions.
-  `getprivacypoolupdates` takes `options = {"witness": false}` to leave out the
-  witness stacks, which are already inside each raw transaction: the reply is
-  about half the size. `options = {"format": "compact"}` returns, in place of
-  each transaction, its sequence, txid, height and block hash and a row of 37
-  to 609 bytes (layout `c7-compact-v2`) with what a wallet of the XNA note pool
-  reads from it (form, root index, nullifiers, commitments, the root of the
-  note tree after it and note records without their constant head and tag);
-  the wallet checks the rows against the transaction of the last one.
-  `-privacypoolindex=<txid>:<vout>` keeps the positions and the rows of one
-  pool on disk, so that its cursors stay valid at any depth and across
-  restarts and its rows are served without reading transactions; without it a
-  cursor more than 10000 transitions from birth is rejected once the node
-  forgets it.
-  For a pool listed with that option, `getprivacypoolchunks` and
-  `getprivacypoolchunk` serve the rows of every 1024 consecutive transitions
-  as a chunk that is sealed when the last of them has 150 confirmations. A
-  chunk has two parts, each named by its SHA-256: the state part (the state of
-  the pool before the chunk and the rows without their records), which every
-  wallet keeps, and the records part (height, txid and records of each
-  transition), which a wallet reads once to find its notes. A sealed chunk does
-  not change, so a wallet can take its parts from any web server and check them
-  against the list of a node it trusts; `contrib/privacypool/export_chunks.py`
-  writes both parts to files.
-  See [covenants.md](covenants.md#privacy-pool-history-rpc-prototype).
-- **GUI Privacy page:** deposit, private transfer and withdrawal for the C6
-  XNA pool, with NeuraiZK/v2 identities derived from the recovery words and
-  `tnzk` addresses. Proofs are generated inside the wallet (Groth16 on the
-  `mcl` backend, circuit witnesses with `wasm3`). C7 pool instances
-  (NeuraiZK/v3 notes, wallet side only, no consensus change) are preferred
-  when configured. The pool configuration is looked up in `-privacypooldir`,
-  the network data directory or next to the executable; a C7 instance that
-  is not pinned in the build needs `-privacypoolunpinned`.
+The previous pool clients, history index, RPCs and Qt page have been
+removed. Keep their software and backups separately for access to older
+wallets. The existing public-tree and portable-tree script verification
+profiles retain their consensus rules and activation schedules.
+
+See the [C8P1 build and wallet guide](../contrib/privacypool/privacy-c8pasta/README.md).
 
 Indexes and REST
 ----------------
@@ -873,7 +840,7 @@ Build system
   `/Neurai:2.0.0(20261014-28d3403)/`.
 - New bundled code: the `mcl` pairing library (pinned, private namespaces),
   libsodium's ref10 Ed25519 backend, the Fiat Cryptography P-256 field and
-  scalar arithmetic, BLAKE3, `wasm3` 0.5.0 and Monocypher 4.0.2. They are listed in [dependencies.md](dependencies.md).
+  scalar arithmetic and BLAKE3. They are listed in [dependencies.md](dependencies.md).
 - `neurai-tx` now links on Windows (it relied on weak symbols that MinGW
   does not resolve from static libraries).
 - libqrencode is no longer used: the GUI draws its QR codes with the bundled
@@ -890,8 +857,7 @@ New options:
 
 - Indexes: `-pubkeyindex`, `-silentpaymentindex`,
   `-checksilentpaymentindex=<n>`, `-channelmessageindex` (NIP-048; not with
-  `-prune`), `-privacypoolindex=<txid>:<vout>` (repeatable; needs `-txindex`
-  and `-spentindex`).
+  `-prune`).
 - Wallet: `-addresstype=<type>` (`legacy`, `pq` or `ecdsa`; default
   `legacy`), `-mixsilentpayments` (default 0).
 - DePIN service: `-depinmsg`, `-depinmsgtoken=<token>`, `-depinwallet=<file>`,
@@ -917,8 +883,6 @@ New options:
   `-zkpublictreeheight`, `-zkportabletreeheight`, `-poseidonworkheight`,
   `-nip040height`, `-depinstateheight`, `-rbfbanheight`,
   `-blocktimereductionheight`.
-- GUI only: `-privacypooldir=<dir>` and, with `-help-debug`,
-  `-privacypoolunpinned`.
 - `neurai-tx`: new command `refin=TXID:VOUT` adds a reference input (and
   forces a version 3 transaction). The `replaceable` command was removed, and
   a sequence that only signals replaceability is reported on stderr as a
@@ -996,9 +960,6 @@ New RPCs (58):
   `getsilentpaymenttweaksrange`.
 - Post-quantum wallet: `listpqaddresses`, `dumpextkeypq`,
   `exportxpqpub count ( chain offset )`.
-- Privacy pool: `getprivacypoolinfo pool ( limit )`,
-  `getprivacypoolupdates pool ( cursor limit options )`,
-  `getprivacypoolchunks pool ( sequence )`, `getprivacypoolchunk pool index part`.
 - Other: `getpubkey "address"` (needs `-pubkeyindex`; also lists the DePIN
   reception key of the address in `kem_keys`), `getibdstatus`.
 - Reward plans (NIP-048): `getdistributionplan "asset_name" snapshot_height
