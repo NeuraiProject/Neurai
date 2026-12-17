@@ -49,7 +49,7 @@ impl Tx {
     pub fn effects(&self) -> Option<Id> {
         let context = self.context?;
         let mut digest = Sha256::new()
-            .chain_update(b"Neurai/C8N5/effects")
+            .chain_update(b"Neurai/C8P2/effects")
             .chain_update(context)
             .chain_update([self.action.tag()])
             .chain_update(self.amount.to_le_bytes());

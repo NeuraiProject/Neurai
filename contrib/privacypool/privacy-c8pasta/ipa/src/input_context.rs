@@ -12,3 +12,19 @@ pub(crate) fn context(network: &[u8; 36], pool: Id, prevout: &[u8; 69]) -> Id {
         .finalize()
         .into()
 }
+
+pub(crate) fn spend_context(network: &[u8; 36], pool: Id, fee: u64) -> Id {
+    let digest = Sha256::new()
+        .chain_update(b"Neurai/C8P2/XNA/spend")
+        .chain_update(network)
+        .chain_update(pool)
+        .chain_update(b"C8P2")
+        .chain_update([0x04]) // Exclusive C8P2 spend option, included in the txid.
+        .chain_update(0u32.to_le_bytes())
+        .chain_update(fee.to_le_bytes())
+        .finalize();
+    let mut out = [0u8; 32];
+    out[..8].copy_from_slice(&fee.to_le_bytes());
+    out[8..].copy_from_slice(&digest[..24]);
+    out
+}

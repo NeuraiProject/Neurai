@@ -1142,11 +1142,13 @@ public:
         if (account >= accounts)
             throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown " C8_IPA_MARKER " account");
         const auto expected = op == 1 ? amount + fee : fee;
-        Bytes descriptor(point.hash.begin(), point.hash.end());
-        descriptor.resize(44);
-        WriteLE32(descriptor.data() + 32, point.n);
+        // The spend descriptor has zeroed funding fields and carries the
+        // fee at offset 36. Only deposits select and sign a real UTXO.
+        Bytes descriptor(44, 0);
         WriteLE64(descriptor.data() + 36, expected);
-        {
+        if (op == 1) {
+            std::copy(point.hash.begin(), point.hash.end(), descriptor.begin());
+            WriteLE32(descriptor.data() + 32, point.n);
             LOCK(cs_main);
             LOCK(wallet.cs_wallet);
             CheckChain();
@@ -1175,19 +1177,25 @@ public:
             descriptor.insert(descriptor.end(), digest.begin(), digest.end());
         }
         Check();
-        if (op != 1) RecoverPaths(account, amount, op == 3);
+        if (op != 1) RecoverPaths(account, amount + fee, op == 3);
         proving = true;
         Send(PROVE, descriptor, op, account);
         proving = false;
         Check();
         if (!call.length)
-            throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "No available " C8_IPA_MARKER " notes for a single action");
+            throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "No available " C8_IPA_MARKER " notes covering the net amount plus fee in one action");
         const std::string marker = c8p1::Settings().Marker();
         Bytes envelope(marker.begin(), marker.end());
         envelope.insert(envelope.end(), call.output, call.output + call.length);
         CMutableTransaction tx;
-        tx.nVersion = 2;
-        tx.vin.emplace_back(point);
+        tx.nVersion = op == 1 ? 2 : C8P_SPEND_VERSION;
+        if (op == 1) {
+            tx.vin.emplace_back(point);
+        } else {
+            const auto pos = envelope.size();
+            envelope.resize(pos + 8);
+            WriteLE64(envelope.data() + pos, fee);
+        }
         tx.vout.emplace_back(op == 1 ? amount : 0, CScript() << OP_RETURN << envelope);
         if (op == 3) tx.vout.emplace_back(amount, payout);
         LOCK(cs_main);
@@ -1201,8 +1209,8 @@ public:
         {
             LOCK(wallet.cs_wallet);
             EnsureWalletIsUnlocked(&wallet);
-            if (wallet.IsLockedCoin(point.hash, point.n) || wallet.IsSpent(point.hash, point.n) ||
-                !wallet.SignTransaction(tx))
+            if (op == 1 && (wallet.IsLockedCoin(point.hash, point.n) || wallet.IsSpent(point.hash, point.n) ||
+                !wallet.SignTransaction(tx)))
                 throw JSONRPCError(RPC_WALLET_ERROR, C8_IPA_MARKER " funding input unavailable for signing");
         }
         JSONRPCRequest submit;

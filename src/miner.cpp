@@ -330,7 +330,7 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
 #ifdef ENABLE_C8P1
         c8p1::Bytes row;
         if (!c8p1::Row(it->GetTx(), row)) return false;
-        if (!row.empty() && (!c8p1::Enabled(nHeight) || !privacy.Add(row, true, true))) return false;
+        if (!row.empty() && (c8p1::RecheckIncomplete() || !c8p1::Enabled(nHeight) || !privacy.Add(row, true, true))) return false;
 #endif
         if (chainparams.GetConsensus().IsPoseidonWorkActive(nHeight)) {
             if (it->GetPoseidonWork() > nMaxPoseidonWork - poseidonWork) return false;

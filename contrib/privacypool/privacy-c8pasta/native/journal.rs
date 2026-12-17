@@ -61,7 +61,7 @@ impl Session {
         // Keep the relationship between a public nullifier and the database
         // key local to this wallet. Inputs have fixed lengths.
         let digest = Sha256::new()
-            .chain_update(b"Neurai/C8P1/partition/v2")
+            .chain_update(b"Neurai/C8P2/partition/v2")
             .chain_update(self.key.as_slice())
             .chain_update(nf)
             .finalize();
@@ -69,11 +69,11 @@ impl Session {
     }
 
     fn directory_cipher(&self) -> Option<Aes256Gcm> {
-        self.scoped_cipher(b"Neurai/C8P1/receipt-directory/v2", JOURNAL_MAGIC)
+        self.scoped_cipher(b"Neurai/C8P2/receipt-directory/v2", JOURNAL_MAGIC)
     }
 
     fn receipt_cipher(&self, id: u32) -> Option<Aes256Gcm> {
-        self.scoped_cipher(b"Neurai/C8P1/receipts/v2", &id.to_le_bytes())
+        self.scoped_cipher(b"Neurai/C8P2/receipts/v2", &id.to_le_bytes())
     }
 
     pub fn read_directory(&mut self, data: &[u8], reuse: bool) -> Option<Vec<u8>> {

@@ -12,7 +12,7 @@ impl Session {
             .ok()?
             .expand_multi_info(
                 &[
-                    b"Neurai/C8P1/witness/v1",
+                    b"Neurai/C8P2/witness/v1",
                     &count.to_le_bytes(),
                     &root.to_repr(),
                 ],

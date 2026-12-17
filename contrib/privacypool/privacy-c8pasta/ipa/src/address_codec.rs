@@ -3,12 +3,12 @@
 pub struct Scope(Id);
 
 impl Scope {
-    pub fn new(network: &[u8; 36], profile: &Id) -> Self {
+    pub fn new(network: &[u8; 36], _profile: &Id) -> Self {
         Self(
             Sha256::new()
                 .chain_update(ADDRESS_DOMAIN)
-                .chain_update(network)
-                .chain_update(profile)
+                .chain_update(&network[..32])
+                .chain_update(MAGIC)
                 .finalize()
                 .into(),
         )

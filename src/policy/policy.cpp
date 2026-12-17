@@ -151,8 +151,13 @@ bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, const bool w
 bool IsStandardTx(const CTransaction& tx, std::string& reason, const bool witnessEnabled)
 {
     if (tx.nVersion > CTransaction::MAX_STANDARD_VERSION || tx.nVersion < 1) {
-        reason = "version";
-        return false;
+#ifdef ENABLE_C8P1
+        if (!IsC8P2Spend(tx) || !c8p1::Configured())
+#endif
+        {
+            reason = "version";
+            return false;
+        }
     }
 
     // NIP-014: limit reference inputs

@@ -3,23 +3,22 @@
 mod circuit {
     pub(crate) use pasta_curves::vesta::Scalar as NoteField;
     use NoteField as F;
-    const NOTE_DOMAIN: &[u8] = b"Neurai/C8P1/lab/testnet/XNA/v1";
+    const NOTE_DOMAIN: &[u8] = b"Neurai/C8P2/lab/testnet/XNA/v1";
     include!("../core/src/notes.rs");
 
     pub(crate) fn payout_digest(id: &Id) -> F {
         payout(id)
     }
-
 }
 mod delivery {
     include!("../core/src/delivery.rs");
     pub(crate) mod address {
         use super::*;
-        const PREFIX: &str = "xc8p1";
-        const MAGIC: &[u8; 4] = b"P1A1";
+        const PREFIX: &str = "xc8p2";
+        const MAGIC: &[u8; 4] = b"P2A1";
         const WIDTH: usize = 4 + 32 + 1252 + 8;
-        const ADDRESS_DOMAIN: &[u8] = b"Neurai/C8P1/address/v1";
-        const WALLET_DOMAIN: &[u8] = b"Neurai/C8P1/wallet/v1";
+        const ADDRESS_DOMAIN: &[u8] = b"Neurai/C8P2/address/v1";
+        const WALLET_DOMAIN: &[u8] = b"Neurai/C8P2/wallet/v1";
         include!("../ipa/src/address_codec.rs");
     }
 }
@@ -28,8 +27,7 @@ mod proof {
     use NoteField as F;
     include!("../core/src/transaction.rs");
     pub const MAX_BLOCK: usize = 1000;
-    pub(crate) const STATE_MAGIC: &[u8; 4] = b"P1ST";
-
+    pub(crate) const STATE_MAGIC: &[u8; 4] = b"P2ST";
 }
 mod wire {
     use crate::{circuit::*, proof::Tx};
@@ -73,7 +71,7 @@ mod native;
 mod native_flow {
     use crate::circuit::Id;
     use sha2::{Digest, Sha256};
-    const INPUT_DOMAIN: &[u8] = b"Neurai/C8P1/XNA/input";
+    const INPUT_DOMAIN: &[u8] = b"Neurai/C8P2/XNA/input";
     include!("../ipa/src/input_context.rs");
 }
 mod engine;

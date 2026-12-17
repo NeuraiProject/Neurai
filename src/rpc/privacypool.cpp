@@ -27,7 +27,7 @@ static UniValue getc8cstate(const JSONRPCRequest& request)
             "getc8cstate ( \"profile\" )\n"
             "Read the confirmed " C8_IPA_MARKER " " C8C_NETWORK_LABEL " pool at the active tip.\n"
             "The optional profile must match the configured verification key fingerprint.\n"
-            "Amounts are decimal strings in base units. Excludes pending actions.\n");
+            "Amounts are decimal strings in base units. Outflow includes payouts and pool-paid fees. Excludes pending actions.\n");
     if (!c8p1::Configured() || !c8p1::Settings().valid())
         throw JSONRPCError(RPC_INVALID_PARAMETER, C8_IPA_MARKER " " C8C_NETWORK_LABEL " profile is not configured");
     const auto& profile = c8p1::Settings().Keys();
@@ -58,7 +58,7 @@ static UniValue getc8cstate(const JSONRPCRequest& request)
     out.push_back(Pair("spent", static_cast<int64_t>(totals.spent)));
     out.push_back(Pair("balance", C8Amount(totals.balance)));
     out.push_back(Pair("deposited", C8Amount(totals.incoming)));
-    out.push_back(Pair("withdrawn", C8Amount(totals.outgoing)));
+    out.push_back(Pair("outflow", C8Amount(totals.outgoing)));
     return out;
 }
 

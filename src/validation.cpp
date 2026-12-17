@@ -844,7 +844,7 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
             return error("%s: Consensus::CheckTxInputs: %s, %s", __func__, tx.GetHash().ToString(), FormatStateMessage(state));
         }
 #ifdef ENABLE_C8P1
-        if (!c8p1::CheckPending(state, chainActive.Tip(), pool, tx)) return false;
+        if (!c8p1::CheckPending(state, chainActive.Tip(), pool, tx, nFees)) return false;
 #endif
 
         /** XNA START */
@@ -4270,6 +4270,15 @@ bool static FlushStateToDisk(const CChainParams& chainparams, CValidationState &
 }
 
 #ifdef ENABLE_C8P1
+void c8p1::RetryPending()
+{
+    TRY_LOCK(cs_main, lock);
+    if (!lock || !PendingRecheck().Due(RecheckSchedule::Clock::now()) || fReindex || fImporting ||
+        !pcoinsTip || !pblocktree || !chainActive.Tip()) return;
+    // A fresh snapshot of the current tip and pool replaces any stale work.
+    Recheck(chainActive.Tip(), mempool, true);
+}
+
 bool c8p1::FlushImportedBlocks(const CChainParams& params)
 {
     if (!Configured()) return true;
@@ -4422,6 +4431,11 @@ bool static DisconnectTip(CValidationState& state, const CChainParams& chainpara
     CBlock& block = *pblock;
     if (!ReadBlockFromDisk(block, pindexDelete, chainparams.GetConsensus()))
         return error("DisconnectTip() : Failed to read block");
+#ifdef ENABLE_C8P1
+    c8p1::Work removedIds;
+    if (!c8p1::Verified().ReadDisconnect(pindexDelete, block, removedIds))
+        return state.Error("c8p1-disconnect-index");
+#endif
     // Apply the block atomically to the chain state.
     int64_t nStart = GetTimeMicros();
     bool depinMembershipChanged = false;
@@ -4474,7 +4488,8 @@ bool static DisconnectTip(CValidationState& state, const CChainParams& chainpara
     // Update chainActive and related variables.
     UpdateTip(pindexDelete->pprev, chainparams);
 #ifdef ENABLE_C8P1
-    c8p1::Verified().Disconnect(pindexDelete);
+    if (!c8p1::Verified().Disconnect(pindexDelete, removedIds))
+        return AbortNode(state, "C8P1 filter disconnect failed");
     c8p1::Recheck(chainActive.Tip(), mempool);
 #endif
     NotifyDepinMembershipTip(pindexDelete->GetBlockHash(), depinMembershipChanged);
@@ -7451,6 +7466,7 @@ void UnloadBlockIndex()
     chainActive.SetTip(nullptr);
 #ifdef ENABLE_C8P1
     c8p1::Verified() = c8p1::VerifiedIndex{};
+    c8p1::PendingRecheck() = c8p1::RecheckSchedule{};
 #endif
     pindexBestInvalid = nullptr;
     pindexBestHeader = nullptr;

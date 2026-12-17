@@ -6,6 +6,7 @@
 #include "ipa_profile.h"
 #include <uint256.h>
 #include <algorithm>
+#include <chrono>
 #include <utility>
 #include <vector>
 
@@ -18,6 +19,31 @@ static constexpr size_t UNITS[] = {0, 1, 5, 5, 5, 9};
 static constexpr size_t MAX_IDS_PER_ACTION = 3;
 static constexpr size_t MAX_BLOCK_IDS = MAX_IDS_PER_ACTION * MAX_ACTIONS;
 static constexpr size_t MAX_FRAME_BYTES = 2 + MAX_ACTIONS * (2 + MAX_ROW + 32);
+
+// Policy state shared by admission, template selection and tip updates.
+// All callers hold cs_main. Consensus and proof verification ignore it.
+struct RecheckSchedule {
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point next{};
+    unsigned delay{0};
+
+    bool Due(Clock::time_point now) const { return delay && now >= next; }
+    void Defer(Clock::time_point now, bool scheduled)
+    {
+        // A tip change is a new opportunity. Only failures on the same
+        // tip increase the wait, timed from the end of the last attempt.
+        delay = scheduled && delay ? std::min(delay * 2, 30U) : 1U;
+        next = now + std::chrono::seconds(delay);
+    }
+};
+
+inline RecheckSchedule& PendingRecheck()
+{
+    static RecheckSchedule schedule;
+    return schedule;
+}
+
+inline bool RecheckIncomplete() { return PendingRecheck().delay != 0; }
 
 struct Work {
     size_t units{0};

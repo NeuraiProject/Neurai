@@ -64,6 +64,7 @@ impl<const PAIRED: bool> Spend<PAIRED> {
             },
         };
         Self(Relation {
+            fee: 0,
             note,
             record_hash: z,
             spend: Some((path, output)),
@@ -222,13 +223,29 @@ impl Builder<'_, '_> {
             nf,
         } = input;
         let mut public = vec![domain.0];
-        if matches!(output, Output::Withdrawal { .. }) {
-            public.push(amount.0);
-        }
+        let fee = self.amount(relation.fee)?;
+        let net = if matches!(output, Output::Join { .. }) {
+            None
+        } else {
+            let net = self.amount(
+                relation
+                    .note
+                    .amount
+                    .checked_sub(relation.fee)
+                    .ok_or(Error::Synthesis)?,
+            )?;
+            self.conserve(net, fee, amount)?;
+            if matches!(output, Output::Withdrawal { .. }) {
+                public.push(net.0);
+            }
+            Some(net)
+        };
         public.extend([root.0, nf.0]);
         let digest = relation.record_hash;
         let effect = match *output {
-            Output::Transfer { owner, rho } => self.deliver(amount, owner, rho, nf, digest)?,
+            Output::Transfer { owner, rho } => {
+                self.deliver(net.ok_or(Error::Synthesis)?, owner, rho, nf, digest)?
+            }
             Output::Withdrawal { target } => self.effect(&PAYOUT, nf, payout_digest(&target))?,
             Output::Split {
                 owner,
@@ -240,7 +257,7 @@ impl Builder<'_, '_> {
             } => {
                 let payment = self.amount(value)?;
                 let rest = self.amount(change)?;
-                self.conserve(payment, rest, amount)?;
+                self.conserve(payment, rest, net.ok_or(Error::Synthesis)?)?;
                 public.push(self.deliver(payment, owner, rho, nf, digest)?);
                 // Only change randomness is new. Copy the original payer
                 // directly into the change commitment.
@@ -263,11 +280,15 @@ impl Builder<'_, '_> {
                 layout::equal(self.region, b, other.nf.0)?;
                 public.push(other.nf.0);
                 let sum = self.amount(total)?;
-                self.conserve(amount, other.amount, sum)?;
+                let gross =
+                    self.amount(total.checked_add(relation.fee).ok_or(Error::Synthesis)?)?;
+                self.conserve(amount, other.amount, gross)?;
+                self.conserve(sum, fee, gross)?;
                 self.deliver(sum, owner, rho, nf, digest)?
             }
         };
         public.push(effect);
+        public.push(fee.0);
         Ok(public)
     }
 }

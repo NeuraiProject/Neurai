@@ -16,12 +16,14 @@ pub(crate) fn authorized_recipient(
     to: &crate::delivery::Recipient,
     request: Request,
 ) -> Sample {
+    // The wallet selects gross inputs before entering this prover.
+    let fee = u64::from_le_bytes(request.context[..8].try_into().unwrap());
     let nf = note.nf();
     let value = match kind {
-        Kind::Transfer => note.amount,
+        Kind::Transfer => note.amount - fee,
         Kind::Withdrawal => 0,
         Kind::Split => request.payment,
-        Kind::Join => note.amount + second.0.amount,
+        Kind::Join => note.amount + second.0.amount - fee,
     };
     let mut record = Vec::new();
     let (action, mut output) = if kind == Kind::Withdrawal {
@@ -41,7 +43,7 @@ pub(crate) fn authorized_recipient(
                 Output::Transfer { owner, rho },
             ),
             Kind::Split => {
-                let change = note.amount - value;
+                let change = note.amount - value - fee;
                 let rest = payer.issue(nf, change);
                 record.extend(payer.recipient().seal(nf, change, rest.rho));
                 (
@@ -82,7 +84,11 @@ pub(crate) fn authorized_recipient(
     let tx = Tx {
         action,
         context: Some(context),
-        amount: if action.private() { 0 } else { note.amount },
+        amount: if action.private() {
+            0
+        } else {
+            note.amount - fee
+        },
         record,
         proof: vec![],
     };
@@ -102,6 +108,7 @@ pub(crate) fn authorized_recipient(
     Sample {
         tx,
         relation: Relation {
+            fee,
             note,
             spend: Some((path, output)),
             record_hash,

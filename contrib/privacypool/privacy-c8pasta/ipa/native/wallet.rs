@@ -349,7 +349,8 @@ impl Session {
                 }
                 // Every pass accounts for all commitments and spends.
                 // Unconfirmed outputs have no position yet. Count them once.
-                if (pending && positions.start != 0) || (!pending && !positions.contains(&position)) {
+                if (pending && positions.start != 0) || (!pending && !positions.contains(&position))
+                {
                     continue;
                 }
                 for (i, wallet) in self.wallets.iter().enumerate() {
@@ -577,13 +578,22 @@ impl Session {
             return None;
         }
         let payer = self.wallets.get(account as usize)?;
-        let ctx = context(&self.network, Sha256::digest(self.profile).into(), &prevout);
+        let pool = Sha256::digest(self.profile).into();
         if op == 1 && input.is_empty() {
+            let ctx = context(&self.network, pool, &prevout);
             let funding = Sha256::digest(&prevout[..36]).into();
             let (_, tx) = signing::deposit(payer, funding, amount, ctx);
             payer.receive(tx.action, tx.amount, &tx.record)?;
             return Some(tx.encode());
         }
+        let fee = u64::from_le_bytes(prevout[36..44].try_into().ok()?);
+        if !crate::state::valid_spend_fee(fee)
+            || prevout[..36].iter().chain(&prevout[44..]).any(|&v| v != 0)
+        {
+            return None;
+        }
+        let gross = amount.checked_add(fee).filter(|v| *v <= MAX_MONEY)?;
+        let ctx = crate::native_flow::spend_context(&self.network, pool, fee);
         let (to, target) = match op {
             2 => {
                 let scope = Scope::new(&self.network, &self.profile);
@@ -592,7 +602,7 @@ impl Session {
             3 => (payer.recipient(), input.try_into().ok()?),
             _ => return None,
         };
-        let Some((kind, first, second)) = self.select(account, amount, op == 3) else {
+        let Some((kind, first, second)) = self.select(account, gross, op == 3) else {
             return Some(Vec::new());
         };
         let first_note = self.open(&first)?;
@@ -601,6 +611,19 @@ impl Session {
         } else {
             self.open(&second)?
         };
+        // Reconcile the opened values with the selected gross amount
+        // before any subtraction in the prover.
+        let matches = match kind {
+            Kind::Transfer | Kind::Withdrawal => first_note.0.amount == gross,
+            Kind::Split => first_note.0.amount > gross,
+            Kind::Join => {
+                first != second
+                    && first_note.0.amount.checked_add(second_note.0.amount) == Some(gross)
+            }
+        };
+        if !matches {
+            return None;
+        }
         let sample = authorized_recipient(
             kind,
             self.tree.root(),

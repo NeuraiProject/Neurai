@@ -59,6 +59,7 @@ pub fn bound_deposit(payer: &Wallet, funding: [u8; 32], amount: u64, context: [u
     Sample {
         tx,
         relation: Relation {
+            fee: 0,
             note,
             record_hash,
             spend: None,

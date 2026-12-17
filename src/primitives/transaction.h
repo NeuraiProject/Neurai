@@ -217,10 +217,24 @@ struct CMutableTransaction;
  * NIP-014: reference inputs are announced by flag 2, not by the version, so a
  * version 3 transaction without them reads as 1.0.7 reads it, and 1.0.7
  * refuses to read one that carries them. The txid commits to them, so they
- * keep the extended format when witnesses are left out. A stream without
- * witnesses does not read flags, because an empty vin there is a transaction
- * without inputs: DecodeHexTx chooses between both readings.
+ * keep the extended format when witnesses are left out. DecodeHexTx chooses
+ * between extended and ordinary zero-input readings. The isolated C8P2
+ * encoding below keeps its exclusive option even on stripped streams.
  */
+#ifdef ENABLE_C8P1
+// This version also occurs in ordinary transactions. Only a zero-input
+// spend carries option 4, encoded even when computing its non-witness ID.
+// Wire order: version, 00 (dummy), 04 (exclusive), 00 (vin), vout, locktime.
+static constexpr int32_t C8P_SPEND_VERSION = 0x32503843;
+static constexpr unsigned char C8P_SPEND_FLAG = 0x04;
+
+template <typename TxType>
+inline bool IsC8P2Spend(const TxType& tx)
+{
+    return tx.nVersion == C8P_SPEND_VERSION && tx.vin.empty();
+}
+#endif
+
 template<typename Stream, typename TxType>
 inline void UnserializeTransaction(TxType& tx, Stream& s) {
     const bool fAllowWitness = !(s.GetVersion() & SERIALIZE_TRANSACTION_NO_WITNESS);
@@ -232,7 +246,13 @@ inline void UnserializeTransaction(TxType& tx, Stream& s) {
     tx.vrefin.clear();
     /* Try to read the vin. In case the dummy is there, this will be read as an empty vector. */
     s >> tx.vin;
-    if (tx.vin.size() == 0 && fAllowWitness) {
+    bool readFlags = fAllowWitness;
+#ifdef ENABLE_C8P1
+    // A nonempty vin is always decoded by the historical path. An empty
+    // prefix might also introduce witnesses on an ordinary transaction.
+    readFlags |= tx.nVersion == C8P_SPEND_VERSION;
+#endif
+    if (tx.vin.empty() && readFlags) {
         /* We read a dummy or an empty vin. */
         s >> flags;
         if (flags != 0) {
@@ -243,6 +263,17 @@ inline void UnserializeTransaction(TxType& tx, Stream& s) {
         /* We read a non-empty vin. Assume a normal vout follows. */
         s >> tx.vout;
     }
+#ifdef ENABLE_C8P1
+    // Require one canonical encoding in blocks, RPC, disk and txid streams.
+    // The activation height is checked later, with the candidate parent.
+    if (flags & C8P_SPEND_FLAG) {
+        if (flags != C8P_SPEND_FLAG || !IsC8P2Spend(tx))
+            throw std::ios_base::failure("Invalid C8P2 transaction options");
+        flags = 0;
+    } else if (IsC8P2Spend(tx)) {
+        throw std::ios_base::failure("Missing C8P2 transaction option");
+    }
+#endif
     // NIP-014: reference inputs, between vout and witness (both txid and wtxid
     // commit to them)
     const bool fRefInputs = flags & 2;
@@ -290,6 +321,12 @@ inline void SerializeTransaction(const TxType& tx, Stream& s) {
     if (!tx.vrefin.empty()) {
         flags |= 2;
     }
+#ifdef ENABLE_C8P1
+    if (IsC8P2Spend(tx)) {
+        if (flags) throw std::ios_base::failure("Conflicting C8P2 transaction options");
+        flags = C8P_SPEND_FLAG;
+    }
+#endif
     if (flags) {
         /* Use extended format in case witnesses or reference inputs are to be serialized. */
         std::vector<CTxIn> vinDummy;

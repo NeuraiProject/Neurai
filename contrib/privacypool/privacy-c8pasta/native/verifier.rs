@@ -16,7 +16,7 @@ const LEGACY_PATH_LEAVES: u64 = 200_000;
 
 #[no_mangle]
 pub extern "C" fn neurai_c8p1_isolated_testnet() -> i32 {
-    1
+    3
 }
 
 fn wallet_input_limit(op: u32) -> usize {
@@ -113,7 +113,7 @@ mod signing {
         RUNTIME,
     };
 
-    pub const JOURNAL_DOMAIN: &[u8] = b"Neurai/C8P1/journal/v1";
+    pub const JOURNAL_DOMAIN: &[u8] = b"Neurai/C8P2/journal/v1";
 
     fn prove(sample: &Sample) -> Tx {
         // The FFI initializes the shared runtime before opening a session.

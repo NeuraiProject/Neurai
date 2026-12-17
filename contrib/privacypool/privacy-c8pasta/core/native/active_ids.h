@@ -1,118 +1,95 @@
 // Copyright (c) 2026 The Neurai developers. Distributed under the MIT license.
-// A keyed tag locates candidate heights. Only full identifiers decide conflicts.
 #ifndef NEURAI_C8P1_ACTIVE_IDS_H
 #define NEURAI_C8P1_ACTIVE_IDS_H
 
-#include <cassert>
-#include <cstddef>
-#include <cstdint>
-#include <deque>
-#include <vector>
+#include "work.h"
+#include <hash.h>
+#include <random.h>
+#include <map>
+#include <memory>
 
 namespace c8p1 {
+// Derived under cs_main from the audited tip. A hit always requires a
+// canonical occurrence lookup. Detaching a block never clears shared bits.
 class ActiveIds {
-    // One-based links. Entries in each bucket run from newest to oldest.
-    // Power-of-two directory with a 4 MiB ceiling. Rollback never shrinks
-    // it, so switching branches near a threshold cannot repeat the rebuild.
-    static constexpr size_t MAX_BUCKETS = 1U << 20;
-    uint32_t Bucket(uint64_t tag) const { return tag & (heads.size() - 1); }
-    struct Entry {
-        uint64_t tag;
-        int height;
-        uint32_t previous;
-    };
-    static_assert(sizeof(Entry) == 16);
-    std::vector<uint32_t> heads;
-    std::deque<Entry> rows;
-
-    void Link(uint32_t pos)
-    {
-        Entry& row = rows[pos];
-        assert(row.height > 0 && (!pos || rows[pos - 1].height <= row.height));
-        uint32_t& head = heads[Bucket(row.tag)];
-        row.previous = head;
-        head = pos + 1;
-    }
-
-    void Grow(size_t required)
-    {
-        if (required <= heads.size() || heads.size() == MAX_BUCKETS) return;
-        size_t buckets = 256;
-        while (buckets < required && buckets < MAX_BUCKETS) buckets *= 2;
-        heads.assign(buckets, 0);
-        for (size_t i = 0; i < Size(); ++i) Link(i);
-    }
-
 public:
-    ActiveIds() = default;
-    ActiveIds(const ActiveIds&) = delete;
-    ActiveIds& operator=(const ActiveIds&) = delete;
-    ActiveIds(ActiveIds&&) = default;
-    ActiveIds& operator=(ActiveIds&&) = default;
+    // Only a small audit window may overlap filter construction.
+    static constexpr size_t AUDIT_OVERLAP = 1U << 20;
+private:
+    static constexpr size_t SMALL = 8192;
+    static constexpr size_t WORDS = (60U << 20) / sizeof(uint64_t);
+    static constexpr size_t SLOTS = 1U << 14;
+    struct Slot {
+        Identifier id{};
+        int height{0};
+    };
+    static_assert(WORDS*sizeof(uint64_t) + SLOTS*sizeof(Slot) + SMALL*192 + AUDIT_OVERLAP < (64U << 20));
+    std::map<Identifier, int> small;
+    std::unique_ptr<uint64_t[]> words;
+    std::unique_ptr<Slot[]> recent;
+    uint64_t n{0};
+    uint64_t k0{GetRand(UINT64_MAX)}, k1{GetRand(UINT64_MAX)};
 
-    size_t Size() const { return rows.size(); }
-
-    bool Fits(size_t additional, uint64_t limit) const
+    template<bool insert> bool Probe(const Identifier& id, int& height) const
     {
-        if (limit > UINT32_MAX) limit = UINT32_MAX;
-        return Size() <= limit && additional <= limit - Size();
-    }
-
-    // Only used on a private candidate during restore. The caller assigns
-    // disjoint ranges by height, then fills them in database key order.
-    void Allocate(uint32_t count)
-    {
-        assert(rows.empty() && heads.empty());
-        rows.resize(count);
-    }
-
-    void Place(uint32_t pos, uint64_t tag, int height)
-    {
-        assert(pos < Size() && !rows[pos].height && height > 0);
-        rows[pos] = {tag, height, 0};
-    }
-
-    void Finish()
-    {
-        assert(heads.empty());
-        Grow(Size());
-    }
-
-    void Append(uint64_t tag, int height)
-    {
-        assert(Size() < UINT32_MAX);
-        Grow(Size() + 1);
-        rows.push_back({tag, height, 0});
-        Link(Size() - 1);
-    }
-
-    // Several different identifiers can share a tag, even in one block.
-    // Check each potential height once and never drop a colliding entry.
-    template <typename Check>
-    bool ForEachHeight(uint64_t tag, int through, Check check) const
-    {
-        if (heads.empty()) return true;
-        int last = 0;
-        for (uint32_t slot = heads[Bucket(tag)]; slot;) {
-            const Entry& row = rows[slot - 1];
-            if (row.tag == tag && row.height <= through && row.height != last) {
-                if (!check(row.height)) return false;
-                last = row.height;
-            }
-            slot = row.previous;
+        uint64_t a = SipHashUint256Extra(k0, k1, id.second, id.first);
+        Slot& slot = recent[a % SLOTS];
+        const uint64_t step = SipHashUint256Extra(k1, k0, id.second, id.first) | 1;
+        for (int i = 0; i < 7; ++i, a += step) {
+            const size_t bit = static_cast<size_t>((__uint128_t(a) * (WORDS * 64)) >> 64);
+            const uint64_t mask = uint64_t(1) << (bit & 63);
+            uint64_t& word = words[bit >> 6];
+            if (insert) word |= mask;
+            else if (!(word & mask)) return false;
         }
+        if (insert) slot = {id, height};
+        else if (slot.id == id) height = slot.height;
         return true;
     }
 
-    void Disconnect(int height)
+public:
+    uint64_t Size() const { return n; }
+
+    // Scan checks duplicates during restore. New blocks passed Prepare.
+    bool Append(const Identifier& id, int height)
     {
-        assert(rows.empty() || rows.back().height <= height);
-        while (!rows.empty() && rows.back().height == height) {
-            uint32_t& head = heads[Bucket(rows.back().tag)];
-            assert(head == Size());
-            head = rows.back().previous;
-            rows.pop_back();
+        if (height <= 0) return false;
+        if (!words && small.size() < SMALL) {
+            if (!small.emplace(id, height).second) return false;
+        } else {
+            if (!words) {
+                recent.reset(new Slot[SLOTS]());
+                words.reset(new uint64_t[WORDS]());
+                for (auto& item : small) Probe<true>(item.first, item.second);
+                small.clear();
+            }
+            Probe<true>(id, height);
         }
+        ++n;
+        return true;
+    }
+
+    // A cached height allows a missing expected row to be reported locally.
+    // On a cache miss the audited database is the sole source of exact hits.
+    bool Maybe(const Identifier& id, int& expected) const
+    {
+        expected = 0;
+        if (words) return Probe<false>(id, expected);
+        auto it = small.find(id);
+        if (it == small.end()) return false;
+        expected = it->second;
+        return true;
+    }
+
+    // ReadDisconnect verifies the exact occurrence and block digest first.
+    bool Remove(const Identifier& id, int height)
+    {
+        int expected;
+        if (!n || !Maybe(id, expected) || (expected && expected != height)) return false;
+        if (!words) small.erase(id);
+        else if (expected) recent[SipHashUint256Extra(k0, k1, id.second, id.first) % SLOTS].height = 0;
+        --n;
+        return true;
     }
 };
 } // namespace c8p1

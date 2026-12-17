@@ -553,8 +553,8 @@ public:
         pchMessageStart[0] = 0x43;
         pchMessageStart[1] = 0x38;
         pchMessageStart[2] = 0x50;
-        pchMessageStart[3] = 0x4c;
-        nDefaultPort = 29200;
+        pchMessageStart[3] = 0x82;
+        nDefaultPort = 29204;
         vSeeds.clear();
         vFixedSeeds.clear();
 #endif

@@ -65,33 +65,33 @@ std::string GetWalletHelpString(bool showDebug)
         strUsage += HelpMessageGroup(_("Wallet debugging/testing options:"));
 
 #ifdef ENABLE_C8P1
-        strUsage += HelpMessageOpt("-c8cwallet=<n>", "Enable the isolated C8P1 wallet (default 0).");
+        strUsage += HelpMessageOpt("-c8cwallet=<n>", "Enable the isolated C8P2 wallet (default 0).");
 #ifdef ENABLE_C8P1_SQLITE
         strUsage += HelpMessageOpt("-c8csqlitebatch=<n>", "Group eligible " C8_IPA_MARKER " deposit writes in one SQLite transaction per block (isolated network only, 0 or 1, default: 0)");
-        strUsage += HelpMessageOpt("-c8csqlitewalpages=<n>", "C8P1 SQLite automatic checkpoint threshold in pages (1000, 4096 or 16384, default: 1000)");
-        strUsage += HelpMessageOpt("-c8csqlitecachemib=<n>", "C8P1 SQLite page cache target across one writer and eight readers (4, 8 or 16 MiB, default: 16)");
+        strUsage += HelpMessageOpt("-c8csqlitewalpages=<n>", "C8P2 SQLite automatic checkpoint threshold in pages (1000, 4096 or 16384, default: 1000)");
+        strUsage += HelpMessageOpt("-c8csqlitecachemib=<n>", "C8P2 SQLite page cache target across one writer and eight readers (4, 8 or 16 MiB, default: 16)");
         strUsage += HelpMessageOpt("-c8csqliteasynccheckpoint=<n>", "Use one background SQLite checkpoint worker on the isolated network (0 or 1, default: 0)");
         strUsage += HelpMessageOpt("-c8csqlitebackup=<n>", "Allow isolated network SQLite backup from a pinned snapshot (0 or 1, default: 0)");
         strUsage += HelpMessageOpt("-c8csqliteencrypt=<n>", "Allow experimental isolated network SQLite BIP44 key encryption (0 or 1, default: 0)");
         strUsage += HelpMessageOpt("-walletdb=<backend>", C8_IPA_MARKER " isolated network only. Select bdb (default) or sqlite for one explicit .sqlite test wallet.");
 #endif
-        strUsage += HelpMessageOpt("-c8pincremental=<n>", "Maintain encrypted C8P1 Merkle subtrees (isolated network only, default 1). Set to 0 for full replay.");
-        strUsage += HelpMessageOpt("-c8pindexedpaths=<n>", "Use verified block checkpoints for uncached C8P1 spend paths (0 or 1, default 1). Set to 0 for sequential replay.");
-        strUsage += HelpMessageOpt("-c8presume=<n>", "Cache encrypted C8P1 discovery progress in the wallet every 32 blocks for cold and archival scans (experimental, 0 or 1, default 0). Requires additional wallet and backup space.");
-        strUsage += HelpMessageOpt("-c8presumemb=<n>", "Limit serialized C8P1 discovery keys and values per wallet in MiB (1 to 4096, default 256). Applies on the next enabled discovery scan.");
-        strUsage += HelpMessageOpt("-c8psegments=<n>", "Use encrypted C8P1 witness segments (isolated network only, default 1). Set to 0 for single-record snapshots.");
-        strUsage += HelpMessageOpt("-c8pcursor=<n>", "Advance an unchanged C8P1 journal with an authenticated cursor (segmented isolated network only, default 1).");
-        strUsage += HelpMessageOpt("-c8pnotes=<n>", "Use paged C8P1 receipts on segmented isolated network wallets (default 1). Set to 0 when creating a single-journal wallet. Existing paged wallets keep their format.");
-        strUsage += HelpMessageOpt("-c8paudit=<n>", "Check all saved C8P1 receipt pages on first reuse, then up to n per fast balance scan (0 disables, maximum 32, default 8).");
-        strUsage += HelpMessageOpt("-c8parchive=<n>", "Rebuild C8P1 balances and exact withdrawals from all active blocks in bounded windows. Ignores saved history and orphan receipts for these two RPCs (0 or 1, default 0).");
-        strUsage += HelpMessageOpt("-c8ppaymentqueue=<n>", "Serialize C8P1 payment RPCs before scanning (isolated network only, 0 or 1, default 0). At most 16 waiters, limited by RPC workers.");
-        strUsage += HelpMessageOpt("-c8pqueuewaitms=<n>", "Maximum C8P1 payment queue wait in milliseconds (1 to 30000, default 5000).");
-        strUsage += HelpMessageOpt("-c8pdepositrefresh=<n>", "Allow one fresh scan of a stale queued C8P1 deposit before signing (isolated network only, 0 or 1, default 0).");
-        strUsage += HelpMessageOpt("-c8pdepositreads=<n>", "Use read-only database batches for C8P1 deposit scans that do not write (isolated network only, 0 or 1, default 0).");
-        strUsage += HelpMessageOpt("-c8pdepositedge=<n>", "Reuse the verified edge of a segmented C8P1 tree for deposits (isolated network only, 0 or 1, default 0).");
+        strUsage += HelpMessageOpt("-c8pincremental=<n>", "Maintain encrypted C8P2 Merkle subtrees (isolated network only, default 1). Set to 0 for full replay.");
+        strUsage += HelpMessageOpt("-c8pindexedpaths=<n>", "Use verified block checkpoints for uncached C8P2 spend paths (0 or 1, default 1). Set to 0 for sequential replay.");
+        strUsage += HelpMessageOpt("-c8presume=<n>", "Cache encrypted C8P2 discovery progress in the wallet every 32 blocks for cold and archival scans (experimental, 0 or 1, default 0). Requires additional wallet and backup space.");
+        strUsage += HelpMessageOpt("-c8presumemb=<n>", "Limit serialized C8P2 discovery keys and values per wallet in MiB (1 to 4096, default 256). Applies on the next enabled discovery scan.");
+        strUsage += HelpMessageOpt("-c8psegments=<n>", "Use encrypted C8P2 witness segments (isolated network only, default 1). Set to 0 for single-record snapshots.");
+        strUsage += HelpMessageOpt("-c8pcursor=<n>", "Advance an unchanged C8P2 journal with an authenticated cursor (segmented isolated network only, default 1).");
+        strUsage += HelpMessageOpt("-c8pnotes=<n>", "Use paged C8P2 receipts on segmented isolated network wallets (default 1). Set to 0 when creating a single-journal wallet. Existing paged wallets keep their format.");
+        strUsage += HelpMessageOpt("-c8paudit=<n>", "Check all saved C8P2 receipt pages on first reuse, then up to n per fast balance scan (0 disables, maximum 32, default 8).");
+        strUsage += HelpMessageOpt("-c8parchive=<n>", "Rebuild C8P2 balances and exact withdrawals from all active blocks in bounded windows. Ignores saved history and orphan receipts for these two RPCs (0 or 1, default 0).");
+        strUsage += HelpMessageOpt("-c8ppaymentqueue=<n>", "Serialize C8P2 payment RPCs before scanning (isolated network only, 0 or 1, default 0). At most 16 waiters, limited by RPC workers.");
+        strUsage += HelpMessageOpt("-c8pqueuewaitms=<n>", "Maximum C8P2 payment queue wait in milliseconds (1 to 30000, default 5000).");
+        strUsage += HelpMessageOpt("-c8pdepositrefresh=<n>", "Allow one fresh scan of a stale queued C8P2 deposit before signing (isolated network only, 0 or 1, default 0).");
+        strUsage += HelpMessageOpt("-c8pdepositreads=<n>", "Use read-only database batches for C8P2 deposit scans that do not write (isolated network only, 0 or 1, default 0).");
+        strUsage += HelpMessageOpt("-c8pdepositedge=<n>", "Reuse the verified edge of a segmented C8P2 tree for deposits (isolated network only, 0 or 1, default 0).");
         strUsage += HelpMessageOpt("-c8pedgepublish=<n>", "Replace deposit edge entries after successful snapshot publication (isolated network only, requires -c8pdepositedge=1, default 0).");
-        strUsage += HelpMessageOpt("-c8pdepositstream=<n>", "Stream C8P1 deposit edge records for verification (isolated network only, requires -c8pdepositedge=1, default 0).");
-        strUsage += HelpMessageOpt("-c8pdepositbatch=<n>", "Read C8P1 deposit segments outside the wallet lock in groups of 1, 8, 16, 32 or 64 (isolated network only, requires -c8pdepositstream=1 and -c8pdepositreads=1, default 0 disables).");
+        strUsage += HelpMessageOpt("-c8pdepositstream=<n>", "Stream C8P2 deposit edge records for verification (isolated network only, requires -c8pdepositedge=1, default 0).");
+        strUsage += HelpMessageOpt("-c8pdepositbatch=<n>", "Read C8P2 deposit segments outside the wallet lock in groups of 1, 8, 16, 32 or 64 (isolated network only, requires -c8pdepositstream=1 and -c8pdepositreads=1, default 0 disables).");
         strUsage += HelpMessageOpt("-c8cwalletpagekib=<n>", "Page size for new " C8_IPA_MARKER " isolated network wallets in KiB (4 or 8, default: database choice). Existing wallets retain their layout.");
         strUsage += HelpMessageOpt("-c8cwalletrecord=<mode>", "Select the deferred deposit reader (isolated network only, standard, buffer or view, default: standard)");
         strUsage += HelpMessageOpt("-c8cwalletreaders=<n>", "Allow at most n simultaneous deferred gettransaction reads (isolated network only, 0 = unlimited)");

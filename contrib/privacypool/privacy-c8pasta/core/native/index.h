@@ -16,7 +16,6 @@
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
-#include <map>
 #include <memory>
 extern "C" int32_t neurai_c8p1_recheck(const unsigned char*, size_t,
     const unsigned char*, size_t, const unsigned char*, size_t, unsigned char*, size_t, uint32_t*);
@@ -113,47 +112,19 @@ inline bool Load(const CBlockIndex* index, Record& record)
 // This local resource guard must never classify a block as invalid.
 inline uint64_t IndexLimit()
 {
-    const int64_t limit = gArgs.GetArg("-c8bindexlimit", 4000000);
+    if (!gArgs.IsArgSet("-c8bindexlimit")) return UINT64_MAX;
+    const int64_t limit = gArgs.GetArg("-c8bindexlimit", 0);
     return limit > 0 && limit <= UINT32_MAX ? static_cast<uint64_t>(limit) : 0;
 }
 
 // The mirror contains one selected branch only. It is built before admitting
 // transactions and advanced under cs_main only after the synchronous write.
-// A negative LevelDB lookup can never by itself authorize an identifier.
+// Only the audited chain contributes to the in-memory negative filter.
 class VerifiedIndex {
     uint256 head;
     ActiveIds active;
-    uint64_t k0{GetRand(UINT64_MAX)}, k1{GetRand(UINT64_MAX)};
 
-    uint64_t Tag(const Identifier& id) const
-    {
-        return SipHashUint256Extra(k0, k1, id.second, id.first);
-    }
-
-    // A missing occurrence can mean either a tag collision or local damage.
-    // Only the original block, checked against its sealed identifiers, can
-    // distinguish the two. Fail locally if that evidence is unavailable.
-    bool Collision(const CBlockIndex* ancestor, const Identifier& id) const
-    {
-        Record stored;
-        CBlock block;
-        if (!Load(ancestor, stored) || !(ancestor->nStatus & BLOCK_HAVE_DATA) ||
-            !ReadBlockFromDisk(block, ancestor, GetParams().GetConsensus())) return false;
-        bool mutated = false;
-        if (BlockMerkleRoot(block, &mutated) != block.hashMerkleRoot || mutated) return false;
-        Work work;
-        for (const auto& tx : block.vtx) {
-            Bytes row;
-            if (!Row(*tx, row) || (!row.empty() && !work.Add(row, true, false))) return false;
-        }
-        auto& ids = work.checked;
-        std::sort(ids.begin(), ids.end());
-        const auto tag = Tag(id);
-        return IdentifierDigest(ids) == stored.digest && !std::binary_search(ids.begin(), ids.end(), id) &&
-               std::any_of(ids.begin(), ids.end(), [&](const Identifier& other) { return Tag(other) == tag; });
-    }
-
-    // Both passes use the same LevelDB iterator snapshot under cs_main.
+    // All passes use the same LevelDB iterator snapshot under cs_main.
     // The full typed key order also makes active duplicates adjacent.
     template <typename Visit>
     static bool Scan(CDBIterator& it, Visit visit)
@@ -202,72 +173,84 @@ public:
         const int64_t start = GetTimeMicros();
         const auto limit = IndexLimit();
         if (!limit) return error("C8P1 requires -c8bindexlimit in 1..4294967295");
-        // The v2 digest commits to CompactSize(count) before the IDs. Count
-        // first, then stream the ordered bytes directly into each digest.
+        // A digest starts with CompactSize(count). Retain bounded height
+        // windows, count then hash each window in the same iterator snapshot.
+        // Validate every height, including those with no occurrences.
         struct Audit {
-            uint32_t pos{0}, end{0};
-            uint32_t counts[3]{};
+            uint16_t pos{0}, end{0};
+            uint16_t counts[3]{};
             CHashWriter digest{SER_GETHASH, 0};
         };
-        std::map<int, Audit> audits;
-        uint32_t count = 0;
-        std::unique_ptr<CDBIterator> it(pblocktree->NewIterator());
-        if (!Scan(*it, [&](const Identifier&, int height) {
-            if (count >= limit)
-                return error("C8P1 local index capacity reached at height %d. Increase -c8bindexlimit", height);
-            if (++audits[height].end > MAX_BLOCK_IDS)
-                return error("C8P1 duplicate or excessive identifiers at height %d", height);
-            ++count;
-            return true;
-        })) return false;
-
-        uint32_t offset = 0;
-        for (auto& item : audits) {
-            auto& audit = item.second;
-            audit.digest << std::string("Neurai/C8B/ids/v1");
-            WriteCompactSize(audit.digest, audit.end);
-            audit.pos = offset;
-            audit.end += offset;
-            offset = audit.end;
-        }
-        active.Allocate(count);
-        if (!Scan(*it, [&](const Identifier& id, int height) {
-            auto found = audits.find(height);
-            if (found == audits.end() || found->second.pos >= found->second.end)
-                return error("C8P1 identifier mismatch at height %d", height);
-            auto& audit = found->second;
-            audit.digest << id;
-            ++audit.counts[id.first - 0xe1];
-            active.Place(audit.pos++, Tag(id), height);
-            return true;
-        })) return false;
-        it.reset();
-        const uint256 empty = IdentifierDigest({});
-        // Walk from activation to the selected tip so even a well-formed
-        // checkpoint must agree with the preceding state and local IDs.
-        Totals previous;
+        static_assert(MAX_BLOCK_IDS < UINT16_MAX);
+        constexpr size_t window = (60U << 20) / sizeof(Audit);
+        static_assert(window > 0);
         const int first = std::max(1, ActivationHeight());
         if (!Indexed(chainActive[first])) return error("C8P1 missing activation block");
-        for (auto block = chainActive[first]; block; block = chainActive.Next(block)) {
-            Record stored;
-            if (!Load(block, stored)) return error("C8P1 missing, corrupt or legacy checkpoint at height %d", block->nHeight);
-            Totals totals;
-            if (!totals.Read(stored.state)) return error("C8P1 inconsistent monetary state at height %d", block->nHeight);
-            const auto found = audits.find(block->nHeight);
-            uint32_t counts[3]{};
-            if (found != audits.end()) {
-                auto& audit = found->second;
-                if (audit.pos != audit.end || stored.digest != audit.digest.GetHash())
-                    return error("C8P1 identifier mismatch at height %d", block->nHeight);
-                std::copy_n(audit.counts, 3, counts);
-            } else if (stored.digest != empty) {
-                return error("C8P1 identifier mismatch at height %d", block->nHeight);
+        const int64_t stop = int64_t(tip->nHeight) + 1;
+        const bool overlap = size_t(stop - first) <= ActiveIds::AUDIT_OVERLAP / sizeof(Audit);
+        uint64_t count = 0;
+        size_t passes = 0;
+        const uint256 empty = IdentifierDigest({});
+        Totals previous;
+        std::unique_ptr<CDBIterator> it(pblocktree->NewIterator());
+        for (int64_t startHeight = first; startHeight < stop; startHeight += window) {
+            const int64_t endHeight = std::min(stop, startHeight + int64_t(window));
+            std::unique_ptr<Audit[]> audits(new Audit[endHeight - startHeight]);
+            ++passes;
+            if (!Scan(*it, [&](const Identifier&, int height) {
+                if (startHeight == first) {
+                    if (count >= limit)
+                        return error("C8P1 local index capacity reached at height %d. Increase -c8bindexlimit", height);
+                    ++count;
+                }
+                if (height >= startHeight && height < endHeight &&
+                    ++audits[height - startHeight].end > MAX_BLOCK_IDS)
+                    return error("C8P1 excessive identifiers at height %d", height);
+                return true;
+            })) return false;
+
+            ++passes;
+            if (!Scan(*it, [&](const Identifier& id, int height) {
+                if (height < startHeight || height >= endHeight) return true;
+                auto& audit = audits[height - startHeight];
+                if (audit.pos >= audit.end)
+                    return error("C8P1 identifier mismatch at height %d", height);
+                if (!audit.pos) {
+                    audit.digest << std::string("Neurai/C8B/ids/v1");
+                    WriteCompactSize(audit.digest, audit.end);
+                }
+                audit.digest << id;
+                ++audit.counts[id.first - 0xe1];
+                ++audit.pos;
+                return !overlap || active.Append(id, height);
+            })) return false;
+
+            for (int64_t h = startHeight; h < endHeight; ++h) {
+                const auto* block = chainActive[static_cast<int>(h)];
+                Record stored;
+                if (!block || !Load(block, stored))
+                    return error("C8P1 missing, corrupt or legacy checkpoint at height %d", h);
+                Totals totals;
+                if (!totals.Read(stored.state)) return error("C8P1 inconsistent monetary state at height %d", h);
+                auto& audit = audits[h - startHeight];
+                if (audit.pos != audit.end || stored.digest != (audit.end ? audit.digest.GetHash() : empty))
+                    return error("C8P1 identifier mismatch at height %d", h);
+                if (!totals.Follows(previous, audit.counts[0], audit.counts[1], audit.counts[2]))
+                    return error("C8P1 inconsistent monetary transition at height %d", h);
+                previous = totals;
             }
-            if (!totals.Follows(previous, counts[0], counts[1], counts[2]))
-                return error("C8P1 inconsistent monetary transition at height %d", block->nHeight);
-            previous = totals;
         }
-        active.Finish();
+        // Large audits release the full array before allocating the filter.
+        if (!overlap && count) {
+            ++passes;
+            if (!Scan(*it, [&](const Identifier& id, int height) {
+                return active.Append(id, height);
+            })) return false;
+        }
+        it.reset();
+        LogPrint(BCLog::MEMPOOL, "C8P1 restore audit_bytes=%u row_bytes=%u passes=%u overlap=%d\n",
+                 std::min(window, size_t(stop - first)) * sizeof(Audit), sizeof(Audit), passes, overlap);
+        if (active.Size() != count) return error("C8P1 restored count mismatch");
         head = tip->GetBlockHash();
         LogPrintf("C8P1 verified %u identifiers through height %d in %d us\n",
                   active.Size(), tip->nHeight, GetTimeMicros() - start);
@@ -277,48 +260,97 @@ public:
     bool Covers(const CBlockIndex* parent) const
     {
         // VerifyDB may reconnect an older prefix without publishing it.
-        return At(parent) || (At(chainActive.Tip()) && (!Indexed(parent) || chainActive.Contains(parent)));
+        return (At(parent) || (At(chainActive.Tip()) && (!Indexed(parent) || chainActive.Contains(parent))));
     }
 
     bool Unused(CValidationState& state, const CBlockIndex* parent, const Identifier& id) const
     {
         if (!Indexed(parent)) return true;
-        return active.ForEachHeight(Tag(id), parent->nHeight, [&](int seen) {
-            const auto* ancestor = parent->GetAncestor(seen);
-            if (!ancestor) return state.Error("c8p1-index-occurrence");
-            Exact<int> height;
-            const Occurrence key{id, ancestor->GetBlockHash()};
-            if (pblocktree->Read(key, height)) {
-                if (height.value != seen) return state.Error("c8p1-index-occurrence");
-                return state.Invalid(false, REJECT_INVALID, "bad-c8p1-history");
+        int expected;
+        if (!active.Maybe(id, expected)) return true;
+        const CBlockIndex* tip = At(parent) ? parent : chainActive.Tip();
+        if (!tip || !At(tip)) return state.Error("c8p1-index-wrong-branch");
+        // Seek the entire serialized (domain, id) prefix. Different suffixes
+        // are blocks that have previously been connected, including forks.
+        std::unique_ptr<CDBIterator> it(pblocktree->NewIterator());
+        it->Seek(id);
+        int height = 0;
+        size_t rows = 0;
+        while (it->Valid()) {
+            std::array<unsigned char, 65> key;
+            std::array<unsigned char, 4> value;
+            if (!it->GetFixedBytes(key, value)) {
+                unsigned char domain;
+                if (it->GetKey(domain) && domain > 0xe3) break;
+                return state.Error("c8p1-index-occurrence");
             }
-            return Collision(ancestor, id) || state.Error("c8p1-index-occurrence");
-        });
+            if (key[0] != id.first || !std::equal(id.second.begin(), id.second.end(), key.begin() + 1)) break;
+            ++rows;
+            const auto h = ReadLE32(value.data());
+            if (!h || h > std::numeric_limits<int>::max()) return state.Error("c8p1-index-height");
+            const auto* block = tip->GetAncestor(static_cast<int>(h));
+            if (Indexed(block) && std::equal(key.begin() + 33, key.end(), block->GetBlockHash().begin())) {
+                if (height) return state.Error("c8p1-index-duplicate");
+                height = block->nHeight;
+            }
+            it->Next();
+        }
+        it->CheckStatus();
+        LogPrint(BCLog::MEMPOOL, "C8P1 occurrence rows=%u active=%d\n", rows, height != 0);
+        if (expected && expected != height) return state.Error("c8p1-index-occurrence");
+        if (height && height <= parent->nHeight) return state.Invalid(false, REJECT_INVALID, "bad-c8p1-history");
+        return true;
     }
 
     bool Fits(const CBlockIndex* parent, size_t count) const
     {
-        // VerifyDB can replay an older prefix without adding any entries.
         const auto limit = IndexLimit();
-        return limit && (!At(parent) || active.Fits(count, limit));
+        return limit && (!At(parent) || (active.Size() <= limit && count <= limit - active.Size()));
     }
 
     bool CanAppend(const CBlockIndex* index) const { return At(index->pprev); }
 
-    void Append(const CBlockIndex* index, const std::vector<Identifier>& ids)
+    bool Append(const CBlockIndex* index, const std::vector<Identifier>& ids)
     {
         assert(At(index->pprev));
-        for (const auto& id : ids) active.Append(Tag(id), index->nHeight);
+        for (const auto& id : ids)
+            if (!active.Append(id, index->nHeight)) return false;
         head = index->GetBlockHash();
+        return true;
     }
 
-    void Disconnect(const CBlockIndex* index)
+    bool ReadDisconnect(const CBlockIndex* index, const CBlock& block, Work& work) const try
+    {
+        if (!Indexed(index)) return true;
+        if (!At(index)) return false;
+        for (const auto& tx : block.vtx) {
+            Bytes row;
+            if (!Row(*tx, row) || (!row.empty() && !work.Add(row, true, false))) return false;
+        }
+        std::sort(work.checked.begin(), work.checked.end());
+        Record record;
+        for (const auto& id : work.checked) {
+            int height;
+            Exact<int> value;
+            if (!active.Maybe(id, height) || (height && height != index->nHeight) ||
+                !pblocktree->Read(Occurrence{id, index->GetBlockHash()}, value) || value.value != index->nHeight)
+                return false;
+        }
+        return work.checked.size() <= active.Size() && Load(index, record) &&
+               record.digest == IdentifierDigest(work.checked);
+    } catch (const dbwrapper_error&) {
+        return false;
+    }
+
+    bool Disconnect(const CBlockIndex* index, const Work& work)
     {
         AssertLockHeld(cs_main);
-        if (!Indexed(index)) return;
+        if (!Indexed(index)) return true;
         assert(At(index));
-        active.Disconnect(index->nHeight);
+        for (const auto& id : work.checked)
+            if (!active.Remove(id, index->nHeight)) return false;
         head = Indexed(index->pprev) ? index->pprev->GetBlockHash() : uint256();
+        return true;
     }
 };
 
@@ -333,6 +365,9 @@ inline bool CheckTip(const CBlockIndex* tip) try
     LOCK(cs_main);
     if (!ConfigMatches(*pblocktree)) return error("C8P1 configuration does not match the indexed chain");
     if (!LabNetwork()) return true;
+    // Restoration runs with cs_main held. Discard the old lookup first so
+    // rebuilding never keeps two full lookup structures resident together.
+    Verified() = VerifiedIndex();
     VerifiedIndex candidate;
     if (Indexed(tip)) {
         if (!candidate.Restore(tip))
@@ -406,10 +441,9 @@ struct Update {
         } else {
             size = full(result);
         }
-        if (size == 0) return state.Invalid(false, REJECT_INVALID, "bad-c8p1-history");
-        if (size < 0 || static_cast<size_t>(size) < CHECKPOINT_SIZE ||
-            static_cast<size_t>(size) > result.size() || (size - CHECKPOINT_SIZE) % 33 != 0)
-            return state.Error("c8p1-index-transition");
+        const auto status = TransitionResult(size, CHECKPOINT_SIZE, result.size());
+        if (status == Result::Invalid) return state.Invalid(false, REJECT_INVALID, "bad-c8p1-history");
+        if (status == Result::LocalError) return state.Error("c8p1-index-transition");
         // Admission results never become a publishable state. Full block
         // validation and tip-change rechecks process all rows.
         if (!accounting.Matches(base, result)) return state.Error("c8p1-accounting-mismatch");
@@ -448,8 +482,7 @@ struct Update {
         // Durable before the coins view can advance. If the process dies in
         // between, the old tip ignores the orphaned immutable entries.
         if (!pblocktree->WriteBatch(batch, true)) return false;
-        Verified().Append(index, ids);
-        return true;
+        return Verified().Append(index, ids);
     } catch (const dbwrapper_error& e) {
         return error("C8P1 storage error during index publication: %s", e.what());
     }

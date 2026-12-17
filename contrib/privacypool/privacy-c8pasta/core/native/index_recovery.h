@@ -5,6 +5,7 @@
 #include "index.h"
 
 namespace c8p1 {
+void RetryPending();
 bool FlushImportedBlocks(const CChainParams& params);
 
 // An empty or rebuilt chainstate can skip the normal tip check.

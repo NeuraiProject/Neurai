@@ -92,7 +92,9 @@ pub struct Engine {
 
 impl Engine {
     pub fn new() -> Self {
-        Self { cache: Cache::default() }
+        Self {
+            cache: Cache::default(),
+        }
     }
 
     fn domain(&self, op: Operation) -> &Domain {
@@ -112,7 +114,7 @@ impl Engine {
         use field14::PrimeField;
         use halo::transcript::Transcript;
         use sha2::{Digest, Sha256};
-        let network = b"Neurai/C8P1/testnet-lab/IPA/v1";
+        let network = b"Neurai/C8P2/testnet-lab/IPA/v1";
         let mut hash = Sha256::new().chain_update(network);
         for op in crate::scenario::OPS {
             let mut writer = Blake2bWrite::<_, _, Challenge>::init(Vec::new());

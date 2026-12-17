@@ -13,6 +13,16 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::LazyLock;
 
 pub const WINDOW: usize = 8;
+
+// The consensus ladder is shared by the state transition, pending headers
+// and wallet selection. The C++ mirror is FeeQuote in core/native/reserve.h.
+pub(crate) fn valid_spend_fee(fee: u64) -> bool {
+    matches!(
+        fee,
+        10_000_000 | 20_000_000 | 40_000_000 | 80_000_000 | 160_000_000
+    )
+}
+
 const CAPACITY: u64 = 1u64 << DEPTH;
 pub(crate) static EMPTY: LazyLock<[F; DEPTH + 1]> = LazyLock::new(|| {
     let mut empty = [F::ZERO; DEPTH + 1];
@@ -148,6 +158,7 @@ struct ParentSpends {
     consumed: u64,
     splits: u64,
     exits: u64,
+    joins: u64,
     released: u128,
 }
 
@@ -157,6 +168,7 @@ impl ParentSpends {
         self.consumed += action.nullifiers().count() as u64;
         match action {
             Action::Split { .. } => self.splits += 1,
+            Action::Join { .. } => self.joins += 1,
             Action::Withdrawal { .. } => {
                 self.exits += 1;
                 self.released += u128::from(amount);
@@ -175,9 +187,9 @@ impl ParentSpends {
         if self.consumed > live {
             return Err(Reject::Money);
         }
-        // Every non-exiting input, including both sides of a join, is
+        // Every remaining output after fees and joins is
         // positive. A split needs one additional unit for positive change.
-        let remaining = live - self.exits;
+        let remaining = live - self.exits - self.joins;
         let minimum = u128::from(remaining + self.splits);
         let value = u128::from(parent.balance)
             .checked_sub(self.released)
@@ -217,14 +229,15 @@ impl State {
     // Admission policy only. The first transaction is the candidate. The
     // rest already passed full validation at this tip. Check aggregate
     // reservations without rebuilding a tentative tree for the whole pool.
-    pub fn pending_effects(&self, txs: impl ExactSizeIterator<Item = (Action, u64)>) -> Check {
+    pub fn pending_effects(&self, txs: impl ExactSizeIterator<Item = (Action, u64, u64)>) -> Check {
         if !(1..=MAX_BLOCK).contains(&txs.len()) {
             return Err(Reject::Limit);
         }
         let mut reserved = Reservations::default();
         let mut incoming = self.balance;
         let mut spends = ParentSpends::default();
-        for (action, amount) in txs {
+        for (action, amount, fee) in txs {
+            spends.released += u128::from(fee);
             if !action.valid_amount(amount) {
                 return Err(Reject::Amount);
             }
@@ -318,6 +331,12 @@ impl State {
             self.check(tx, credited, proof_size(tx.action))?;
             delta.added.check(tx.action)?;
             spends.include(tx.action, tx.amount);
+            let fee = tx.pool_fee();
+            if !matches!(tx.action, Action::Deposit { .. }) && !crate::state::valid_spend_fee(fee) {
+                return Err(Reject::Amount);
+            }
+            spends.released += u128::from(fee);
+            delta.balance = delta.balance.checked_sub(fee).ok_or(Reject::Money)?;
             match tx.action {
                 Action::Deposit { .. } => {
                     delta.balance = delta

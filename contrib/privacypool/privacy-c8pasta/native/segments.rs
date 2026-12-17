@@ -148,11 +148,11 @@ impl Session {
     fn manifest_cipher(&self, tree: &Tree) -> Option<Aes256Gcm> {
         let mut binding = tree.count.to_le_bytes().to_vec();
         binding.extend(tree.root().to_repr());
-        self.scoped_cipher(b"Neurai/C8P1/manifest/v2", &binding)
+        self.scoped_cipher(b"Neurai/C8P2/manifest/v2", &binding)
     }
 
     fn segment_cipher(&self, index: usize) -> Option<Aes256Gcm> {
-        self.scoped_cipher(b"Neurai/C8P1/segment/v2", &(index as u32).to_le_bytes())
+        self.scoped_cipher(b"Neurai/C8P2/segment/v2", &(index as u32).to_le_bytes())
     }
 
     fn open_manifest<'a>(&self, mut data: &'a [u8], tree: &Tree) -> Option<(Vec<u8>, &'a [u8])> {
@@ -420,7 +420,7 @@ impl Session {
         if binding.len() != 28 {
             return None;
         }
-        self.scoped_cipher(b"Neurai/C8P1/cursor/v2", binding)
+        self.scoped_cipher(b"Neurai/C8P2/cursor/v2", binding)
     }
 
     pub fn read_cursor(&mut self, data: &[u8]) -> Option<Vec<u8>> {

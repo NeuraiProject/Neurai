@@ -61,13 +61,19 @@ struct Totals {
     }
 };
 
+// Admission can reserve up to two blocks. Only the lab's higher wallet
+// quote can enter the second block of pending work. Block rules never read it.
+static constexpr size_t PENDING_UNITS = MAX_UNITS * 2;
+static constexpr size_t PENDING_ACTIONS = MAX_ACTIONS * 2;
+static constexpr CAmount SECOND_QUOTE = 20000000;
+
 // Incremental policy counters. The block path always uses full rows.
 struct PendingTotals {
     uint64_t units{0};
-    uint64_t count{0}, ids{0}, leaves{0}, consumed{0}, exits{0}, splits{0};
+    uint64_t count{0}, ids{0}, leaves{0}, consumed{0}, exits{0}, splits{0}, joins{0};
     __uint128_t incoming{0}, outgoing{0};
 
-    void Change(const Work& work, unsigned char kind, uint64_t amount, bool add)
+    void Change(const Work& work, unsigned char kind, uint64_t amount, uint64_t fee, bool add)
     {
         auto update = [add](auto& value, uint64_t delta) {
             if (add) value += delta;
@@ -86,7 +92,9 @@ struct PendingTotals {
             update(exits, 1);
             update(outgoing, amount);
         }
+        update(outgoing, fee);
         if (kind == 4) update(splits, 1);
+        if (kind == 5) update(joins, 1);
     }
 
     // Mirror State::pending_effects. A pending withdrawal cannot fund a
@@ -94,10 +102,10 @@ struct PendingTotals {
     bool Fits(const Totals& parent) const
     {
         const uint64_t live = parent.leaves - parent.spent;
-        if (units > MAX_UNITS || count > MAX_ACTIONS || leaves + parent.leaves > (uint64_t{1} << 32) ||
+        if (units > PENDING_UNITS || count > PENDING_ACTIONS || leaves + parent.leaves > (uint64_t{1} << 32) ||
             consumed > live || outgoing > parent.balance ||
             incoming + parent.balance > static_cast<__uint128_t>(MAX_MONEY)) return false;
-        const uint64_t remaining = live - exits;
+        const uint64_t remaining = live - exits - joins;
         const auto retained = parent.balance - outgoing;
         return retained >= remaining + splits && (remaining || !retained);
     }
@@ -110,10 +118,11 @@ class Accounting {
     __uint128_t deposits{0}, payouts{0}, peakIncrease{0};
 
 public:
-    bool Add(unsigned char tag, CAmount carrier, CAmount payout)
+    bool Add(unsigned char tag, CAmount carrier, CAmount payout, uint64_t fee)
     {
         if (!MoneyRange(carrier) || !MoneyRange(payout) ||
             (carrier > 0) != (tag == 1) || (payout > 0) != (tag == 3)) return false;
+        payouts += fee;
         switch (tag) {
         case 1:
             deposits += carrier;
@@ -139,7 +148,7 @@ public:
         case 5:
             consumed += 2;
             ++created;
-            privateMinimum += 2;
+            ++privateMinimum;
             break;
         default:
             return false;

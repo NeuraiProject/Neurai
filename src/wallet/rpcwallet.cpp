@@ -148,7 +148,7 @@ static UniValue getnewprivateaddress(const JSONRPCRequest& request)
     uint32_t index;
     try {
         if (!CWalletDB(wallet->GetDBHandle()).ReserveC8CAccount(scope, index))
-            throw JSONRPCError(RPC_DATABASE_ERROR, C8_IPA_MARKER " address counter unavailable");
+            throw JSONRPCError(RPC_DATABASE_ERROR, C8_IPA_MARKER " address counter unavailable or all 64 addresses reserved");
     } catch (const std::exception&) {
         throw JSONRPCError(RPC_DATABASE_ERROR, C8_IPA_MARKER " address counter update failed");
     }
@@ -184,38 +184,43 @@ static UniValue C8CPayment(const JSONRPCRequest& request, uint32_t op)
     auto* wallet = GetWalletForJSONRPCRequest(request);
     if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
     const auto& params = request.params;
-    const size_t required = op == 1 ? 4 : 5;
+    const size_t required = op == 1 ? 4 : 3;
     if (request.fHelp || params.size() < required || params.size() > required + 1) {
         const std::string usage = op == 1 ? "privatedeposit txid vout amount fee ( account )" :
-            op == 2 ? "privatesend txid vout amount fee recipient ( account )" :
-                      "privatewithdraw txid vout amount fee destination ( account )";
-        throw std::runtime_error(usage + "\nSubmit one " C8_IPA_MARKER " " C8C_NETWORK_LABEL " action. Amount and fee are positive integer base units.\n"
-            "Use an unlocked wallet and a confirmed P2PKH input worth exactly amount plus fee for a deposit, or fee otherwise.\n"
-            "The default account is zero. Sends use one exact note, a split or a two-note exact join. Withdrawals require an exact note.\n"
+            op == 2 ? "privatesend amount fee recipient ( account )" :
+                      "privatewithdraw amount fee destination ( account )";
+        throw std::runtime_error(usage + "\nSubmit one C8P2 isolated action in positive integer base units.\n"
+            "Fees are 10000000, 20000000, 40000000, 80000000 or 160000000 base units. Only deposits need a confirmed P2PKH input worth amount plus fee.\n"
+            "Recipients get the requested net amount. The default account is zero. Sends use an exact note, "
+            "a split or a two-note join. Withdrawals need an exact note covering amount plus fee.\n"
             "Returns the transaction ID. Check wallet history before repeating an interrupted request.\n");
     }
-    if (!params[0].isStr() || params[0].get_str().size() != 64 || !IsHex(params[0].get_str()) ||
-        (op != 1 && !params[4].isStr()))
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid " C8_IPA_MARKER " outpoint or destination");
-    const COutPoint point(uint256S(params[0].get_str()), C8CNumber(params, 1, 0, UINT32_MAX - 1));
-    const auto amount = C8CAmount(params[2]);
-    const auto fee = C8CAmount(params[3]);
-    if (op == 1 && !MoneyRange(amount + fee))
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "Deposit and fee exceed the money range");
+    COutPoint point;
+    if (op == 1) {
+        if (!params[0].isStr() || params[0].get_str().size() != 64 || !IsHex(params[0].get_str()))
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid C8P2 deposit outpoint");
+        point = COutPoint(uint256S(params[0].get_str()), C8CNumber(params, 1, 0, UINT32_MAX - 1));
+    } else if (!params[2].isStr()) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid C8P2 destination");
+    }
+    const auto amount = C8CAmount(params[op == 1 ? 2 : 0]);
+    const auto fee = C8CAmount(params[op == 1 ? 3 : 1]);
+    if (!c8p1::FeeQuote(fee) || amount > MAX_MONEY - fee)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Use a C8P2 fee of 10000000, 20000000, 40000000, 80000000 or 160000000 within the money range");
     const auto account = C8CNumber(params, required, 0, 63);
     c8c::Scan scan(*wallet);
     scan.AwaitPayment();
     if (op == 3 && gArgs.GetBoolArg("-c8parchive", false)) {
-        scan.Archive(1, account, amount);
-        return scan.Payment(point, amount, fee, account, op, params[4].get_str());
+        scan.Archive(1, account, amount + fee);
+        return scan.Payment(point, amount, fee, account, op, params[2].get_str());
     }
     if (op == 1) scan.BeginDeposit();
     if (op == 1 && gArgs.GetBoolArg("-c8pdepositrefresh", false))
         return scan.QueuedDeposit(point, amount, fee, account);
     using Mode = c8c::Scan::Mode;
     if (op == 1) scan.Run(Mode::Resume);
-    else scan.Run(op == 2 ? Mode::Send : Mode::Withdraw, amount, account);
-    return scan.Payment(point, amount, fee, account, op, op == 1 ? "" : params[4].get_str());
+    else scan.Run(op == 2 ? Mode::Send : Mode::Withdraw, amount + fee, account);
+    return scan.Payment(point, amount, fee, account, op, op == 1 ? "" : params[2].get_str());
 }
 
 static UniValue privatedeposit(const JSONRPCRequest& request) { return C8CPayment(request, 1); }
@@ -252,6 +257,42 @@ static UniValue listprivatetransactions(const JSONRPCRequest& request)
     c8c::Scan scan(*wallet);
     scan.Recover(c8c::Scan::Mode::History);
     return scan.View(true, skip, count);
+}
+
+// Isolated C8P1 recovery from the active wallet's own seed. Never accept seed
+// material over this RPC. Reserve before scanning so interruption cannot
+// cause a previously issued account to be handed out as a new recipient.
+static UniValue restoreprivateaccounts(const JSONRPCRequest& request)
+{
+    CWallet* const wallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
+    if (request.fHelp || request.params.size() > 1)
+        throw std::runtime_error(
+            "restoreprivateaccounts ( issued_count )\n"
+            "Restore a fresh private scope from this unlocked BIP39 wallet and active history.\n"
+            "With no backup count, scan and reserve all 64 addresses. This leaves no new addresses.\n"
+            "Only supply an exact issued count from a trusted backup, including unused addresses.\n"
+            "If interrupted, use rescanprivatewallet start to retry with the reserved accounts.\n");
+    const auto count = C8CNumber(request.params, 0, 64, 64);
+    if (!count) throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected 1 to 64 issued accounts");
+    const auto scope = c8c::Scope();
+    c8c::Scan scan(*wallet);
+    {
+        LOCK2(cs_main, wallet->cs_wallet);
+        if (!chainActive.Tip() || !c8p1::Indexed(chainActive.Tip()) || fReindex)
+            throw JSONRPCError(RPC_IN_WARMUP, "Wait for the active privacy index");
+        const auto seed = c8c::Seed(*wallet);
+        CWalletDB db(wallet->GetDBHandle());
+        if (!db.RestoreC8CAccounts(scope, count))
+            throw JSONRPCError(RPC_DATABASE_ERROR, "Private account scope already initialized or unavailable");
+    }
+    scan.Recover(c8c::Scan::Mode::Full);
+    UniValue restored = scan.View(false, 1, UINT32_MAX);
+    restored.push_back(Pair("reserved_accounts", int(count)));
+    restored.push_back(Pair("remaining_addresses", int(64 - count)));
+    if (count == 64)
+        restored.push_back(Pair("warning", "All 64 addresses reserved. No new addresses remain in this family."));
+    return restored;
 }
 
 static UniValue rescanprivatewallet(const JSONRPCRequest& request)
@@ -3844,10 +3885,11 @@ static const CRPCCommand commands[] =
 #ifdef ENABLE_C8P1
     { "wallet",             "getnewprivateaddress",     &getnewprivateaddress,     {} },
     { "wallet",             "privatedeposit",           &privatedeposit,           {"txid", "vout", "amount", "fee", "account"} },
-    { "wallet",             "privatesend",              &privatesend,              {"txid", "vout", "amount", "fee", "recipient", "account"} },
-    { "wallet",             "privatewithdraw",          &privatewithdraw,          {"txid", "vout", "amount", "fee", "destination", "account"} },
+    { "wallet",             "privatesend",              &privatesend,              {"amount", "fee", "recipient", "account"} },
+    { "wallet",             "privatewithdraw",          &privatewithdraw,          {"amount", "fee", "destination", "account"} },
     { "wallet",             "getprivatebalance",        &getprivatebalance,        {"minconf", "account"} },
     { "wallet",             "listprivatetransactions",  &listprivatetransactions,  {"count", "skip"} },
+    { "wallet",             "restoreprivateaccounts",   &restoreprivateaccounts,   {"issued_count"} },
     { "wallet",             "rescanprivatewallet",      &rescanprivatewallet,      {"mode"} },
 #endif
     { "wallet",             "getrawchangeaddress",      &getrawchangeaddress,      {"address_type"} },

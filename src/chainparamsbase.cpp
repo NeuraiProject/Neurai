@@ -47,8 +47,8 @@ public:
     CBaseTestNetParams()
     {
 #ifdef ENABLE_C8P1
-        nRPCPort = 29201;
-        strDataDir = "testnet-c8p1-lab";
+        nRPCPort = 29205;
+        strDataDir = "testnet-c8p2-wire2-lab";
 #else
         nRPCPort = 19101;
         strDataDir = "testnet";

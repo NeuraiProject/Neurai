@@ -242,12 +242,20 @@ public:
     CWalletDB& operator=(const CWalletDB&) = delete;
 
 #ifdef ENABLE_C8P1
+    // Issuance follows the address family. Journal and cursor keys still
+    // use the complete genesis, activation and verifier scope.
+    static std::pair<std::string, std::vector<unsigned char>> C8P2AddressKey(const std::vector<unsigned char>& scope)
+    {
+        if (scope.size() != 68) throw std::invalid_argument("Invalid C8P2 wallet scope");
+        return {"c8p2addr-P2A1", std::vector<unsigned char>(scope.begin(), scope.begin() + 32)};
+    }
+
     // Called with cs_wallet held. If a read failed, a non-overwriting insert
     // must succeed before index zero can be handed out. A damaged counter
     // must never silently rewind the account sequence.
     bool ReserveC8CAccount(const std::vector<unsigned char>& scope, uint32_t& index)
     {
-        const auto key = std::make_pair(std::string("c8caddr1"), scope);
+        const auto key = C8P2AddressKey(scope);
         std::pair<uint64_t, uint64_t> record{};
         const bool present = batch.Read(key, record);
         if (present && (record.first == 0 || record.first >= 64 || record.second != ~record.first))
@@ -258,10 +266,19 @@ public:
         return true;
     }
 
+    // Restoring a fresh BIP39 scope must never rewind an existing counter.
+    bool RestoreC8CAccounts(const std::vector<unsigned char>& scope, uint32_t count)
+    {
+        if (!count || count > 64) return false;
+        const uint64_t value = count;
+        return WriteIC(C8P2AddressKey(scope),
+                       std::make_pair(value, ~value), false);
+    }
+
     uint32_t C8CAccounts(const std::vector<unsigned char>& scope)
     {
         std::pair<uint64_t, uint64_t> record{};
-        if (!batch.Read(std::make_pair(std::string("c8caddr1"), scope), record) ||
+        if (!batch.Read(C8P2AddressKey(scope), record) ||
             record.first > 64 || record.second != ~record.first) return 0;
         return static_cast<uint32_t>(record.first);
     }

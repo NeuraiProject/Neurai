@@ -129,7 +129,7 @@ fn measure(mut data: &[u8], mode: Mode) -> Option<usize> {
         let s = Shape::new(*row.first()?)?;
         work += s.units;
         let expected = if i != 0 && mode == Mode::Headers {
-            s.header()
+            s.header() + 8
         } else {
             s.full()
         };
@@ -181,10 +181,22 @@ fn transition(
     for i in 0..n {
         let bytes = take(&mut data).ok_or(0)?;
         if mode == Mode::Headers && i != 0 {
-            effects.push(header(bytes).ok_or(0)?);
+            let (body, tail) = bytes
+                .split_at_checked(bytes.len().checked_sub(8).ok_or(0)?)
+                .ok_or(0)?;
+            let (action, amount) = header(body).ok_or(0)?;
+            let fee = u64::from_le_bytes(tail.try_into().map_err(|_| 0)?);
+            if matches!(action, Action::Deposit { .. }) {
+                if fee != 0 {
+                    return Err(0);
+                }
+            } else if !crate::state::valid_spend_fee(fee) {
+                return Err(0);
+            }
+            effects.push((action, amount, fee));
         } else {
             let tx = parse(bytes).ok_or(0)?;
-            effects.push((tx.action, tx.amount));
+            effects.push((tx.action, tx.amount, tx.pool_fee()));
             if mode == Mode::Block || i == 0 {
                 rows.push(tx);
             }

@@ -673,10 +673,10 @@ std::string HelpMessage(HelpMessageMode mode)
         strUsage += HelpMessageOpt("-signatureopcodesheight=<n>", "Override CSFS/Ed25519/CHECKSIGADD/P-256 activation height (regtest-only)");
         strUsage += HelpMessageOpt("-optinfeaturesheight=<n>", "Override the activation height of the opt-in feature switches (regtest-only)");
 #ifdef ENABLE_C8P1
-        strUsage += HelpMessageOpt("-c8clabheight=<n>", "Activate Positronic and C8P1 at this positive height on the isolated testnet.");
-        strUsage += HelpMessageOpt("-c8cprofile=<hex>", "Require the C8P1 verifier fingerprint for this isolated network.");
-        strUsage += HelpMessageOpt("-c8bindexlimit=<n>", "Maximum C8P1 index entries on this node (default 4000000).");
-        strUsage += HelpMessageOpt("-c8precheck=<n>", "Recheck pending C8P1 deposits on tip changes (0 full, 1 reuse exact proofs, 2 compare both, default 0).");
+        strUsage += HelpMessageOpt("-c8clabheight=<n>", "Activate Positronic and C8P2 at this positive height on the isolated testnet.");
+        strUsage += HelpMessageOpt("-c8cprofile=<hex>", "Require the C8P2 verifier fingerprint for this isolated network.");
+        strUsage += HelpMessageOpt("-c8bindexlimit=<n>", "Optional local C8P2 identifier cap (default: unlimited).");
+        strUsage += HelpMessageOpt("-c8precheck=<n>", "Recheck pending C8P2 deposits on tip changes (0 full, 1 reuse exact proofs, 2 compare both, default 0).");
 #endif
         strUsage += HelpMessageOpt("-blocktimereductionheight=<n>", "Schedule the NIP-028 block-time reduction (60s -> 30s, halved subsidy) at this height (regtest-only)");
         strUsage += HelpMessageOpt("-strictauthscriptheight=<n>", "Override the strict AuthScript (witness v2/v3) activation height (regtest-only)");
@@ -1194,10 +1194,10 @@ bool AppInitParameterInteraction()
         (gArgs.GetBoolArg("-listen", true) && gArgs.GetArgs("-bind") != std::vector<std::string>{"127.0.0.1"}))
         return InitError(C8_IPA_MARKER " isolated testnet requires -testnet, an explicit -c8clabheight and -c8cprofile, "
                          "-connect=0 -dnsseed=0 -discover=0 and loopback binding or -listen=0");
-    // The closed C8P1 chain rehearses all Positronic rules at one height.
+    // The closed C8P2 chain rehearses all Positronic rules at one height.
     // Never override the public testnet or Mainnet schedules.
-    if (c8ipa::neurai_c8p1_isolated_testnet() != 1)
-        return InitError("C8P1 testnet lab requires a matching Rust build");
+    if (c8ipa::neurai_c8p1_isolated_testnet() != 3)
+        return InitError("C8P2 testnet lab requires a matching Rust build");
     UpdateUnifiedForkHeight(c8p1::ActivationHeight());
 #endif
     // ********************************************************* Step 2: parameter interactions
@@ -1618,7 +1618,7 @@ bool AppInitParameterInteraction()
     if (recheck != "0" && recheck != "1" && recheck != "2")
         return InitError("Invalid -c8precheck value, expected 0, 1 or 2");
     if (GetParams().GetConsensus().nOptInFeaturesHeight != c8p1::ActivationHeight())
-        return InitError("C8P1 lab height must match Positronic");
+        return InitError("C8P2 lab height must match Positronic");
 #endif
 
     if (gArgs.IsArgSet("-blocktimereductionheight")) {
@@ -1824,6 +1824,11 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
     threadGroup.create_thread(boost::bind(&TraceThread<CScheduler::Function>, "scheduler", serviceLoop));
 
     GetMainSignals().RegisterBackgroundSignalScheduler(scheduler);
+#ifdef ENABLE_C8P1
+    if (c8p1::Configured()) scheduler.scheduleEvery([] {
+        if (!ShutdownRequested()) c8p1::RetryPending();
+    }, 1000);
+#endif
 
     /* Start the RPC server already.  It will be started in "warmup" mode
      * and not really process calls already (but it will signify connections

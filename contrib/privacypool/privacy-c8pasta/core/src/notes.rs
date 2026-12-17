@@ -248,6 +248,7 @@ pub enum Output {
 
 #[derive(Clone)]
 pub struct Relation {
+    pub fee: u64,
     pub note: Note,
     pub record_hash: F,
     pub spend: Option<(Path, Output)>,

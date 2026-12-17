@@ -97,7 +97,7 @@ impl Session {
             first: self.tree.count,
             spent,
             remaining: spends,
-            cipher: self.scoped_cipher(b"Neurai/C8P1/discovery/v1", &binding)?,
+            cipher: self.scoped_cipher(b"Neurai/C8P2/discovery/v1", &binding)?,
             limit,
             events: Zeroizing::new(Vec::new()),
         });
