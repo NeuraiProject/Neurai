@@ -201,7 +201,7 @@ where
 // The action fixes both the number of records and the exact proof length.
 pub fn sizes(op: Operation) -> (usize, usize, usize) {
     match op {
-        Operation::Deposit => (2, 2304, 1),
+        Operation::Deposit => (2, 2368, 1),
         Operation::Transfer => (3, 2592, 1),
         Operation::Withdrawal => (3, 2592, 0),
         Operation::Split => (4, 2592, 2),

@@ -17,7 +17,9 @@ mod delivery {
         const PREFIX: &str = "xc8p2";
         const MAGIC: &[u8; 4] = b"P2A1";
         const WIDTH: usize = 4 + 32 + 1252 + 8;
-        const ADDRESS_DOMAIN: &[u8] = b"Neurai/C8P2/address/v1";
+        // v2 follows the strengthened note hash. An address issued under v1
+        // carries an owner that no key can spend here, so it must not parse.
+        const ADDRESS_DOMAIN: &[u8] = b"Neurai/C8P2/address/v2";
         const WALLET_DOMAIN: &[u8] = b"Neurai/C8P2/wallet/v1";
         include!("../ipa/src/address_codec.rs");
     }

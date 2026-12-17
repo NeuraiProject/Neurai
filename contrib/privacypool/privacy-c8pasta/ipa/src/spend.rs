@@ -5,7 +5,7 @@ use crate::circuit::NoteField as Scalar;
 use crate::layout::{self, halo, Field, F};
 use crate::{
     circuit::{domain, payout_digest, Note, Output, Path, Relation, DEPTH},
-    deposit::{permutation, scalar, Bundle, Config, Permutation, DELIVERY, NODE, NOTE, OWNER},
+    deposit::{permutation, scalar, Config, Permutation, DELIVERY, NODE, NOTE, OWNER},
 };
 use generic_array::typenum::U2;
 use halo::{
@@ -306,7 +306,7 @@ impl<const PAIRED: bool> Circuit<F> for Spend<PAIRED> {
     }
 
     fn configure(meta: &mut ConstraintSystem<F>) -> Gates {
-        let mut core = Bundle::<2>::configure(meta);
+        let mut core = Config::new::<2>(meta);
         if PAIRED {
             core.enable_pairs(meta);
         }

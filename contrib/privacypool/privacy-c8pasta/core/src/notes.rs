@@ -15,20 +15,21 @@ pub type Id = [u8; 32];
 pub type Path = [(F, bool); DEPTH]; // sibling and whether the current node is on the right
 type Pair = PoseidonConstants<F, U2>;
 
+// A quarter more partial rounds than the reference parameters, as a margin
+// against improved algebraic attacks. The circuits use the same constant.
+pub const STRENGTH: Strength = Strength::Strengthened;
+
 fn pair(tag: u64) -> Pair {
-    Pair::new_with_strength_and_type(Strength::Standard, HashType::Custom(CType::Arbitrary(tag)))
+    Pair::new_with_strength_and_type(STRENGTH, HashType::Custom(CType::Arbitrary(tag)))
 }
 
 static OWNER: LazyLock<Pair> = LazyLock::new(|| pair(1));
 static NULLIFIER: LazyLock<Pair> = LazyLock::new(|| pair(2));
 static PAYOUT: LazyLock<Pair> = LazyLock::new(|| pair(3));
 static DELIVERY: LazyLock<Pair> = LazyLock::new(|| pair(5));
-static NODE: LazyLock<Pair> = LazyLock::new(Pair::new);
+static NODE: LazyLock<Pair> = LazyLock::new(|| Pair::new_with_strength(STRENGTH));
 static NOTE: LazyLock<PoseidonConstants<F, U4>> = LazyLock::new(|| {
-    PoseidonConstants::new_with_strength_and_type(
-        Strength::Standard,
-        HashType::Custom(CType::Arbitrary(4)),
-    )
+    PoseidonConstants::new_with_strength_and_type(STRENGTH, HashType::Custom(CType::Arbitrary(4)))
 });
 
 // Fixed-length inputs. Bind all bytes before taking the low 248 bits.

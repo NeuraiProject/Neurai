@@ -1,7 +1,8 @@
 // Copyright (c) 2026 The Neurai developers. Distributed under the MIT license.
-// C8P1 deposit over the same scalar field. Each Poseidon round takes one row.
+// C8P1 deposit over the same scalar field. A Poseidon round takes one row,
+// except that two width-three partial rounds can share a row.
 // The compact range gate consumes two bits of each bounded integer per row.
-use crate::circuit::{domain, Note, MAX_MONEY};
+use crate::circuit::{domain, Note, MAX_MONEY, STRENGTH};
 use crate::layout::{self, halo, Field, F};
 use generic_array::typenum::{U2, U4};
 use halo::{
@@ -14,7 +15,6 @@ use halo::{
 use neptune::{
     hash_type::{CType, HashType},
     poseidon::{Arity, PoseidonConstants},
-    Strength,
 };
 use std::sync::LazyLock;
 
@@ -31,7 +31,7 @@ pub(crate) struct Permutation {
 
 pub(crate) fn permutation<A: Arity<NoteField>>(tag: u64) -> Permutation {
     let c = PoseidonConstants::<NoteField, A>::new_with_strength_and_type(
-        Strength::Standard,
+        STRENGTH,
         HashType::Custom(CType::Arbitrary(tag)),
     );
     from_constants(c)
@@ -52,8 +52,11 @@ fn from_constants<A: Arity<NoteField>>(c: PoseidonConstants<NoteField, A>) -> Pe
     }
 }
 
-pub(crate) static NODE: LazyLock<Permutation> =
-    LazyLock::new(|| from_constants(PoseidonConstants::<NoteField, U2>::new()));
+pub(crate) static NODE: LazyLock<Permutation> = LazyLock::new(|| {
+    from_constants(PoseidonConstants::<NoteField, U2>::new_with_strength(
+        STRENGTH,
+    ))
+});
 pub(crate) static OWNER: LazyLock<Permutation> = LazyLock::new(|| permutation::<U2>(1));
 pub(crate) static NOTE: LazyLock<Permutation> = LazyLock::new(|| permutation::<U4>(4));
 pub(crate) static DELIVERY: LazyLock<Permutation> = LazyLock::new(|| permutation::<U2>(5));
@@ -93,6 +96,102 @@ pub struct Config {
 }
 
 impl Config {
+    // Gates shared by the deposit and the spends. The caller chooses
+    // whether width-three partial rounds are paired.
+    pub(crate) fn new<const BITS: usize>(meta: &mut ConstraintSystem<F>) -> Config {
+        assert!(matches!(BITS, 1 | 2));
+        // A selected quintic has degree six, above the library's default cap.
+        meta.set_minimum_degree(6);
+        let state = [(); 5].map(|_| meta.advice_column());
+        let keys = [(); 5].map(|_| meta.fixed_column());
+        let public = meta.instance_column();
+        let constant = meta.fixed_column();
+        meta.enable_constant(constant);
+        meta.enable_equality(public);
+        for col in state {
+            meta.enable_equality(col);
+        }
+        let rounds = [(); 2].map(|_| [(); 2].map(|_| meta.selector()));
+        for (i, p) in [&*OWNER, &*NOTE].into_iter().enumerate() {
+            let width = p.matrix.len();
+            for full in [false, true] {
+                meta.create_gate("Neptune round", |m| {
+                    let enabled = m.query_selector(rounds[i][usize::from(full)]);
+                    let x: Vec<_> = (0..width)
+                        .map(|j| {
+                            let a = m.query_advice(state[j], Rotation::cur())
+                                + layout::query(m, keys[j]);
+                            if full || j == 0 {
+                                let sq = a.clone() * a.clone();
+                                sq.clone() * sq * a
+                            } else {
+                                a
+                            }
+                        })
+                        .collect();
+                    (0..width)
+                        .map(|j| {
+                            let output = (0..width)
+                                .map(|l| x[l].clone() * p.matrix[l][j])
+                                .reduce(|a, b| a + b)
+                                .unwrap();
+                            enabled.clone() * (output - m.query_advice(state[j], Rotation::next()))
+                        })
+                        .collect::<Vec<_>>()
+                });
+            }
+        }
+        let nonzero = meta.selector();
+        meta.create_gate("nonzero secret and rho", |m| {
+            let q = m.query_selector(nonzero);
+            [0, 2].map(|i| {
+                q.clone()
+                    * (m.query_advice(state[i], Rotation::cur())
+                        * m.query_advice(state[i + 1], Rotation::cur())
+                        - Expression::Constant(F::ONE))
+            })
+        });
+        let start = meta.selector();
+        meta.create_gate("bound both sides of the public amount", |m| {
+            let q = m.query_selector(start);
+            let [value, slack, amount] =
+                [0, 1, 2].map(|i| m.query_advice(state[i], Rotation::cur()));
+            [
+                q.clone() * (amount.clone() - value - Expression::Constant(F::ONE)),
+                q * (amount + slack - Expression::Constant(F::from(MAX_MONEY))),
+            ]
+        });
+        let digit = meta.selector();
+        meta.create_gate("range digit", |m| {
+            let q = m.query_selector(digit);
+            [0, 1].map(|i| {
+                let radix = 1u64 << BITS;
+                let d = m.query_advice(state[i], Rotation::cur())
+                    - m.query_advice(state[i], Rotation::next()) * F::from(radix);
+                q.clone()
+                    * (1..radix).fold(d.clone(), |acc, j| {
+                        acc * (d.clone() - Expression::Constant(F::from(j)))
+                    })
+            })
+        });
+        let end = meta.selector();
+        meta.create_gate("no remaining high digits", |m| {
+            let q = m.query_selector(end);
+            [0, 1].map(|i| q.clone() * m.query_advice(state[i], Rotation::cur()))
+        });
+        Config {
+            state,
+            keys,
+            public,
+            rounds,
+            pair: None,
+            nonzero,
+            start,
+            digit,
+            end,
+        }
+    }
+
     pub(crate) fn nonzero_pair(
         &self,
         region: &mut Region<'_, F>,
@@ -143,7 +242,7 @@ impl Config {
         layout::advice(region, self.state[2], base, value)
     }
 
-    // Spend-only layout. A partial round has one quintic. Constrain its
+    // Compact layout. A partial round has one quintic. Constrain its
     // output in a spare column before applying the next quintic, keeping
     // the selected gate at degree six. Each round keeps its own three keys.
     pub(crate) fn enable_pairs(&mut self, meta: &mut ConstraintSystem<F>) {
@@ -260,97 +359,10 @@ impl<const BITS: usize> Circuit<F> for Bundle<BITS> {
     }
 
     fn configure(meta: &mut ConstraintSystem<F>) -> Config {
-        assert!(matches!(BITS, 1 | 2));
-        // A selected quintic has degree six, above the library's default cap.
-        meta.set_minimum_degree(6);
-        let state = [(); 5].map(|_| meta.advice_column());
-        let keys = [(); 5].map(|_| meta.fixed_column());
-        let public = meta.instance_column();
-        let constant = meta.fixed_column();
-        meta.enable_constant(constant);
-        meta.enable_equality(public);
-        for col in state {
-            meta.enable_equality(col);
-        }
-        let rounds = [(); 2].map(|_| [(); 2].map(|_| meta.selector()));
-        for (i, p) in [&*OWNER, &*NOTE].into_iter().enumerate() {
-            let width = p.matrix.len();
-            for full in [false, true] {
-                meta.create_gate("Neptune round", |m| {
-                    let enabled = m.query_selector(rounds[i][usize::from(full)]);
-                    let x: Vec<_> = (0..width)
-                        .map(|j| {
-                            let a = m.query_advice(state[j], Rotation::cur())
-                                + layout::query(m, keys[j]);
-                            if full || j == 0 {
-                                let sq = a.clone() * a.clone();
-                                sq.clone() * sq * a
-                            } else {
-                                a
-                            }
-                        })
-                        .collect();
-                    (0..width)
-                        .map(|j| {
-                            let output = (0..width)
-                                .map(|l| x[l].clone() * p.matrix[l][j])
-                                .reduce(|a, b| a + b)
-                                .unwrap();
-                            enabled.clone() * (output - m.query_advice(state[j], Rotation::next()))
-                        })
-                        .collect::<Vec<_>>()
-                });
-            }
-        }
-        let nonzero = meta.selector();
-        meta.create_gate("nonzero secret and rho", |m| {
-            let q = m.query_selector(nonzero);
-            [0, 2].map(|i| {
-                q.clone()
-                    * (m.query_advice(state[i], Rotation::cur())
-                        * m.query_advice(state[i + 1], Rotation::cur())
-                        - Expression::Constant(F::ONE))
-            })
-        });
-        let start = meta.selector();
-        meta.create_gate("bound both sides of the public amount", |m| {
-            let q = m.query_selector(start);
-            let [value, slack, amount] =
-                [0, 1, 2].map(|i| m.query_advice(state[i], Rotation::cur()));
-            [
-                q.clone() * (amount.clone() - value - Expression::Constant(F::ONE)),
-                q * (amount + slack - Expression::Constant(F::from(MAX_MONEY))),
-            ]
-        });
-        let digit = meta.selector();
-        meta.create_gate("range digit", |m| {
-            let q = m.query_selector(digit);
-            [0, 1].map(|i| {
-                let radix = 1u64 << BITS;
-                let d = m.query_advice(state[i], Rotation::cur())
-                    - m.query_advice(state[i], Rotation::next()) * F::from(radix);
-                q.clone()
-                    * (1..radix).fold(d.clone(), |acc, j| {
-                        acc * (d.clone() - Expression::Constant(F::from(j)))
-                    })
-            })
-        });
-        let end = meta.selector();
-        meta.create_gate("no remaining high digits", |m| {
-            let q = m.query_selector(end);
-            [0, 1].map(|i| q.clone() * m.query_advice(state[i], Rotation::cur()))
-        });
-        Config {
-            state,
-            keys,
-            public,
-            rounds,
-            pair: None,
-            nonzero,
-            start,
-            digit,
-            end,
-        }
+        // With one row per round the strengthened hashes exceed 2^8 rows.
+        let mut cfg = Config::new::<BITS>(meta);
+        cfg.enable_pairs(meta);
+        cfg
     }
 
     fn synthesize(&self, cfg: Config, mut layouter: impl Layouter<F>) -> Result<(), Error> {

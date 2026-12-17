@@ -23,11 +23,17 @@ The isolated network uses the testnet genesis, distinct wire magic, the `testnet
 
 ```sh
 ../../../src/neuraid -testnet -datadir="$DATADIR" -connect=0 -dnsseed=0 -discover=0 -listen=0 \
-  -c8clabheight="$HEIGHT" -c8cprofile=4a939a7768985cf886d1e06cd929b6a511bc00bd2b98b3ce6af75f55a54d625f \
+  -c8clabheight="$HEIGHT" -c8cprofile=6c600ab22d6a0057063e2957e49555b772c1e530c22e5690995afadcd6e3845e \
   -c8cwallet=1
 ```
 
 Use the same profile and height for all peers and for reindexing. The height is part of the wallet scope and the index fingerprint. `getc8cstate` reports the confirmed state. Admission checks the next block height. The wallet supports `getnewprivateaddress`, `privatedeposit`, `privatesend`, `privatewithdraw`, `getprivatebalance`, `listprivatetransactions` and `rescanprivatewallet`. Use integer base units for amounts and fees. The wallet funds each deposit with one confirmed P2PKH output worth the credited amount plus the fee. Private spends pay their own fee from the pool. The confirmed state reports gross `outflow` including private fees and public payouts. Run `neuraid -help -help-debug` for additional options.
+
+## Strengthened note hash
+
+Every Poseidon hash in the pool uses the strengthened parameters of the Neptune library, which add a quarter more partial rounds to the reference set. A hash of two inputs runs 8 full and 69 partial rounds. A hash of four inputs runs 8 full and 70 partial rounds. The five circuits keep their sizes, and the split circuit leaves 24 free rows. The deposit pairs its width-three partial rounds in one row, as the spends do. A deposit proof takes 2,368 bytes and its action row 3,598 bytes. The other sizes are unchanged.
+
+This revision changes commitments, nullifiers, tree roots, addresses and the verification key fingerprint. Use a fresh data directory and the profile shown above. The node refuses a data directory, a transaction or a block written by an earlier build. An address issued by an earlier build is rejected. Issue a new one.
 
 ## Wire revision 2
 
