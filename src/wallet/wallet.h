@@ -41,8 +41,8 @@
 typedef CWallet* CWalletRef;
 extern std::vector<CWalletRef> vpwallets;
 #ifdef ENABLE_WALLET_SQLITE
-/** Set when an incomplete SQLite key update has requested the shutdown. */
-extern std::atomic<bool> g_sqliteKeyUpdateFailed;
+/** Set when a SQLite wallet storage failure has requested the shutdown. */
+extern std::atomic<bool> g_sqliteWalletFailStop;
 #endif
 
 /**
@@ -789,6 +789,10 @@ private:
     /* Used by TransactionAddedToMemorypool/BlockConnected/Disconnected.
      * Should be called with pindexBlock and posInBlock if this is for a transaction that is included in a block. */
     void SyncTransaction(const CTransactionRef& tx, const CBlockIndex *pindex = nullptr, int posInBlock = 0);
+
+    /* The work of BlockConnected and BlockDisconnected. */
+    void SyncBlockConnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex *pindex, const std::vector<CTransactionRef>& vtxConflicted);
+    void SyncBlockDisconnected(const std::shared_ptr<const CBlock>& pblock);
 
     /* the HD chain data model (external chain counters) */
     CHDChain hdChain;

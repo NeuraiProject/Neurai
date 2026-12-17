@@ -404,8 +404,11 @@ public:
         return !isolated && !grouped;
     }
 
+    bool Isolated() const { return isolated; }
+
     // An incomplete key update leaves the keystore in memory ahead of the
-    // file. Refuse every later write so the rolled-back file stays as it is.
+    // file, and a failed block callback leaves the file behind the chain.
+    // Refuse every later write so the file stays as it is.
     // Returns false while a transaction is still open on the calling thread:
     // the writer mutex is then held and an orderly shutdown would block.
     bool FailStop()

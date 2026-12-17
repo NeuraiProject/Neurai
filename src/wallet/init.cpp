@@ -416,11 +416,11 @@ void CloseWallets() {
     }
     vpwallets.clear();
 #ifdef ENABLE_WALLET_SQLITE
-    // An incomplete SQLite key update requested this shutdown. The chain
+    // A SQLite wallet storage failure requested this shutdown. The chain
     // state is flushed by now. Report the failure through the exit code.
-    if (g_sqliteKeyUpdateFailed) {
-        LogPrintf("Shutdown after an incomplete SQLite key update: done\n");
-        fprintf(stderr, "Error: SQLite wallet key update incomplete. Correct any storage problem and restart.\n");
+    if (g_sqliteWalletFailStop) {
+        LogPrintf("Shutdown after a SQLite wallet storage failure: done\n");
+        fprintf(stderr, "Error: SQLite wallet storage failure, see debug.log. Correct any storage problem and restart.\n");
         std::_Exit(88);
     }
 #endif

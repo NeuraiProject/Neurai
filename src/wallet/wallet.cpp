@@ -760,14 +760,22 @@ bool CWallet::Unlock(const SecureString& strWalletPassphrase)
 }
 
 #ifdef ENABLE_WALLET_SQLITE
-std::atomic<bool> g_sqliteKeyUpdateFailed{false};
+std::atomic<bool> g_sqliteWalletFailStop{false};
+
+// Refuse every later wallet write and stop the node in order, so the chain
+// state is still flushed. CloseWallets() then exits with code 88. With a
+// transaction still open the shutdown could block: exit now.
+namespace {
+void SQLiteFailStop(CWalletDBWrapper& handle)
+{
+    if (!handle.sqlite || !handle.sqlite->FailStop()) std::_Exit(88);
+    g_sqliteWalletFailStop = true;
+    StartShutdown();
+}
 
 // Key conversion and refills mutate the keystore in place. If persistence
 // fails after mutation starts, never store or hand out anything from the
-// partial keystore: refuse every later wallet write and stop the node in
-// order, so the chain state is still flushed. CloseWallets() then exits with
-// code 88. With a transaction still open the shutdown could block: exit now.
-namespace {
+// partial keystore.
 struct SQLiteKeyUpdate {
     CWalletDBWrapper& handle;
     bool pending{false};
@@ -776,9 +784,7 @@ struct SQLiteKeyUpdate {
     {
         if (pending) {
             LogPrintf("SQLite key update incomplete, restart required\n");
-            if (!handle.sqlite || !handle.sqlite->FailStop()) std::_Exit(88);
-            g_sqliteKeyUpdateFailed = true;
-            StartShutdown();
+            SQLiteFailStop(handle);
         }
     }
 };
@@ -880,9 +886,10 @@ bool CWallet::ChangeWalletPassphrase(const SecureString& strOldWalletPassphrase,
 void CWallet::SetBestChain(const CBlockLocator& loc)
 {
 #ifdef ENABLE_WALLET_SQLITE
-    // The file keeps its rolled-back state after an incomplete key update.
-    // With the older locator the next start scans the blocks in between.
-    if (dbw->sqlite && g_sqliteKeyUpdateFailed) return;
+    // The file keeps its state after a storage failure has requested the
+    // shutdown. With the older locator the next start scans the blocks in
+    // between.
+    if (dbw->sqlite && g_sqliteWalletFailStop) return;
 #endif
     CWalletDB walletdb(*dbw);
     walletdb.WriteBestBlock(loc);
@@ -2024,7 +2031,37 @@ void CWallet::TransactionAddedToMempool(const CTransactionRef& ptx) {
     SyncTransaction(ptx);
 }
 
+#ifdef ENABLE_WALLET_SQLITE
+namespace {
+// Validation has already advanced when a block callback fails. A locator
+// stored later would point beyond changes that never reached the file, and
+// they would stay missing until a manual rescan. Called under cs_main and
+// cs_wallet, so no locator can be stored before the wallet refuses writes.
+// The next start scans again from the last stored locator.
+void SQLiteBlockFailStop(CWalletDBWrapper& handle, const uint256& block, const std::exception& e)
+{
+    LogPrintf("SQLite wallet could not store the changes of block %s: %s. Restart required\n", block.ToString(), e.what());
+    SQLiteFailStop(handle);
+}
+}
+#endif
+
 void CWallet::BlockConnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex *pindex, const std::vector<CTransactionRef>& vtxConflicted) {
+#ifdef ENABLE_WALLET_SQLITE
+    if (dbw->sqlite && !dbw->sqlite->Isolated()) {
+        LOCK2(cs_main, cs_wallet);
+        try {
+            SyncBlockConnected(pblock, pindex, vtxConflicted);
+        } catch (const std::exception& e) {
+            SQLiteBlockFailStop(*dbw, pblock->GetHash(), e);
+        }
+        return;
+    }
+#endif
+    SyncBlockConnected(pblock, pindex, vtxConflicted);
+}
+
+void CWallet::SyncBlockConnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex *pindex, const std::vector<CTransactionRef>& vtxConflicted) {
     LOCK2(cs_main, cs_wallet);
     // TODO: Temporarily ensure that mempool removals are notified before
     // connected transactions.  This shouldn't matter, but the abandoned
@@ -2060,6 +2097,21 @@ void CWallet::BlockConnected(const std::shared_ptr<const CBlock>& pblock, const 
 }
 
 void CWallet::BlockDisconnected(const std::shared_ptr<const CBlock>& pblock) {
+#ifdef ENABLE_WALLET_SQLITE
+    if (dbw->sqlite && !dbw->sqlite->Isolated()) {
+        LOCK2(cs_main, cs_wallet);
+        try {
+            SyncBlockDisconnected(pblock);
+        } catch (const std::exception& e) {
+            SQLiteBlockFailStop(*dbw, pblock->GetHash(), e);
+        }
+        return;
+    }
+#endif
+    SyncBlockDisconnected(pblock);
+}
+
+void CWallet::SyncBlockDisconnected(const std::shared_ptr<const CBlock>& pblock) {
     LOCK2(cs_main, cs_wallet);
 
     for (const CTransactionRef& ptx : pblock->vtx) {
