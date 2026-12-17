@@ -43,7 +43,6 @@ static constexpr size_t MAX_RECEIPT_BATCH = 189 * MAX_NOTES + (8 + 28) * NOTE_BU
 static_assert(MAX_RECEIPT_BATCH < 0x02000000);
 
 struct Snapshot {
-    bool protect{false};
     Protection notes, witnesses;
     std::vector<std::pair<uint32_t, Bytes>> receipts;
     size_t receiptBytes{0};
@@ -104,7 +103,7 @@ struct Snapshot {
         if (first > prior) return false;
         // A nonzero prefix was authenticated when Rust restored the tree.
         // Only the last partial stripe can overlap this new suffix.
-        if (protect && first < total) {
+        if (first < total) {
             for (auto i = first - first % STRIPE; i < first; ++i) {
                 Bytes old;
                 if (!db.ReadC8P(scope, Record::Segment, old, i) ||
@@ -119,7 +118,7 @@ struct Snapshot {
             if (len < 60 || len > MAX_RECORD || size_t(end - at) < len) return false;
             const Bytes record(at, at + len);
             if (!db.WriteC8P(scope, Record::Segment, record, i)) return false;
-            if (protect) Accumulate(witnesses.groups[i / STRIPE], record);
+            Accumulate(witnesses.groups[i / STRIPE], record);
             at += len;
             stored += len;
             ++changed;
@@ -128,7 +127,7 @@ struct Snapshot {
         if (!ManifestSize(at, end - at, declared) || declared != total) return false;
         for (auto i = total; i < prior; ++i)
             if (!db.EraseC8P(scope, Record::Segment, i)) return false;
-        if (protect) {
+        {
             for (auto i = (total + STRIPE - 1) / STRIPE; i < (prior + STRIPE - 1) / STRIPE; ++i)
                 if (!db.EraseC8P(scope, Record::SegmentParity, i)) return false;
             if (!witnesses.Write(db, scope, Record::SegmentParity)) return false;
@@ -146,26 +145,17 @@ struct Snapshot {
     // The checked tip, journal and witness advance together. An exception
     // also rolls back the batch through the wallet database RAII wrapper.
     bool Publish(CWalletDB& db, const Bytes& scope, const CWalletDB::C8CJournal* journal,
-                 bool existing, bool segmented)
+                 bool existing)
     {
         if (!NeedsWrite(journal != nullptr)) return true;
         if (!journal && !receipts.empty()) return false;
-        if (!size && cursor.empty() && !segmented && receipts.empty())
-            return db.WriteC8CJournal(scope, *journal, existing);
         if (!db.TxnBegin()) return false;
         bool ok = WriteReceipts(db, scope);
         if (ok) ok = notes.Write(db, scope, Record::ReceiptParity);
         if (ok && journal) ok = db.WriteC8CJournal(scope, *journal, existing);
-        if (ok && segmented && journal && existing) ok = db.EraseC8P(scope, Record::Cursor);
+        if (ok && journal && existing) ok = db.EraseC8P(scope, Record::Cursor);
         if (ok && !cursor.empty()) ok = db.WriteC8P(scope, Record::Cursor, cursor);
-        if (ok && size) {
-            if (segmented) {
-                ok = WriteSegments(db, scope);
-            } else {
-                stored = size;
-                ok = size <= MAX_SNAPSHOT && db.WriteC8P(scope, Record::Legacy, Bytes(data, data + size));
-            }
-        }
+        if (ok && size) ok = WriteSegments(db, scope);
         if (!ok) {
             db.TxnAbort();
             return false;

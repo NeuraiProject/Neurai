@@ -459,7 +459,20 @@ std::string HelpMessage(HelpMessageMode mode)
     const auto defaultBaseParams = CreateBaseChainParams(CBaseChainParams::MAIN);
     const auto testnetBaseParams = CreateBaseChainParams(CBaseChainParams::TESTNET);
     const auto defaultChainParams = CreateChainParams(CBaseChainParams::MAIN);
+#ifdef ENABLE_C8P1
+    // Help runs before network selection. Use the fixed testnet genesis
+    // during this lookup and restore the process mode even on exceptions.
+    const auto testnetChainParams = [] {
+        struct RestoreNetwork {
+            BlockNetwork previous{bNetwork};
+            ~RestoreNetwork() { bNetwork = previous; }
+        } restore;
+        bNetwork.SetNetwork(CBaseChainParams::TESTNET);
+        return CreateChainParams(CBaseChainParams::TESTNET);
+    }();
+#else
     const auto testnetChainParams = CreateChainParams(CBaseChainParams::TESTNET);
+#endif
 
     // We want to make sure to set the correct values after we get the help values
     if (bNetwork.fOnRegtest) {
@@ -676,6 +689,7 @@ std::string HelpMessage(HelpMessageMode mode)
         strUsage += HelpMessageOpt("-c8clabheight=<n>", "Activate Positronic and C8P2 at this positive height on the isolated testnet.");
         strUsage += HelpMessageOpt("-c8cprofile=<hex>", "Require the C8P2 verifier fingerprint for this isolated network.");
         strUsage += HelpMessageOpt("-c8bindexlimit=<n>", "Optional local C8P2 identifier cap (default: unlimited).");
+        strUsage += HelpMessageOpt("-c8pminingage=<n>", "Prefer eligible C8P2 payments waiting since a previous block when mining on the isolated network (0 or 1, default 0).");
         strUsage += HelpMessageOpt("-c8precheck=<n>", "Recheck pending C8P2 deposits on tip changes (0 full, 1 reuse exact proofs, 2 compare both, default 0).");
 #endif
         strUsage += HelpMessageOpt("-blocktimereductionheight=<n>", "Schedule the NIP-028 block-time reduction (60s -> 30s, halved subsidy) at this height (regtest-only)");
@@ -1194,6 +1208,11 @@ bool AppInitParameterInteraction()
         (gArgs.GetBoolArg("-listen", true) && gArgs.GetArgs("-bind") != std::vector<std::string>{"127.0.0.1"}))
         return InitError(C8_IPA_MARKER " isolated testnet requires -testnet, an explicit -c8clabheight and -c8cprofile, "
                          "-connect=0 -dnsseed=0 -discover=0 and loopback binding or -listen=0");
+    if (gArgs.GetArg("-prune", 0) > 0)
+        return InitError("C8P2 requires unpruned block history for payment reconciliation. Use -prune=0");
+    const auto miningAge = gArgs.GetArg("-c8pminingage", "0");
+    if (miningAge != "0" && miningAge != "1")
+        return InitError("-c8pminingage must be 0 or 1");
     // The closed C8P2 chain rehearses all Positronic rules at one height.
     // Never override the public testnet or Mainnet schedules.
     if (c8ipa::neurai_c8p1_isolated_testnet() != 3)

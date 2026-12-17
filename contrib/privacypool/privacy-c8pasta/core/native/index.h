@@ -263,8 +263,9 @@ public:
         return (At(parent) || (At(chainActive.Tip()) && (!Indexed(parent) || chainActive.Contains(parent))));
     }
 
-    bool Unused(CValidationState& state, const CBlockIndex* parent, const Identifier& id) const
+    bool Unused(CValidationState& state, const CBlockIndex* parent, const Identifier& id, int* found = nullptr) const
     {
+        if (found) *found = 0;
         if (!Indexed(parent)) return true;
         int expected;
         if (!active.Maybe(id, expected)) return true;
@@ -298,6 +299,7 @@ public:
         it->CheckStatus();
         LogPrint(BCLog::MEMPOOL, "C8P1 occurrence rows=%u active=%d\n", rows, height != 0);
         if (expected && expected != height) return state.Error("c8p1-index-occurrence");
+        if (found && height && height <= parent->nHeight) *found = height;
         if (height && height <= parent->nHeight) return state.Invalid(false, REJECT_INVALID, "bad-c8p1-history");
         return true;
     }

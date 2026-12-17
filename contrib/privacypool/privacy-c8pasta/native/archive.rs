@@ -3,9 +3,12 @@
 // ranges of confirmed positions. Each pass consumes all spends, including
 // pending reservations. Only a fully reconciled view can leave the session.
 use crate::circuit::DEPTH;
+#[cfg(test)]
 const RECOVERY_WINDOW: u64 = 100_000;
+#[cfg(test)]
 const _: () = assert!(RECOVERY_WINDOW as usize + 2 * LIMIT <= MAX_NOTES);
 
+#[cfg(test)]
 struct Archive {
     parent: Id,
     offset: u64,
@@ -104,6 +107,7 @@ impl Session {
         u32::from_le_bytes(self.network[32..].try_into().ok()?).checked_sub(1)
     }
 
+    #[cfg(test)]
     pub fn begin_archive(&mut self, mut bytes: &[u8]) -> Option<Vec<u8>> {
         let parent = take(&mut bytes)?;
         let minconf = height(&mut bytes)?;
@@ -136,6 +140,7 @@ impl Session {
         Some(Vec::new())
     }
 
+    #[cfg(test)]
     pub fn archive_page(&mut self, page: &[u8], pending: bool) -> Option<Vec<u8>> {
         let base = self.extra.archive.as_ref()?.offset;
         let changes = self.decode_window(page, pending, base..base + RECOVERY_WINDOW)?;
@@ -143,6 +148,7 @@ impl Session {
         Some(Vec::new())
     }
 
+    #[cfg(test)]
     pub fn finish_window(&mut self, tip: &[u8], h: u32) -> Option<Vec<u8>> {
         let mut a = self.extra.archive.take()?;
         if self.sealed

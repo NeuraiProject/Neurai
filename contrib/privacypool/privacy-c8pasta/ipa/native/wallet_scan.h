@@ -6,7 +6,11 @@
 #error "This adapter is only for isolated IPA wallet builds"
 #endif
 
-#include <index.h>
+#include <history.h>
+#include <depinecies.h>
+#include <crypto/hmac_sha256.h>
+#include <random.h>
+#include <support/cleanse.h>
 #include <init.h>
 #include <wallet_layout.h>
 #include <wallet/rpcwallet.h>
@@ -16,7 +20,6 @@
 #include <httpserver.h>
 #include <optional>
 #include <span>
-#include "../../native/discovery_budget.h"
 #include "../../native/payment_client.h"
 #include "../../native/payment_queue.h"
 #include "../../native/witness_db.h"
@@ -53,6 +56,10 @@ inline SecureVector Seed(CWallet& wallet)
     return seed;
 }
 
+} // namespace c8c
+#include "wallet_intent.h"
+namespace c8c {
+
 struct WalletCall {
     void* scan{nullptr};
     const unsigned char* input{nullptr};
@@ -71,9 +78,9 @@ class Scan {
                          SAVE_RECEIPTS, SEAL_RECEIPTS, RECEIPT_SUMMARY, PLAN_REMAINDER,
                          RECEIPT_INVENTORY, SEGMENT_INVENTORY, BEGIN_EDGE, CHECK_EDGE_RECORD,
                          CHECK_EDGE_BATCH, DEFER_EDGES, PUBLISH_EDGE,
-                         BEGIN_ARCHIVE, ARCHIVE_PAGE, FINISH_WINDOW,
-                         BEGIN_PATHS, PATH_BLOCK, FINISH_PATHS, BEGIN_INDEXED_PATHS,
-                         BEGIN_DISCOVERY, LOAD_DISCOVERY, DISCOVER_BLOCK, SAVE_DISCOVERY };
+                         // 34 to 36 and 41 to 44 are retired. Keep the FFI numbering stable.
+                         BEGIN_PATHS = 37, PATH_BLOCK, FINISH_PATHS, BEGIN_INDEXED_PATHS,
+                         PIN_PAYMENT = 45 };
     struct Registry {
         std::mutex guard;
         std::map<CWallet*, Scan*> active;
@@ -102,58 +109,6 @@ class Scan {
     bool depositPublish{false};
     bool depositStream{false};
     uint32_t depositBatch{0};
-    bool canRefresh{false};
-    const CBlockIndex* refreshTip{nullptr};
-    uint32_t refreshAccounts{0};
-    bool following{false};
-    static constexpr int MAX_CATCHUP_BLOCKS = 4096;
-    static constexpr unsigned MAX_CATCHUP_STEPS = 16;
-    const CBlockIndex* recoveryAnchor{nullptr};
-    const CBlockIndex* recoveryBase{nullptr};
-    uint32_t recoveryAccounts{0};
-    unsigned advances{0};
-    struct Extended {};
-
-    // Only read-only RPCs may follow a verified extension. While scanning
-    // historical pages the original endpoint must stay on the active chain.
-    bool ExtendedTip() const
-    {
-        AssertLockHeld(cs_main);
-        const auto* next = chainActive.Tip();
-        return following && tip && next && next != tip && !fReindex &&
-               chainActive.Contains(tip) && c8p1::Verified().Covers(next);
-    }
-
-    void CheckAdvance()
-    {
-        AssertLockHeld(cs_main);
-        Check();
-        if (!recoveryBase) {
-            recoveryBase = tip;
-            recoveryAccounts = accounts;
-        }
-        recoveryAnchor = chainActive.Tip();
-        if (++advances > MAX_CATCHUP_STEPS || chainActive.Height() - recoveryBase->nHeight > MAX_CATCHUP_BLOCKS)
-            throw JSONRPCError(RPC_WALLET_ERROR, "C8P1 catch-up limit reached, resume the scan");
-    }
-
-    // This private signal is only raised by stale snapshot checks before
-    // signing. RPC errors, including any from submission, always propagate.
-    struct StaleDeposit {
-        const CBlockIndex* next;
-    };
-
-    void RefreshIfEligible() const
-    {
-        AssertLockHeld(cs_main);
-        const auto* next = chainActive.Tip();
-        if (canRefresh && tip && next && (next == tip || next->pprev == tip) &&
-            !fReindex && c8p1::Verified().Covers(next)) {
-            Check();
-            throw StaleDeposit{next};
-        }
-    }
-
     template<typename Buffer>
     void Send(Op op, const Buffer& input, uint32_t first = 0, uint32_t second = 0)
     {
@@ -178,19 +133,10 @@ class Scan {
 #endif
     }
 
-    void CheckChain(bool historical = false) const
+    void CheckChain() const
     {
         AssertLockHeld(cs_main);
-        if (following && recoveryBase &&
-            (!chainActive.Contains(recoveryAnchor) || accounts != recoveryAccounts ||
-             chainActive.Height() - recoveryBase->nHeight > MAX_CATCHUP_BLOCKS))
-            throw JSONRPCError(RPC_WALLET_ERROR, "C8P1 recovery scope or chain changed, retry the scan");
-        if (ExtendedTip()) {
-            if (historical) return;
-            throw Extended{};
-        }
         if (!tip || tip != chainActive.Tip() || fReindex || !c8p1::Verified().Covers(tip)) {
-            RefreshIfEligible();
             throw JSONRPCError(RPC_WALLET_ERROR, C8_IPA_MARKER " chain changed or unavailable, retry the scan");
         }
     }
@@ -216,11 +162,8 @@ class Scan {
         page.insert(page.end(), record.state.begin(), record.state.end());
     }
 
-    bool paged{false}, sparse{false};
-    bool archive{false}, rebuilding{false}, indexedPaths{false};
-    bool discovering{false};
-    c8p::DiscoveryBudget discoveryBudget;
-    const bool resumable{gArgs.GetBoolArg("-c8presume", false) && gArgs.GetBoolArg("-c8pincremental", true)};
+    bool sparse{false};
+    bool rebuilding{false}, indexedPaths{false};
     uint32_t audited{0}, nextReceipt{0};
 
     void VerifyEdge(CWalletDB& db, uint32_t parts)
@@ -301,10 +244,7 @@ class Scan {
     // cursor only after publishing this scan, including any pending changes.
     void AuditReceipts()
     {
-        uint32_t limit;
-        if (!ParseUInt32(gArgs.GetArg("-c8paudit", "8"), &limit) || limit > 32)
-            throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected -c8paudit between 0 and 32");
-        if (!limit) return;
+        uint32_t limit = 8;
         const auto rows = ReceiptInventory();
         if (nextReceipt == UINT32_MAX) {
             // A short-lived process must not repeatedly check just the
@@ -366,6 +306,8 @@ class Scan {
         }
         UniValue report(UniValue::VOBJ);
         report.pushKV("ok", witness && (apply || (!plan.damaged && !plan.unprotected)));
+        if (!plan.damaged && (!witness || (!apply && plan.unprotected)))
+            report.pushKV("advice", "Verification incomplete. Back up the wallet, run rescanprivatewallet start, then check again.");
         report.pushKV("witness_checked", witness);
         report.pushKV("pages", int(notes.size()));
         report.pushKV("segments", int(segments.size()));
@@ -399,17 +341,8 @@ class Scan {
 
     void ApplyPage(const Bytes& page, bool pending)
     {
-        if (discovering) {
-            assert(!pending);
-            Send(DISCOVER_BLOCK, page);
-            return;
-        }
         if (rebuilding) {
             Send(PATH_BLOCK, page);
-            return;
-        }
-        if (archive) {
-            Send(ARCHIVE_PAGE, page, pending);
             return;
         }
         if (sparse) {
@@ -429,7 +362,7 @@ class Scan {
         CBlock block;
         {
             LOCK(cs_main);
-            CheckChain(true);
+            CheckChain();
             const auto* index = chainActive[height];
             if (!index || !(index->nStatus & BLOCK_HAVE_DATA) ||
                 !ReadBlockFromDisk(block, index, GetParams().GetConsensus()))
@@ -454,93 +387,6 @@ class Scan {
         }
         ApplyPage(page, false);
         scanned = height;
-    }
-
-    bool LoadDiscovery(uint32_t slot, uint32_t limit)
-    {
-        CDataStream record(SER_DISK, CLIENT_VERSION);
-        {
-            LOCK(wallet.cs_wallet);
-            EnsureWalletIsUnlocked(&wallet);
-            CWalletDB db(wallet.GetDBHandle(), "r", false);
-            if (!db.ReadC8PBounded(scope, c8p::Record::Discovery, slot, record, limit)) return false;
-        }
-        Send(LOAD_DISCOVERY, std::span<const unsigned char>(
-            reinterpret_cast<const unsigned char*>(record.data()), record.size()));
-        return call.length == 1 && call.output[0] == 1;
-    }
-
-    size_t SaveDiscovery(uint32_t slot, uint32_t limit)
-    {
-        Send(SAVE_DISCOVERY, Bytes{});
-        if (call.length < 28 || call.length > limit)
-            throw JSONRPCError(RPC_WALLET_ERROR, "Invalid C8P1 discovery record");
-        Check();
-        {
-            LOCK(cs_main);
-            CheckChain(true);
-        }
-        // A chain change during the write leaves an unusable slot. The
-        // final view still requires the pinned tip. Keep I/O outside cs_main.
-        const Bytes record(call.output, call.output + call.length);
-        LOCK(wallet.cs_wallet);
-        EnsureWalletIsUnlocked(&wallet);
-        CWalletDB db(wallet.GetDBHandle(), "r+", false);
-        if (db.C8CAccounts(scope) != accounts)
-            throw JSONRPCError(RPC_WALLET_ERROR, "C8P1 account scope changed during discovery");
-        return discoveryBudget.Store(db, scope, slot, record) ? record.size() : 0;
-    }
-
-    // The slot number is only a lookup hint. Rust binds each interval to
-    // its actual parent, endpoint, account set and verified checkpoint.
-    // A cold scan never stores partial balances or mempool effects.
-    void Discover(bool force)
-    {
-        if (!discoveryBudget.Ready()) {
-            Check();
-            LOCK(wallet.cs_wallet);
-            EnsureWalletIsUnlocked(&wallet);
-            CWalletDB db(wallet.GetDBHandle(), "r+", false);
-            if (db.C8CAccounts(scope) != accounts)
-                throw JSONRPCError(RPC_WALLET_ERROR, "C8P1 account scope changed before discovery");
-            discoveryBudget.Open(db, scope);
-        }
-        static constexpr int interval = 32;
-        const int start = c8p1::ActivationHeight();
-        const int last = target;
-        for (int first = start; first <= last;) {
-            Check();
-            const int end = first + std::min(last - first, interval - 1);
-            const uint32_t slot = (first - start) / interval;
-            Bytes header(4);
-            WriteLE32(header.data(), end);
-            {
-                LOCK(cs_main);
-                CheckChain(true);
-                const auto* index = chainActive[end];
-                const auto& hash = index->GetBlockHash();
-                header.insert(header.end(), hash.begin(), hash.end());
-                Checkpoint(header, index);
-            }
-            Send(BEGIN_DISCOVERY, header);
-            if (call.length) {
-                if (call.length != 4 || ReadLE32(call.output) > 5 * 1024 * 1024)
-                    throw JSONRPCError(RPC_WALLET_ERROR, "Invalid C8P1 discovery limit");
-                const auto limit = ReadLE32(call.output);
-                if (force || !LoadDiscovery(slot, limit)) {
-                    discovering = true;
-                    for (int h = first;; ++h) {
-                        ReadPage(h);
-                        if (h == end) break;
-                    }
-                    discovering = false;
-                    SaveDiscovery(slot, limit);
-                }
-            }
-            scanned = end;
-            if (end == last) break;
-            first = end + 1;
-        }
     }
 
     void Pending()
@@ -591,7 +437,6 @@ public:
 
     void AwaitPayment()
     {
-        if (!gArgs.GetBoolArg("-c8ppaymentqueue", false)) return;
         {
             LOCK(wallet.cs_wallet);
             EnsureWalletIsUnlocked(&wallet);
@@ -599,7 +444,7 @@ public:
         monitorClient = true;
         using Queue = c8p::PaymentQueue;
         const auto capacity = Queue::Capacity(gArgs.GetArg("-rpcthreads", DEFAULT_HTTP_THREADS));
-        const auto wait = std::chrono::milliseconds(gArgs.GetArg("-c8pqueuewaitms", 5000));
+        const auto wait = std::chrono::milliseconds(5000);
         const auto result = Jobs().payments.Enter(ticket, capacity, wait, [this] { Check(); });
         if (result == Queue::Result::Full)
             throw JSONRPCError(RPC_WALLET_ERROR, "C8P1 payment queue full");
@@ -620,8 +465,7 @@ public:
             auto& job = *it->second;
             if (abort) job.cancel = true;
             if (abort) jobs.payments.Wake();
-            if (gArgs.GetBoolArg("-c8ppaymentqueue", false))
-                out.pushKV("queue_position", int(jobs.payments.Position(job.ticket)));
+            out.pushKV("queue_position", int(jobs.payments.Position(job.ticket)));
             out.push_back(Pair("height", job.scanned.load()));
             out.push_back(Pair("target", job.target.load()));
             out.push_back(Pair("cancelling", job.cancel.load()));
@@ -635,130 +479,6 @@ public:
         CheckStorage, RepairStorage,
     };
 
-private:
-    // A late extension invalidates the entire pending view. Archive windows
-    // also have to agree on a single endpoint, including all earlier spends.
-    // Only confirmed, authenticated intervals survive a retry.
-    template<typename Read>
-    UniValue CatchUp(Read read)
-    {
-        following = resumable;
-        for (;;) {
-            try {
-                UniValue result = read();
-                following = false;
-                return result;
-            } catch (const Extended&) {
-                {
-                    LOCK(cs_main);
-                    if (!ExtendedTip())
-                        throw JSONRPCError(RPC_WALLET_ERROR, "C8P1 chain changed, retry the scan");
-                    CheckAdvance();
-                }
-                Send(DROP, Bytes{});
-                call = WalletCall{};
-                tip = nullptr;
-                revision = accounts = audited = nextReceipt = 0;
-                paged = sparse = discovering = false;
-                scanned = target = -1;
-            }
-        }
-    }
-
-    // An ordinary scan can append the new suffix to the live session until
-    // pending processing starts. Do not assign new slots to partial intervals.
-    void FollowTail()
-    {
-        while (following) {
-            const int last = target;
-            {
-                LOCK(cs_main);
-                CheckChain(true);
-                if (!ExtendedTip()) return;
-                CheckAdvance();
-                tip = chainActive.Tip();
-                target = tip->nHeight;
-            }
-            for (int h = last; h < target;) ReadPage(++h);
-        }
-    }
-
-public:
-    UniValue Archive(uint32_t depth, uint32_t owner, CAmount amount = 0)
-    {
-        if (amount) return ArchiveOnce(depth, owner, amount);
-        return CatchUp([&] { return ArchiveOnce(depth, owner, 0); });
-    }
-
-private:
-    // Archive mode derives its entire view from the active branch. Use it
-    // for recovery when the wallet has outgrown its local receipt journal.
-    // Never mix windows captured at different tips or mempool revisions.
-    UniValue ArchiveOnce(uint32_t depth, uint32_t owner, CAmount amount)
-    {
-        archive = true;
-        {
-            LOCK(wallet.cs_wallet);
-            const auto seed = Seed(wallet);
-            CWalletDB db(wallet.GetDBHandle(), "r");
-            accounts = db.C8CAccounts(scope);
-            if (!accounts || (owner != UINT32_MAX && owner >= accounts))
-                throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected an issued C8P1 account");
-            SecureVector material(scope.begin(), scope.end());
-            material.insert(material.end(), seed.begin(), seed.end());
-            Send(CREATE, material, accounts);
-        }
-        const int start = c8p1::ActivationHeight();
-        Bytes input(48);
-        {
-            LOCK(cs_main);
-            tip = chainActive.Tip();
-            if (!c8p1::Indexed(tip))
-                throw JSONRPCError(RPC_WALLET_ERROR, "C8P1 is inactive");
-            CheckChain();
-            target = tip->nHeight;
-            const auto& parent = chainActive[start - 1]->GetBlockHash();
-            std::copy(parent.begin(), parent.end(), input.begin());
-        }
-        WriteLE32(input.data() + 32, depth);
-        WriteLE32(input.data() + 36, owner);
-        WriteLE64(input.data() + 40, amount);
-        Send(BEGIN_ARCHIVE, input);
-        const auto& hash = tip->GetBlockHash();
-        const Bytes end(hash.begin(), hash.end());
-        std::optional<unsigned int> firstRevision;
-        do {
-            scanned = start - 1;
-            if (resumable) {
-                Discover(false);
-            } else {
-                for (int h = start; h <= target; ++h) ReadPage(h);
-            }
-            Pending();
-            if (following) {
-                LOCK(cs_main);
-                CheckChain();
-            }
-            if (firstRevision && *firstRevision != revision)
-                throw JSONRPCError(RPC_WALLET_ERROR, "C8P1 mempool changed, retry archival recovery");
-            firstRevision = revision;
-            Send(FINISH_WINDOW, end, target);
-        } while (!call.length);
-        UniValue response;
-        if (!response.read(std::string(call.output, call.output + call.length)))
-            throw JSONRPCError(RPC_WALLET_ERROR, "Invalid C8P1 archive result");
-        LOCK2(cs_main, wallet.cs_wallet);
-        Check();
-        CheckChain();
-        EnsureWalletIsUnlocked(&wallet);
-        CWalletDB db(wallet.GetDBHandle(), "r");
-        if (accounts != db.C8CAccounts(scope) || revision != mempool.GetTransactionsUpdated())
-            throw JSONRPCError(RPC_WALLET_ERROR, "C8P1 wallet or mempool changed, retry archival recovery");
-        response.pushKV("archive", UniValue(true));
-        return response;
-    }
-
-public:
     // Locate the first checkpoint containing a zero-based leaf position.
     // Heights with no new commitments are common. Release cs_main between
     // probes and require the same verified active tip on every read.
@@ -793,7 +513,7 @@ public:
         }
         WriteLE64(request.data() + 32, amount);
         request[40] = withdraw;
-        indexedPaths = gArgs.GetBoolArg("-c8pindexedpaths", true) && gArgs.GetBoolArg("-c8pincremental", true);
+        indexedPaths = true;
         Send(indexedPaths ? BEGIN_INDEXED_PATHS : BEGIN_PATHS, request, account);
         if (!call.length) return;
         rebuilding = true;
@@ -829,21 +549,18 @@ public:
 
     UniValue Recover(Mode mode)
     {
-        return CatchUp([&] { return Run(mode); });
+        return Run(mode);
     }
 
-    UniValue Run(Mode mode, CAmount exact = 0, uint32_t owner = 0)
+    UniValue Run(Mode mode, CAmount exact = 0, uint32_t owner = 0,
+                 const PaymentIntent* retry = nullptr)
     {
         const bool paths = mode == Mode::Send || mode == Mode::Withdraw;
-        bool full = paths || mode == Mode::Full;
-        const bool incremental = gArgs.GetBoolArg("-c8pincremental", true);
-        const bool segmented = incremental && gArgs.GetBoolArg("-c8psegments", true);
-        bool cursor = segmented && gArgs.GetBoolArg("-c8pcursor", true);
+        const bool full = mode == Mode::Full;
         bool hasDirectory = false;
         bool hasCursor = false, migrate = false;
         Bytes binding;
         c8p::Snapshot snapshot;
-        if (incremental && paths) full = false;
         bool restoredPaths = false;
         CWalletDB::C8CJournal journal;
         bool existing;
@@ -860,17 +577,22 @@ public:
             SecureVector material(scope.begin(), scope.end());
             material.insert(material.end(), seed.begin(), seed.end());
             Send(CREATE, material, accounts);
-            if (segmented && depositPublish) Send(DEFER_EDGES, Bytes{});
+            if (retry) {
+                // Use the authenticated wallet record, never caller-provided note IDs.
+                const PaymentIntent::Sources prior{CTransaction(retry->latest)};
+                Bytes retryBinding{prior.row.front()};
+                for (const auto& source : prior.inputs)
+                    retryBinding.insert(retryBinding.end(), source.second.begin(), source.second.end());
+                Send(PIN_PAYMENT, retryBinding);
+            }
+            if (depositPublish) Send(DEFER_EDGES, Bytes{});
             hasDirectory = existing && (journal.second.first & c8p::PAGED);
             if (hasDirectory) {
                 journal.second.first &= ~c8p::PAGED;
-                cursor = true;
             }
-            paged = hasDirectory || (cursor && gArgs.GetBoolArg("-c8pnotes", true));
             nextReceipt = wallet.c8pNextReceipt;
-            snapshot.protect = paged;
             const auto& encrypted = journal.second.second;
-            if (cursor && !full && existing && accounts == journal.second.first && encrypted.size() >= 28) {
+            if (!full && existing && accounts == journal.second.first && encrypted.size() >= 28) {
                 const size_t offset = hasDirectory ? 4 : 0;
                 binding.assign(encrypted.begin() + offset, encrypted.begin() + offset + 12);
                 binding.insert(binding.end(), encrypted.end() - 16, encrypted.end());
@@ -897,8 +619,6 @@ public:
                 throw JSONRPCError(RPC_WALLET_ERROR, C8_IPA_MARKER " is inactive");
             CheckChain();
             target = tip->nHeight;
-            if (refreshTip && (tip != refreshTip || accounts != refreshAccounts))
-                throw JSONRPCError(RPC_WALLET_ERROR, "C8P1 wallet or chain changed during deposit refresh");
             const auto saved = journal.first.first;
             if (!full && existing && accounts == journal.second.first && saved >= start &&
                 saved <= target && chainActive[saved]->GetBlockHash() == journal.first.second) {
@@ -906,12 +626,6 @@ public:
                 start = saved + 1;
             }
             const auto* prior = chainActive[start - 1];
-            // Never repeat a cold wallet restore inside a single FIFO turn.
-            if (!reuse) {
-                canRefresh = false;
-                if (refreshTip)
-                    throw JSONRPCError(RPC_WALLET_ERROR, "C8P1 deposit refresh requires a current journal");
-            }
             const auto& hash = prior->GetBlockHash();
             parent.assign(hash.begin(), hash.end());
             if (reuse) Checkpoint(parent, prior);
@@ -928,14 +642,12 @@ public:
         // just the selected paths. START still verifies the full checkpoint.
         const bool pastCache = reuse && parent.size() == 32 + c8p1::CHECKPOINT_SIZE &&
                                ReadLE64(parent.data() + 32 + 4) > c8p::MAX_LEAVES;
-        if (incremental && reuse && !pastCache && (paths || start <= target)) {
+        if (reuse && !pastCache && (paths || start <= target)) {
             Bytes saved;
             bool parts = false, streamed = false;
             const auto read = [&](CWalletDB& db) {
-                if (segmented) {
-                    saved.assign(parent.begin() + 32, parent.end());
-                    parts = ReadSegments(db, saved, streamed);
-                }
+                saved.assign(parent.begin() + 32, parent.end());
+                parts = ReadSegments(db, saved, streamed);
                 if (!parts) {
                     saved.clear();
                     if (!db.ReadC8P(scope, c8p::Record::Legacy, saved)) saved.clear();
@@ -949,7 +661,7 @@ public:
             {
                 LOCK(wallet.cs_wallet);
                 EnsureWalletIsUnlocked(&wallet);
-                if (depositBatch && segmented) {
+                if (depositBatch) {
                     reader.emplace(wallet.GetDBHandle(), "r");
                 } else {
                     CWalletDB db(wallet.GetDBHandle(), depositReads ? "r" : "r+");
@@ -969,7 +681,7 @@ public:
                 saved.insert(saved.end(), parent.begin() + 32, parent.end());
                 Send(LOAD_PATHS, saved);
                 restoredPaths = call.length == 1;
-                migrate = segmented && restoredPaths;
+                migrate = restoredPaths;
             }
             if (!restoredPaths && paths) {
                 // Older wallets and stale or damaged caches replay once.
@@ -982,18 +694,7 @@ public:
                 parent.assign(hash.begin(), hash.end());
             }
         }
-        bool buildPaths = !reuse && (incremental || paths);
-        if (!reuse && resumable) {
-            // Avoid constructing a million leaves only to discard the
-            // entire cache before the scan completes.
-            LOCK(cs_main);
-            CheckChain();
-            c8p1::Record record;
-            c8p1::Totals totals;
-            if (!c8p1::Load(tip, record) || !totals.Read(record.state))
-                throw JSONRPCError(RPC_DATABASE_ERROR, "C8P1 discovery checkpoint unavailable");
-            buildPaths = totals.leaves <= c8p::MAX_LEAVES;
-        }
+        bool buildPaths = !reuse;
         if (hasDirectory) {
             Send(READ_DIRECTORY, journal.second.second, reuse);
             LoadReceipts();
@@ -1011,68 +712,49 @@ public:
         } else if (existing) {
             Send(RESTORE, journal.second.second, reuse);
         }
-        if (cursor && reuse) Send(RESUME_JOURNAL, Bytes{}, hasCursor);
+        if (reuse) Send(RESUME_JOURNAL, Bytes{}, hasCursor);
         Send(START, parent, buildPaths);
         scanned = start - 1;
-        if (!reuse && resumable) Discover(mode == Mode::Full);
-        else
-        {
-            for (int height = start; height <= target; ++height) ReadPage(height);
-        }
-        if (start <= target) FollowTail();
+        for (int height = start; height <= target; ++height) ReadPage(height);
         Check();
         const auto& hash = tip->GetBlockHash();
         const Bytes tipBytes(hash.begin(), hash.end());
         journal.first = std::make_pair(target.load(), hash);
         journal.second.first = accounts;
         bool changed;
-        if (paged) {
-            // Persist only confirmed receipts. Reservations and unconfirmed
-            // deliveries are reconstructed locally from this mempool view.
-            Send(SAVE_RECEIPTS, tipBytes, target);
-            changed = call.length != 0;
-            if (changed && !snapshot.SetReceipts(call.output, call.length, journal.second.second))
-                throw JSONRPCError(RPC_DATABASE_ERROR, "Invalid C8P1 receipt batch");
-            if (changed && !snapshot.notes.Prepare(sparse ? ReceiptInventory() : c8p::Inventory{},
-                    snapshot.receipts, [&](uint32_t id, Bytes& data) {
-                        return ReadLocal(c8p::Record::Receipts, id, data);
-                    }))
-                throw JSONRPCError(RPC_DATABASE_ERROR, "C8P1 receipt stripe damaged, use rescanprivatewallet check");
-            journal.second.first |= c8p::PAGED;
-            Pending();
-            Check();
-            if (sparse && mode == Mode::Send) {
-                Bytes selection(8);
-                WriteLE64(selection.data(), exact);
-                Send(PLAN_REMAINDER, selection, owner);
-                LoadReceipts();
-            }
-            Send(SEAL_RECEIPTS, tipBytes, target);
-        } else
-        {
-            Pending();
-            Check();
-            Op finish = FINISH;
-            if (cursor && reuse) finish = FINISH_SEGMENTED;
-            Send(finish, tipBytes, target);
-            changed = call.length != 0;
-            if (changed) journal.second.second.assign(call.output, call.output + call.length);
+        // Persist only confirmed receipts. Reservations and unconfirmed
+        // deliveries are reconstructed locally from this mempool view.
+        Send(SAVE_RECEIPTS, tipBytes, target);
+        changed = call.length != 0;
+        if (changed && !snapshot.SetReceipts(call.output, call.length, journal.second.second))
+            throw JSONRPCError(RPC_DATABASE_ERROR, "Invalid C8P1 receipt batch");
+        if (changed && !snapshot.notes.Prepare(sparse ? ReceiptInventory() : c8p::Inventory{},
+                snapshot.receipts, [&](uint32_t id, Bytes& data) {
+                    return ReadLocal(c8p::Record::Receipts, id, data);
+                }))
+            throw JSONRPCError(RPC_DATABASE_ERROR, "C8P1 receipt stripe damaged, use rescanprivatewallet check");
+        journal.second.first |= c8p::PAGED;
+        Pending();
+        Check();
+        if (sparse && mode == Mode::Send && !retry) {
+            Bytes selection(8);
+            WriteLE64(selection.data(), exact);
+            Send(PLAN_REMAINDER, selection, owner);
+            LoadReceipts();
         }
-        if (cursor && reuse && !changed && start <= target) {
+        Send(SEAL_RECEIPTS, tipBytes, target);
+        if (reuse && !changed && start <= target) {
             Send(WRITE_CURSOR, binding);
             snapshot.cursor.assign(call.output, call.output + call.length);
         }
-        const bool savePaths = incremental && (buildPaths || migrate || (restoredPaths && start <= target));
+        const bool savePaths = buildPaths || migrate || (restoredPaths && start <= target);
         if (savePaths) {
-            if (segmented) Send(SAVE_SEGMENTS, parent, depositEdge);
-            else Send(SAVE_PATHS, parent, reuse);
+            Send(SAVE_SEGMENTS, parent, depositEdge);
             snapshot.data = call.output;
             snapshot.size = call.length;
         }
         LOCK(cs_main);
-        if (following) CheckChain();
         if (revision != mempool.GetTransactionsUpdated()) {
-            RefreshIfEligible();
             throw JSONRPCError(RPC_WALLET_ERROR, C8_IPA_MARKER " mempool changed, retry the scan");
         }
         LOCK(wallet.cs_wallet);
@@ -1084,9 +766,9 @@ public:
         if (db.C8CAccounts(scope) != accounts)
             throw JSONRPCError(RPC_WALLET_ERROR, C8_IPA_MARKER " wallet or mempool changed, retry the scan");
         {
-            if (!snapshot.Publish(db, scope, changed ? &journal : nullptr, existing, segmented))
+            if (!snapshot.Publish(db, scope, changed ? &journal : nullptr, existing))
                 throw JSONRPCError(RPC_DATABASE_ERROR, "C8P1 wallet snapshot update failed");
-            if (savePaths && segmented && depositPublish) {
+            if (savePaths && depositPublish) {
                 // Publish consumed the borrowed Rust batch. Only now may
                 // the next call release it and replace the old cache entry.
                 // Cache admission is best effort after database success.
@@ -1102,42 +784,12 @@ public:
 
     void BeginDeposit()
     {
-        depositReads = gArgs.GetBoolArg("-c8pdepositreads", false);
-        depositEdge = gArgs.GetBoolArg("-c8pdepositedge", false);
-        depositPublish = depositEdge && gArgs.GetBoolArg("-c8pedgepublish", false);
-        depositStream = depositEdge && gArgs.GetBoolArg("-c8pdepositstream", false);
-        if (depositStream && depositReads)
-            depositBatch = gArgs.GetArg("-c8pdepositbatch", 0);
-    }
-
-    UniValue QueuedDeposit(const COutPoint& point, CAmount amount, CAmount fee, uint32_t account)
-    {
-        // Keep the original FIFO ticket, cancellation flag and client monitor.
-        // One replacement attempt is the absolute limit, even under heavy churn.
-        canRefresh = monitorClient;
-        try {
-            Run(Mode::Resume);
-            return Payment(point, amount, fee, account, 1, "");
-        } catch (const StaleDeposit& stale) {
-            canRefresh = false;
-            refreshTip = stale.next;
-            refreshAccounts = accounts;
-        }
-        // Discard the Rust scan and any proof. Reload the latest authenticated
-        // journal and reconstruct all pending entries using the original input.
-        Check();
-        Send(DROP, Bytes{});
-        call = WalletCall{};
-        tip = nullptr;
-        revision = accounts = audited = nextReceipt = 0;
-        paged = sparse = false;
-        scanned = target = -1;
-        Run(Mode::Resume);
-        return Payment(point, amount, fee, account, 1, "");
+        depositReads = depositEdge = depositPublish = depositStream = true;
+        depositBatch = 16;
     }
 
     UniValue Payment(const COutPoint& point, CAmount amount, CAmount fee, uint32_t account,
-                     uint32_t op, const std::string& destination)
+                     uint32_t op, const std::string& destination, PaymentIntent* retry = nullptr)
     {
         if (account >= accounts)
             throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown " C8_IPA_MARKER " account");
@@ -1182,6 +834,8 @@ public:
         Send(PROVE, descriptor, op, account);
         proving = false;
         Check();
+        if (!call.length && retry)
+            throw JSONRPCError(RPC_WALLET_ERROR, "Original payment notes unavailable. Reconcile this payment before taking further action");
         if (!call.length)
             throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "No available " C8_IPA_MARKER " notes covering the net amount plus fee in one action");
         const std::string marker = c8p1::Settings().Marker();
@@ -1202,16 +856,26 @@ public:
         CheckChain();
         Check();
         if (mempool.GetTransactionsUpdated() != revision) {
-            RefreshIfEligible();
             throw JSONRPCError(RPC_WALLET_ERROR, C8_IPA_MARKER " mempool changed, retry the payment");
         }
-        canRefresh = false;
         {
             LOCK(wallet.cs_wallet);
             EnsureWalletIsUnlocked(&wallet);
             if (op == 1 && (wallet.IsLockedCoin(point.hash, point.n) || wallet.IsSpent(point.hash, point.n) ||
                 !wallet.SignTransaction(tx)))
                 throw JSONRPCError(RPC_WALLET_ERROR, C8_IPA_MARKER " funding input unavailable for signing");
+            if (op != 1) {
+                if (retry) {
+                    retry->Save(wallet, tx);
+                } else {
+                    PaymentIntent intent;
+                    intent.amount = amount;
+                    intent.fee = fee;
+                    intent.account = account;
+                    intent.destination = destination;
+                    intent.Save(wallet, tx);
+                }
+            }
         }
         JSONRPCRequest submit;
         submit.params = UniValue(UniValue::VARR);
@@ -1224,13 +888,12 @@ public:
     {
         LOCK(wallet.cs_wallet);
         EnsureWalletIsUnlocked(&wallet);
-        if (paged && !list) {
+        if (!list) {
             Bytes owner(4);
             WriteLE32(owner.data(), second);
             Send(RECEIPT_SUMMARY, owner, first);
-        } else
-        {
-            Send(list ? LIST : BALANCE, Bytes(), first, second);
+        } else {
+            Send(LIST, Bytes(), first, second);
         }
         UniValue out;
         if (!out.read(std::string(call.output, call.output + call.length)))

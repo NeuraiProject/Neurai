@@ -160,6 +160,18 @@ impl Session {
     // Empty input requests history, depth-sensitive balances or general
     // sends, where the complete selection order must remain available.
     pub fn plan_receipts(&self, data: &[u8], account: u32) -> Option<Vec<u8>> {
+        if let Some((_, first, second)) = self.retry_inputs {
+            // A new exact-value receipt must not hide an older split or join.
+            // Missing pages can still be supplied by the subsequent block scan.
+            let j = &self.extra.journal;
+            let mut buckets = vec![self.bucket(&first), self.bucket(&second)];
+            buckets.sort_unstable();
+            buckets.dedup();
+            return Some(buckets.into_iter()
+                .filter(|id| j.pages.contains_key(id) && !j.loaded.contains(id))
+                .flat_map(u32::to_le_bytes)
+                .collect());
+        }
         let bits = if data.is_empty() {
             None
         } else {

@@ -438,17 +438,6 @@ CDB::CDB(CWalletDBWrapper& dbw, const char* pszMode, bool fFlushOnCloseIn) : pdb
                 }
             }
 
-#ifdef ENABLE_C8P1
-            // DB_CREATE also opens existing databases. Only set a page size on
-            // exclusive creation, never on a reopen, a backup or a mock handle.
-            if (!fMockDb && fCreate && gArgs.IsArgSet("-c8cwalletpagekib") &&
-                c8c::IsolatedWallet() && !fs::exists(GetDataDir() / strFilename)) {
-                nFlags |= DB_EXCL;
-                const auto bytes = gArgs.GetArg("-c8cwalletpagekib", 0) * 1024;
-                if (pdb_temp->set_pagesize(bytes) != 0)
-                    throw std::runtime_error("CDB: Cannot set the new " C8_IPA_MARKER " wallet page size");
-            }
-#endif
             ret = pdb_temp->open(nullptr,                             // Txn pointer
                             fMockDb ? nullptr : strFilename.c_str(),  // Filename
                             fMockDb ? strFilename.c_str() : "main",   // Logical db name

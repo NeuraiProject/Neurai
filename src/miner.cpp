@@ -7,6 +7,7 @@
 #include "miner.h"
 #ifdef ENABLE_C8P1
 #include "reserve.h"
+#include "pending.h"
 #include "work.h"
 #endif
 
@@ -468,6 +469,36 @@ void BlockAssembler::addPackageTxs(int &nPackagesSelected, int &nDescendantsUpda
     // Keep track of entries that failed inclusion, to avoid duplicate work
     CTxMemPool::setEntries failedTx;
 
+#ifdef ENABLE_C8P1
+    // Use local entry height only for mining on the isolated network.
+    // The existing fee floor, ancestor checks and block validation still apply.
+    const bool useAge = gArgs.GetBoolArg("-c8pminingage", false);
+    std::vector<CTxMemPool::txiter> waiting;
+    const auto standalonePool = [](CTxMemPool::txiter it) {
+        if (it->GetCountWithAncestors() != 1 ||
+            it->GetCountWithDescendants() != 1) return false;
+        return c8p1::Pending().Rows().count(it->GetTx().GetHash()) != 0;
+    };
+    // A withdrawal can fund transparent payments. Evaluate the parent
+    // individually and leave descendants to normal package selection.
+    if (useAge && nHeight > 1 && c8p1::Enabled(nHeight) && !c8p1::RecheckIncomplete()) {
+        for (const auto& item : c8p1::Pending().Rows()) {
+            auto it = mempool.mapTx.find(item.first);
+            if (it == mempool.mapTx.end() || it->GetHeight() >= unsigned(nHeight - 1) ||
+                it->GetCountWithAncestors() != 1 ||
+                (it->GetCountWithDescendants() != 1 && !IsC8P2Spend(it->GetTx())) ||
+                it->GetModFeesWithAncestors() <
+                    blockMinFeeRate.GetFee(it->GetSizeWithAncestors())) continue;
+            waiting.push_back(it);
+        }
+        std::sort(waiting.begin(), waiting.end(), [](const auto& a, const auto& b) {
+            if (a->GetHeight() != b->GetHeight()) return a->GetHeight() < b->GetHeight();
+            return CompareTxMemPoolEntryByAncestorFee()(*a, *b);
+        });
+    }
+    auto nextWaiting = waiting.cbegin();
+#endif
+
     // Start by adding all descendants of previously added txs to mapModifiedTx
     // and modifying them for their already included ancestors
     UpdatePackagesForAdded(inBlock, mapModifiedTx);
@@ -511,8 +542,21 @@ void BlockAssembler::addPackageTxs(int &nPackagesSelected, int &nDescendantsUpda
                 fUsingModified = true;
             } else {
                 // Either no entry in mapModifiedTx, or it's worse than mapTx.
-                // Increment mi for the next loop iteration.
-                ++mi;
+#ifdef ENABLE_C8P1
+                // Only substitute at the position of a standalone pool entry.
+                // Keep the original cursor if we select another entry.
+                while (nextWaiting != waiting.cend() &&
+                       SkipMapTxEntry(*nextWaiting, mapModifiedTx, failedTx))
+                    ++nextWaiting;
+                if (nextWaiting != waiting.cend() && standalonePool(iter)) {
+                    const auto chosen = *nextWaiting++;
+                    if (chosen == iter) ++mi;
+                    iter = chosen;
+                } else
+#endif
+                {
+                    ++mi;
+                }
             }
         }
 

@@ -4,7 +4,6 @@
 #define NEURAI_C8C_WALLET_HISTORY_IMPL_H
 #include "../../core/native/ipa_profile.h"
 #include "wallet_history.h"
-#include "wallet_record.h"
 #include "wallet_layout.h"
 #include <chainparams.h>
 #include <crypto/common.h>
@@ -19,12 +18,6 @@
 namespace c8c {
 namespace {
 constexpr size_t SCRIPT_BYTES = c8ipa::ROW[1] + 8;
-
-const std::string& RecordReader()
-{
-    static const std::string mode = gArgs.GetArg("-c8cwalletrecord", "standard");
-    return mode;
-}
 
 // Only the no-witness, final, single-output deposit shape can use the
 // metadata shortcuts. All other transactions retain ordinary ownership.
@@ -97,7 +90,6 @@ CTransactionRef HistoryRef::Read() const
     if (!db) throw std::runtime_error(C8_IPA_MARKER " wallet database closed");
     const auto key = std::make_pair(std::string("tx"), deposit->id);
     CWalletTx saved;
-    bool fallback = false;
     bool success;
 #ifdef ENABLE_C8P1_SQLITE
     if (db->sqlite) {
@@ -106,14 +98,8 @@ CTransactionRef HistoryRef::Read() const
     } else
 #endif
     {
-        WalletRecordReader reader(*db);
-        if (RecordReader() == "buffer") {
-            success = reader.ReadBuffered(key, saved, fallback);
-        } else if (RecordReader() == "view") {
-            success = reader.ReadView(key, saved);
-        } else {
-            success = reader.Read(key, saved);
-        }
+        CDB reader(*db, "r", false);
+        success = reader.Read(key, saved);
     }
     // Read the original record, including metadata, through the ordinary
     // deserializer. The txid commits to all bytes for this non-witness shape.

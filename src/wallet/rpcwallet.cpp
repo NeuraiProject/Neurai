@@ -31,7 +31,6 @@
 #include "wallet/walletdb.h"
 #ifdef ENABLE_C8P1
 #include <wallet_layout.h>
-#include <wallet_readers.h>
 #include <wallet_scan.h>
 #include <array>
 #endif
@@ -193,7 +192,7 @@ static UniValue C8CPayment(const JSONRPCRequest& request, uint32_t op)
             "Fees are 10000000, 20000000, 40000000, 80000000 or 160000000 base units. Only deposits need a confirmed P2PKH input worth amount plus fee.\n"
             "Recipients get the requested net amount. The default account is zero. Sends use an exact note, "
             "a split or a two-note join. Withdrawals need an exact note covering amount plus fee.\n"
-            "Returns the transaction ID. Check wallet history before repeating an interrupted request.\n");
+            "Returns the transaction ID. Check getprivatepayment after an interrupted send or withdrawal.\n");
     }
     COutPoint point;
     if (op == 1) {
@@ -210,17 +209,87 @@ static UniValue C8CPayment(const JSONRPCRequest& request, uint32_t op)
     const auto account = C8CNumber(params, required, 0, 63);
     c8c::Scan scan(*wallet);
     scan.AwaitPayment();
-    if (op == 3 && gArgs.GetBoolArg("-c8parchive", false)) {
-        scan.Archive(1, account, amount + fee);
-        return scan.Payment(point, amount, fee, account, op, params[2].get_str());
-    }
     if (op == 1) scan.BeginDeposit();
-    if (op == 1 && gArgs.GetBoolArg("-c8pdepositrefresh", false))
-        return scan.QueuedDeposit(point, amount, fee, account);
     using Mode = c8c::Scan::Mode;
     if (op == 1) scan.Run(Mode::Resume);
     else scan.Run(op == 2 ? Mode::Send : Mode::Withdraw, amount + fee, account);
     return scan.Payment(point, amount, fee, account, op, op == 1 ? "" : params[2].get_str());
+}
+
+static uint256 PaymentHash(const UniValue& value)
+{
+    if (!value.isStr() || value.get_str().size() != 64 || !IsHex(value.get_str()) || uint256S(value.get_str()).IsNull())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected a nonzero 32-byte hash");
+    return uint256S(value.get_str());
+}
+
+static UniValue getprivatepayment(const JSONRPCRequest& request)
+{
+    auto* wallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
+    if (request.fHelp || request.params.size() > 1)
+        throw std::runtime_error("getprivatepayment ( original_txid )\n"
+            "Inspect an outgoing C8P2 payment. Defaults to the last saved payment. Requires an unlocked wallet.\n"
+            "Returns the recipient, net amount and fee in base units, account, attempt count, state and review tip.\n"
+            "A spent result can mean a later attempt is missing from this backup. Verify settlement before paying again.\n");
+    LOCK(cs_main);
+    LOCK(wallet->cs_wallet);
+    const auto intent = c8c::PaymentIntent::Load(*wallet, request.params.size() == 0 ? uint256() : PaymentHash(request.params[0]));
+    uint256 settled;
+    const auto state = intent.State(settled);
+    UniValue out(UniValue::VOBJ);
+    out.push_back(Pair("original", intent.attempts.front().GetHex()));
+    out.push_back(Pair("current", intent.attempts.back().GetHex()));
+    out.push_back(Pair("attempts", static_cast<int>(intent.attempts.size())));
+    out.push_back(Pair("tip", chainActive.Tip()->GetBlockHash().GetHex()));
+    out.push_back(Pair("status", state));
+    if (state == "spent")
+        out.push_back(Pair("warning", "An older backup may lack the confirmed attempt. Verify settlement before making another payment."));
+    if (!settled.IsNull()) out.push_back(Pair("settled", settled.GetHex()));
+    out.push_back(Pair("destination", intent.destination));
+    out.push_back(Pair("amount", intent.amount));
+    out.push_back(Pair("fee", intent.fee));
+    out.push_back(Pair("account", static_cast<int>(intent.account)));
+    out.push_back(Pair("kind", static_cast<int>(c8c::PaymentIntent::Sources(CTransaction(intent.latest)).row.front())));
+    return out;
+}
+
+static UniValue retryprivatepayment(const JSONRPCRequest& request)
+{
+    auto* wallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
+    const auto& params = request.params;
+    if (request.fHelp || params.size() != 4)
+        throw std::runtime_error("retryprivatepayment original_txid current_txid tip action\n"
+            "Approve one outgoing C8P2 payment after reviewing getprivatepayment. Use relay for an absent\n"
+            "transaction or reprove for an expired anchor. The same notes, recipient, amount and fee are required.\n");
+    const auto original = PaymentHash(params[0]), current = PaymentHash(params[1]), tip = PaymentHash(params[2]);
+    const auto action = params[3].get_str();
+    c8c::Scan scan(*wallet);
+    scan.AwaitPayment();
+    c8c::PaymentIntent intent;
+    {
+        LOCK(cs_main);
+        {
+            LOCK(wallet->cs_wallet);
+            intent = c8c::PaymentIntent::Load(*wallet, original);
+        }
+        if (intent.attempts.back() != current)
+            throw JSONRPCError(RPC_WALLET_ERROR, "Review the latest private payment attempt");
+        intent.approval = tip;
+        intent.CheckApproval(action);
+        if (action == "relay") {
+            JSONRPCRequest submit;
+            submit.params = UniValue(UniValue::VARR);
+            submit.params.push_back(EncodeHexTx(CTransaction(intent.latest)));
+            return sendrawtransaction(submit);
+        }
+    }
+    const bool withdraw = c8c::PaymentIntent::Sources(CTransaction(intent.latest)).row.front() == 3;
+    using Mode = c8c::Scan::Mode;
+    scan.Run(withdraw ? Mode::Withdraw : Mode::Send, intent.amount + intent.fee, intent.account, &intent);
+    return scan.Payment(COutPoint(), intent.amount, intent.fee, intent.account,
+                        withdraw ? 3 : 2, intent.destination, &intent);
 }
 
 static UniValue privatedeposit(const JSONRPCRequest& request) { return C8CPayment(request, 1); }
@@ -238,7 +307,6 @@ static UniValue getprivatebalance(const JSONRPCRequest& request)
     const auto depth = C8CNumber(request.params, 0, 1, INT_MAX);
     const auto account = C8CNumber(request.params, 1, UINT32_MAX, 63);
     c8c::Scan scan(*wallet);
-    if (gArgs.GetBoolArg("-c8parchive", false)) return scan.Archive(depth, account);
     scan.Recover(depth > 1 ? c8c::Scan::Mode::History : c8c::Scan::Mode::Balance);
     return scan.View(false, depth, account);
 }
@@ -303,9 +371,8 @@ static UniValue rescanprivatewallet(const JSONRPCRequest& request)
         throw std::runtime_error("rescanprivatewallet ( \"mode\" )\n"
             C8_IPA_MARKER " " C8C_NETWORK_LABEL " wallet scan. Use start (default) for a full scan, resume for the last complete snapshot, status or abort.\n"
             "Use check to inspect the saved paged journal and witnesses, or repair to restore recoverable records and refresh parity.\n"
-            "With -c8presume=1 and incremental mode, resume can reuse encrypted block intervals during cold recovery. Start always reads the blocks.\n"
-            "Read-only recovery can follow verified extensions within a bounded catch-up window. A detached tip requires a new scan.\n"
-            "With -c8ppaymentqueue=1, status reports queue_position for this wallet (1 is next, 0 is not waiting). Use abort to cancel a waiting payment.\n"
+            "Start always reads the blocks. Retry a scan after a tip change.\n"
+            "The payment queue is enabled. The status command reports queue_position for this wallet (1 is next, 0 is not waiting). Use abort to cancel a waiting payment.\n"
             );
     if (request.params.size() && !request.params[0].isStr())
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected a scan mode");
@@ -2435,17 +2502,6 @@ UniValue listsinceblock(const JSONRPCRequest& request)
     return ret;
 }
 
-#ifdef ENABLE_C8P1
-static c8c::WalletReaders* DeferredReaders()
-{
-    // WalletParameterInteraction checked the range before RPC startup.
-    static const bool enabled = gArgs.IsArgSet("-c8cwalletreaders");
-    if (!enabled) return nullptr;
-    static c8c::WalletReaders readers(static_cast<int>(gArgs.GetArg("-c8cwalletreaders", 0)));
-    return &readers;
-}
-#endif
-
 UniValue gettransaction(const JSONRPCRequest& request)
 {
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -2534,12 +2590,7 @@ UniValue gettransaction(const JSONRPCRequest& request)
     CTransactionRef body;
     std::string encoded;
     if (locator.Deferred()) {
-        if (auto* readers = DeferredReaders()) {
-            c8c::WalletReaders::Permit permit(*readers);
-            body = locator.Read();
-        } else {
-            body = locator.Read();
-        }
+        body = locator.Read();
         encoded = c8c::EncodeHistoryHex(*body, RPCSerializationFlags());
     }
     LOCK2(cs_main, pwallet->cs_wallet);
@@ -3885,6 +3936,8 @@ static const CRPCCommand commands[] =
 #ifdef ENABLE_C8P1
     { "wallet",             "getnewprivateaddress",     &getnewprivateaddress,     {} },
     { "wallet",             "privatedeposit",           &privatedeposit,           {"txid", "vout", "amount", "fee", "account"} },
+    { "wallet",             "getprivatepayment",        &getprivatepayment,        {"original_txid"} },
+    { "wallet",             "retryprivatepayment",      &retryprivatepayment,      {"original_txid", "current_txid", "tip", "action"} },
     { "wallet",             "privatesend",              &privatesend,              {"amount", "fee", "recipient", "account"} },
     { "wallet",             "privatewithdraw",          &privatewithdraw,          {"amount", "fee", "destination", "account"} },
     { "wallet",             "getprivatebalance",        &getprivatebalance,        {"minconf", "account"} },

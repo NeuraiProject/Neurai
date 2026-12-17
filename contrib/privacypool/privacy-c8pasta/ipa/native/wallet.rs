@@ -122,6 +122,8 @@ pub struct Session {
     recovered: Vec<(u64, Path)>,
     tip: Id,
     height: u32,
+    // Bound once per scan from a wallet-authenticated outgoing transaction.
+    retry_inputs: Option<(Kind, Id, Id)>,
     notes: BTreeMap<Id, Entry>,
     // Retain disconnected receipts separately. They have no spendable value.
     old: BTreeMap<Id, Entry>,
@@ -152,6 +154,7 @@ impl Session {
             recovered: Vec::new(),
             tip: EMPTY,
             height: u32::from_le_bytes(network[32..].try_into().ok()?).checked_sub(1)?,
+            retry_inputs: None,
             notes: BTreeMap::new(),
             old: BTreeMap::new(),
             sealed: false,
@@ -536,9 +539,52 @@ impl Session {
         (root == self.tree.root()).then_some((note, path))
     }
 
+    pub fn pin_payment(&mut self, mut bytes: &[u8]) -> Option<Vec<u8>> {
+        if self.sealed || self.retry_inputs.is_some() {
+            return None;
+        }
+        let kind = match take::<1>(&mut bytes)?[0] {
+            2 => Kind::Transfer,
+            3 => Kind::Withdrawal,
+            4 => Kind::Split,
+            5 => Kind::Join,
+            _ => return None,
+        };
+        let first = take::<32>(&mut bytes)?;
+        let second = if kind == Kind::Join {
+            let other = take::<32>(&mut bytes)?;
+            if other == first {
+                return None;
+            }
+            other
+        } else {
+            first
+        };
+        if !bytes.is_empty() {
+            return None;
+        }
+        self.retry_inputs = Some((kind, first, second));
+        Some(Vec::new())
+    }
+
     // One action only. Never publish an intermediate consolidation or a
     // partial withdrawal without another explicit RPC and funding input.
     fn select(&self, owner: u32, amount: u64, withdrawal: bool) -> Option<(Kind, Id, Id)> {
+        // Both path replay and proving must use exactly the same notes. Never
+        // fall back to ordinary selection when a previously approved note is
+        // missing, reserved or spent. The prover checks the opened amounts.
+        if let Some((kind, first, second)) = self.retry_inputs {
+            if withdrawal != (kind == Kind::Withdrawal) {
+                return None;
+            }
+            for nf in [first, second] {
+                let note = self.notes.get(&nf)?;
+                if note.account != owner || note.status() != "confirmed" {
+                    return None;
+                }
+            }
+            return Some((kind, first, second));
+        }
         let mut larger: Option<(u64, Id)> = None;
         let mut smaller = BTreeMap::new();
         let mut pair = None;

@@ -6012,9 +6012,7 @@ CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
         if (!c8c::IsolatedWallet() || !walletFile.ends_with(".sqlite")) return nullptr;
         try {
             const auto path = (GetDataDir() / walletFile).string();
-            dbw->sqlite = std::make_shared<c8c::sql::Database>(path,
-                gArgs.GetArg("-c8csqlitewalpages", int64_t{1000}), gArgs.GetArg("-c8csqlitecachemib", int64_t{16}),
-                gArgs.GetBoolArg("-c8csqliteasynccheckpoint", false));
+            dbw->sqlite = std::make_shared<c8c::sql::Database>(path, 1000, 16, false);
             encryptedSQLite = dbw->sqlite->CheckKeys(gArgs.GetBoolArg("-c8csqliteencrypt", false));
             c8c::sql::Batch init(*dbw->sqlite, true);
             uint8_t phase;

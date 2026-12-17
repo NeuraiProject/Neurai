@@ -289,7 +289,7 @@ static void http_request_cb(struct evhttp_request* req, void* arg)
     if (i != iend) {
         std::unique_ptr<HTTPWorkItem> item(new HTTPWorkItem(std::move(hreq), path, i->handler));
 #if defined(ENABLE_C8P1) && defined(__linux__)
-        if (gArgs.GetBoolArg("-c8ppaymentqueue", false)) {
+        if (gArgs.GetBoolArg("-c8cwallet", false)) {
             auto* connection = evhttp_request_get_connection(req);
             auto* stream = connection ? evhttp_connection_get_bufferevent(connection) : nullptr;
             item->client.Watch(stream ? bufferevent_getfd(stream) : -1);

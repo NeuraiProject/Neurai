@@ -4,6 +4,7 @@
 use ff::PrimeField;
 
 impl Paths {
+    #[cfg(test)]
     pub(crate) fn leaves_since(&self, first: usize) -> Option<&[Scalar]> {
         if !self.complete() {
             return None;

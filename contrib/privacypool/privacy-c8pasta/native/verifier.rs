@@ -23,6 +23,7 @@ fn wallet_input_limit(op: u32) -> usize {
     match op {
         2 => 72 + 189 * MAX_NOTES,  // whole journal
         20 => 28 + 189 * MAX_NOTES, // one receipt page
+        45 => 1 + 2 * 32, // original kind and one or two nullifiers
         12 => {
             // Checkpoint, manifest and ordered encrypted segments. No
             // individual wallet database record holds the complete tree.
@@ -51,6 +52,7 @@ mod wallet {
     include!("segments.rs");
     include!("journal.rs");
     include!("archive.rs");
+    #[cfg(test)]
     include!("discovery.rs");
 }
 
@@ -88,17 +90,11 @@ fn wallet_extension(
         31 => state.check_edge_batch(input, first),
         32 if input.is_empty() => state.defer_edges(),
         33 if input.is_empty() => state.publish_edge(&wallet::DEPOSIT_EDGES),
-        34 => state.begin_archive(input),
-        35 => state.archive_page(input, first == 1),
-        36 => state.finish_window(input, first),
         37 => state.begin_paths(input, first, false),
         38 => state.path_block(input),
         39 if input.is_empty() => state.finish_paths(),
         40 => state.begin_paths(input, first, true),
-        41 => state.begin_discovery(input),
-        42 => state.load_discovery(input),
-        43 => state.discover_block(input),
-        44 if input.is_empty() => state.save_discovery(),
+        45 => state.pin_payment(input),
         _ => None,
     }
 }

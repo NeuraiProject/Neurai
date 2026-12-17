@@ -60,6 +60,7 @@ public:
     bool WriteVersion(int version) { return Write(std::string("version"), version, true); }
     bool TxnBegin() { return sqlite ? sqlite->TxnBegin() : bdb->TxnBegin(); }
     bool TxnAbort() { return sqlite ? sqlite->TxnAbort() : bdb->TxnAbort(); }
+    bool CommitPayment() { return sqlite ? sqlite->TxnCommit() : bdb->CommitPayment(); }
     bool TxnCommit() { return sqlite ? sqlite->TxnCommit() : bdb->TxnCommit(); }
 
     std::unique_ptr<Cursor> GetCursor()

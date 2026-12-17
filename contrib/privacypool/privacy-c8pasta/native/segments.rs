@@ -81,8 +81,11 @@ struct EdgePublication {
 #[derive(Default)]
 pub(crate) struct Extension {
     journal: Journal,
+    #[cfg(test)]
     archive: Option<Archive>,
+    #[cfg(test)]
     discovery: Option<Discovery>,
+    #[cfg(test)]
     discovery_spent: u64,
     replay: Option<PathReplay>,
     // Only installed after all segments match the authenticated manifest.

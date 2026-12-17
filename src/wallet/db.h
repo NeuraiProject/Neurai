@@ -398,6 +398,17 @@ public:
         return true;
     }
 
+#ifdef ENABLE_C8P1
+    // A wallet must be able to recover the approved payment before relay.
+    bool CommitPayment()
+    {
+        if (!pdb || !activeTxn) return false;
+        auto* txn = activeTxn;
+        activeTxn = nullptr;
+        return txn->commit(DB_TXN_SYNC) == 0;
+    }
+#endif
+
     bool TxnCommit()
     {
         if (!pdb || !activeTxn)

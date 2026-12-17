@@ -68,33 +68,10 @@ std::string GetWalletHelpString(bool showDebug)
         strUsage += HelpMessageOpt("-c8cwallet=<n>", "Enable the isolated C8P2 wallet (default 0).");
 #ifdef ENABLE_C8P1_SQLITE
         strUsage += HelpMessageOpt("-c8csqlitebatch=<n>", "Group eligible " C8_IPA_MARKER " deposit writes in one SQLite transaction per block (isolated network only, 0 or 1, default: 0)");
-        strUsage += HelpMessageOpt("-c8csqlitewalpages=<n>", "C8P2 SQLite automatic checkpoint threshold in pages (1000, 4096 or 16384, default: 1000)");
-        strUsage += HelpMessageOpt("-c8csqlitecachemib=<n>", "C8P2 SQLite page cache target across one writer and eight readers (4, 8 or 16 MiB, default: 16)");
-        strUsage += HelpMessageOpt("-c8csqliteasynccheckpoint=<n>", "Use one background SQLite checkpoint worker on the isolated network (0 or 1, default: 0)");
         strUsage += HelpMessageOpt("-c8csqlitebackup=<n>", "Allow isolated network SQLite backup from a pinned snapshot (0 or 1, default: 0)");
         strUsage += HelpMessageOpt("-c8csqliteencrypt=<n>", "Allow experimental isolated network SQLite BIP44 key encryption (0 or 1, default: 0)");
         strUsage += HelpMessageOpt("-walletdb=<backend>", C8_IPA_MARKER " isolated network only. Select bdb (default) or sqlite for one explicit .sqlite test wallet.");
 #endif
-        strUsage += HelpMessageOpt("-c8pincremental=<n>", "Maintain encrypted C8P2 Merkle subtrees (isolated network only, default 1). Set to 0 for full replay.");
-        strUsage += HelpMessageOpt("-c8pindexedpaths=<n>", "Use verified block checkpoints for uncached C8P2 spend paths (0 or 1, default 1). Set to 0 for sequential replay.");
-        strUsage += HelpMessageOpt("-c8presume=<n>", "Cache encrypted C8P2 discovery progress in the wallet every 32 blocks for cold and archival scans (experimental, 0 or 1, default 0). Requires additional wallet and backup space.");
-        strUsage += HelpMessageOpt("-c8presumemb=<n>", "Limit serialized C8P2 discovery keys and values per wallet in MiB (1 to 4096, default 256). Applies on the next enabled discovery scan.");
-        strUsage += HelpMessageOpt("-c8psegments=<n>", "Use encrypted C8P2 witness segments (isolated network only, default 1). Set to 0 for single-record snapshots.");
-        strUsage += HelpMessageOpt("-c8pcursor=<n>", "Advance an unchanged C8P2 journal with an authenticated cursor (segmented isolated network only, default 1).");
-        strUsage += HelpMessageOpt("-c8pnotes=<n>", "Use paged C8P2 receipts on segmented isolated network wallets (default 1). Set to 0 when creating a single-journal wallet. Existing paged wallets keep their format.");
-        strUsage += HelpMessageOpt("-c8paudit=<n>", "Check all saved C8P2 receipt pages on first reuse, then up to n per fast balance scan (0 disables, maximum 32, default 8).");
-        strUsage += HelpMessageOpt("-c8parchive=<n>", "Rebuild C8P2 balances and exact withdrawals from all active blocks in bounded windows. Ignores saved history and orphan receipts for these two RPCs (0 or 1, default 0).");
-        strUsage += HelpMessageOpt("-c8ppaymentqueue=<n>", "Serialize C8P2 payment RPCs before scanning (isolated network only, 0 or 1, default 0). At most 16 waiters, limited by RPC workers.");
-        strUsage += HelpMessageOpt("-c8pqueuewaitms=<n>", "Maximum C8P2 payment queue wait in milliseconds (1 to 30000, default 5000).");
-        strUsage += HelpMessageOpt("-c8pdepositrefresh=<n>", "Allow one fresh scan of a stale queued C8P2 deposit before signing (isolated network only, 0 or 1, default 0).");
-        strUsage += HelpMessageOpt("-c8pdepositreads=<n>", "Use read-only database batches for C8P2 deposit scans that do not write (isolated network only, 0 or 1, default 0).");
-        strUsage += HelpMessageOpt("-c8pdepositedge=<n>", "Reuse the verified edge of a segmented C8P2 tree for deposits (isolated network only, 0 or 1, default 0).");
-        strUsage += HelpMessageOpt("-c8pedgepublish=<n>", "Replace deposit edge entries after successful snapshot publication (isolated network only, requires -c8pdepositedge=1, default 0).");
-        strUsage += HelpMessageOpt("-c8pdepositstream=<n>", "Stream C8P2 deposit edge records for verification (isolated network only, requires -c8pdepositedge=1, default 0).");
-        strUsage += HelpMessageOpt("-c8pdepositbatch=<n>", "Read C8P2 deposit segments outside the wallet lock in groups of 1, 8, 16, 32 or 64 (isolated network only, requires -c8pdepositstream=1 and -c8pdepositreads=1, default 0 disables).");
-        strUsage += HelpMessageOpt("-c8cwalletpagekib=<n>", "Page size for new " C8_IPA_MARKER " isolated network wallets in KiB (4 or 8, default: database choice). Existing wallets retain their layout.");
-        strUsage += HelpMessageOpt("-c8cwalletrecord=<mode>", "Select the deferred deposit reader (isolated network only, standard, buffer or view, default: standard)");
-        strUsage += HelpMessageOpt("-c8cwalletreaders=<n>", "Allow at most n simultaneous deferred gettransaction reads (isolated network only, 0 = unlimited)");
 #endif
         strUsage += HelpMessageOpt("-dblogsize=<n>", strprintf("Flush wallet database activity from memory to disk log every <n> megabytes (default: %u)", DEFAULT_WALLET_DBLOGSIZE));
         strUsage += HelpMessageOpt("-flushwallet", strprintf("Run a thread to flush wallet periodically (default: %u)", DEFAULT_FLUSHWALLET));
@@ -111,66 +88,36 @@ std::string GetWalletHelpString(bool showDebug)
 bool WalletParameterInteraction()
 {
 #ifdef ENABLE_C8P1
-    if (gArgs.IsArgSet("-c8cwalletpagekib")) {
-        const auto size = gArgs.GetArg("-c8cwalletpagekib", "");
-        if (size != "4" && size != "8")
-            return InitError("Invalid -c8cwalletpagekib value, expected 4 or 8");
-        if (!c8c::IsolatedWallet() || gArgs.GetBoolArg("-disablewallet", false))
-            return InitError("-c8cwalletpagekib requires the " C8_IPA_MARKER " isolated network wallet");
+    // Reject retired lab flags so an old configuration cannot silently
+    // change the wallet format or payment policy.
+    for (const char* flag : {
+             "-c8csqliteasynccheckpoint",
+             "-c8csqlitecachemib",
+             "-c8csqlitewalpages",
+             "-c8cwalletpagekib",
+             "-c8cwalletreaders",
+             "-c8cwalletrecord",
+             "-c8parchive",
+             "-c8paudit",
+             "-c8pcursor",
+             "-c8pdepositbatch",
+             "-c8pdepositedge",
+             "-c8pdepositreads",
+             "-c8pdepositrefresh",
+             "-c8pdepositstream",
+             "-c8pedgepublish",
+             "-c8pincremental",
+             "-c8pindexedpaths",
+             "-c8pnotes",
+             "-c8ppaymentqueue",
+             "-c8pqueuewaitms",
+             "-c8presume",
+             "-c8presumemb",
+             "-c8psegments",
+         }) {
+        if (gArgs.IsArgSet(flag))
+            return InitError(std::string("Retired C8P2 wallet option, remove ") + flag);
     }
-    const auto record = gArgs.GetArg("-c8cwalletrecord", "standard");
-    if (record != "standard" && record != "buffer" && record != "view")
-        return InitError("Invalid -c8cwalletrecord value, expected standard, buffer or view");
-    int32_t readers;
-    if (!ParseInt32(gArgs.GetArg("-c8cwalletreaders", "0"), &readers) || readers < 0)
-        return InitError("Invalid -c8cwalletreaders value, expected a nonnegative integer");
-    const auto indexedPaths = gArgs.GetArg("-c8pindexedpaths", "1");
-    if (indexedPaths != "0" && indexedPaths != "1")
-        return InitError("Invalid -c8pindexedpaths value, expected 0 or 1");
-    const auto resume = gArgs.GetArg("-c8presume", "0");
-    if (resume != "0" && resume != "1")
-        return InitError("Invalid -c8presume value, expected 0 or 1");
-    int32_t resumeMiB = 0;
-    if (!ParseInt32(gArgs.GetArg("-c8presumemb", "256"), &resumeMiB) || resumeMiB < 1 || resumeMiB > 4096)
-        return InitError("Invalid -c8presumemb value, expected 1 to 4096 MiB");
-    const auto archive = gArgs.GetArg("-c8parchive", "0");
-    if (archive != "0" && archive != "1")
-        return InitError("Invalid -c8parchive value, expected 0 or 1");
-    const auto queue = gArgs.GetArg("-c8ppaymentqueue", "0");
-    if (queue != "0" && queue != "1")
-        return InitError("Invalid -c8ppaymentqueue value, expected 0 or 1");
-    uint32_t wait;
-    if (!ParseUInt32(gArgs.GetArg("-c8pqueuewaitms", "5000"), &wait) || !wait || wait > 30000)
-        return InitError("Invalid -c8pqueuewaitms value, expected 1 to 30000");
-    if (queue == "0" && gArgs.IsArgSet("-c8pqueuewaitms"))
-        return InitError("-c8pqueuewaitms requires -c8ppaymentqueue=1");
-    const auto refresh = gArgs.GetArg("-c8pdepositrefresh", "0");
-    if (refresh != "0" && refresh != "1")
-        return InitError("Invalid -c8pdepositrefresh value, expected 0 or 1");
-    if (refresh == "1" && queue != "1")
-        return InitError("-c8pdepositrefresh requires -c8ppaymentqueue=1");
-    const auto reads = gArgs.GetArg("-c8pdepositreads", "0");
-    if (reads != "0" && reads != "1")
-        return InitError("Invalid -c8pdepositreads value, expected 0 or 1");
-    const auto edge = gArgs.GetArg("-c8pdepositedge", "0");
-    if (edge != "0" && edge != "1")
-        return InitError("Invalid -c8pdepositedge value, expected 0 or 1");
-    const auto publish = gArgs.GetArg("-c8pedgepublish", "0");
-    if (publish != "0" && publish != "1")
-        return InitError("Invalid -c8pedgepublish value, expected 0 or 1");
-    if (publish == "1" && edge != "1")
-        return InitError("-c8pedgepublish requires -c8pdepositedge=1");
-    const auto stream = gArgs.GetArg("-c8pdepositstream", "0");
-    if (stream != "0" && stream != "1")
-        return InitError("Invalid -c8pdepositstream value, expected 0 or 1");
-    if (stream == "1" && edge != "1")
-        return InitError("-c8pdepositstream requires -c8pdepositedge=1");
-    const auto batchSize = gArgs.GetArg("-c8pdepositbatch", "0");
-    if (batchSize != "0" && batchSize != "1" && batchSize != "8" && batchSize != "16" &&
-        batchSize != "32" && batchSize != "64")
-        return InitError("Invalid -c8pdepositbatch value, expected 0, 1, 8, 16, 32 or 64");
-    if (batchSize != "0" && (stream != "1" || reads != "1"))
-        return InitError("-c8pdepositbatch requires -c8pdepositstream=1 and -c8pdepositreads=1");
 #endif
     gArgs.SoftSetArg("-wallet", DEFAULT_WALLET_DAT);
     const bool is_multiwallet = gArgs.GetArgs("-wallet").size() > 1;
@@ -180,30 +127,24 @@ bool WalletParameterInteraction()
     const auto batch = gArgs.GetArg("-c8csqlitebatch", "0");
     if (gArgs.IsArgSet("-c8csqlitebatch") && (backend != "sqlite" || (batch != "0" && batch != "1")))
         return InitError("-c8csqlitebatch requires a SQLite wallet and a value of 0 or 1");
-    for (const auto* option : {"-c8csqlitebackup", "-c8csqliteencrypt", "-c8csqliteasynccheckpoint"}) {
+    for (const auto* option : {"-c8csqlitebackup", "-c8csqliteencrypt"}) {
         const auto value = gArgs.GetArg(option, "0");
         if (gArgs.IsArgSet(option) && (backend != "sqlite" || (value != "0" && value != "1")))
             return InitError(strprintf("%s requires a SQLite wallet and a value of 0 or 1", option));
     }
-    const auto pages = gArgs.GetArg("-c8csqlitewalpages", "1000");
-    if (gArgs.IsArgSet("-c8csqlitewalpages") && (backend != "sqlite" || (pages != "1000" && pages != "4096" && pages != "16384")))
-        return InitError("-c8csqlitewalpages requires SQLite and 1000, 4096 or 16384");
-    const auto cache = gArgs.GetArg("-c8csqlitecachemib", "16");
-    if (gArgs.IsArgSet("-c8csqlitecachemib") && (backend != "sqlite" || (cache != "4" && cache != "8" && cache != "16")))
-        return InitError("-c8csqlitecachemib requires SQLite and 4, 8 or 16");
     const auto files = gArgs.GetArgs("-wallet");
     for (const auto& file : files) {
         if ((backend == "sqlite") != file.ends_with(".sqlite"))
             return InitError("Use -walletdb=sqlite only with an explicit .sqlite test wallet");
     }
     if (backend == "sqlite" && (!c8c::IsolatedWallet() || files.size() != 1 ||
-        gArgs.GetBoolArg("-disablewallet", false) || gArgs.IsArgSet("-c8cwalletpagekib") ||
-        gArgs.GetArg("-c8cwalletrecord", "standard") != "standard" ||
+        gArgs.GetBoolArg("-disablewallet", false) ||
         gArgs.GetBoolArg("-salvagewallet", false) || gArgs.IsArgSet("-zapwallettxes")))
         return InitError("SQLite requires one " C8_IPA_MARKER " isolated network wallet without Berkeley DB options");
 #else
     if (gArgs.IsArgSet("-c8csqlitebatch") || gArgs.IsArgSet("-c8csqlitebackup") || gArgs.IsArgSet("-c8csqliteencrypt") ||
-        gArgs.IsArgSet("-c8csqliteasynccheckpoint") || gArgs.IsArgSet("-c8csqlitewalpages") || gArgs.IsArgSet("-c8csqlitecachemib") || gArgs.GetArg("-walletdb", "bdb") != "bdb")
+        gArgs.IsArgSet("-c8csqliteasynccheckpoint") || gArgs.IsArgSet("-c8csqlitewalpages") ||
+        gArgs.IsArgSet("-c8csqlitecachemib") || gArgs.GetArg("-walletdb", "bdb") != "bdb")
         return InitError("This build does not support the requested -walletdb backend");
 #endif
 
