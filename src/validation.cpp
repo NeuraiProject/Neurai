@@ -51,7 +51,7 @@
 #include "versionbits.h"
 #include "warnings.h"
 #include "net.h"
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
 #include <history.h>
 #endif
 
@@ -843,8 +843,8 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         if (!Consensus::CheckTxInputs(tx, state, view, nSpendHeight, nFees)) {
             return error("%s: Consensus::CheckTxInputs: %s, %s", __func__, tx.GetHash().ToString(), FormatStateMessage(state));
         }
-#ifdef ENABLE_C8P1
-        if (!c8p1::CheckPending(state, chainActive.Tip(), pool, tx, nFees)) return false;
+#ifdef ENABLE_SELDON
+        if (!seldon::CheckPending(state, chainActive.Tip(), pool, tx, nFees)) return false;
 #endif
 
         /** XNA START */
@@ -3401,9 +3401,9 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         return true;
     }
 
-#ifdef ENABLE_C8P1
-    c8p1::Update privacyUpdate;
-    if (!c8p1::CheckBlock(state, pindex, block, view, privacyUpdate)) return false;
+#ifdef ENABLE_SELDON
+    seldon::Update privacyUpdate;
+    if (!seldon::CheckBlock(state, pindex, block, view, privacyUpdate)) return false;
 #endif
     nBlocksTotal++;
 
@@ -4041,9 +4041,9 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
 #endif
 
     assert(pindex->phashBlock);
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     if (!privacyUpdate.Publish(pindex, ignoreAddressIndex))
-        return state.Error("c8p1-index-publication");
+        return state.Error("seldon-index-publication");
 #endif
     // add this block to the view's block chain
     view.SetBestBlock(pindex->GetBlockHash());
@@ -4269,8 +4269,8 @@ bool static FlushStateToDisk(const CChainParams& chainparams, CValidationState &
     return true;
 }
 
-#ifdef ENABLE_C8P1
-void c8p1::RetryPending()
+#ifdef ENABLE_SELDON
+void seldon::RetryPending()
 {
     TRY_LOCK(cs_main, lock);
     if (!lock || !PendingRecheck().Due(RecheckSchedule::Clock::now()) || fReindex || fImporting ||
@@ -4279,7 +4279,7 @@ void c8p1::RetryPending()
     Recheck(chainActive.Tip(), mempool, true);
 }
 
-bool c8p1::FlushImportedBlocks(const CChainParams& params)
+bool seldon::FlushImportedBlocks(const CChainParams& params)
 {
     if (!Configured()) return true;
     LOCK(cs_main);
@@ -4289,7 +4289,7 @@ bool c8p1::FlushImportedBlocks(const CChainParams& params)
     if (!mapBlockIndex.empty()) {
         CValidationState state;
         if (!chainActive.Tip() || !FlushStateToDisk(params, state, FLUSH_STATE_ALWAYS))
-            return error("C8P1 could not persist the imported block index");
+            return error("Seldon v1 could not persist the imported block index");
     }
     return true;
 }
@@ -4431,10 +4431,10 @@ bool static DisconnectTip(CValidationState& state, const CChainParams& chainpara
     CBlock& block = *pblock;
     if (!ReadBlockFromDisk(block, pindexDelete, chainparams.GetConsensus()))
         return error("DisconnectTip() : Failed to read block");
-#ifdef ENABLE_C8P1
-    c8p1::Work removedIds;
-    if (!c8p1::Verified().ReadDisconnect(pindexDelete, block, removedIds))
-        return state.Error("c8p1-disconnect-index");
+#ifdef ENABLE_SELDON
+    seldon::Work removedIds;
+    if (!seldon::Verified().ReadDisconnect(pindexDelete, block, removedIds))
+        return state.Error("seldon-disconnect-index");
 #endif
     // Apply the block atomically to the chain state.
     int64_t nStart = GetTimeMicros();
@@ -4487,10 +4487,10 @@ bool static DisconnectTip(CValidationState& state, const CChainParams& chainpara
 
     // Update chainActive and related variables.
     UpdateTip(pindexDelete->pprev, chainparams);
-#ifdef ENABLE_C8P1
-    if (!c8p1::Verified().Disconnect(pindexDelete, removedIds))
-        return AbortNode(state, "C8P1 filter disconnect failed");
-    c8p1::Recheck(chainActive.Tip(), mempool);
+#ifdef ENABLE_SELDON
+    if (!seldon::Verified().Disconnect(pindexDelete, removedIds))
+        return AbortNode(state, "Seldon v1 filter disconnect failed");
+    seldon::Recheck(chainActive.Tip(), mempool);
 #endif
     NotifyDepinMembershipTip(pindexDelete->GetBlockHash(), depinMembershipChanged);
     // NIP-040: the mempool's target height moved back from
@@ -4699,8 +4699,8 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
     disconnectpool.removeForBlock(blockConnecting.vtx);
     // Update chainActive & related variables.
     UpdateTip(pindexNew, chainparams);
-#ifdef ENABLE_C8P1
-    c8p1::Recheck(chainActive.Tip(), mempool);
+#ifdef ENABLE_SELDON
+    seldon::Recheck(chainActive.Tip(), mempool);
 #endif
     NotifyDepinMembershipTip(pindexNew->pprev ? pindexNew->pprev->GetBlockHash() : uint256(), depinMembershipChanged);
     // NIP-040: the mempool's target height advanced from pindexNew->nHeight
@@ -4966,11 +4966,11 @@ bool ActivateBestChain(CValidationState &state, const CChainParams& chainparams,
             if (pindexMostWork == nullptr) {
                 pindexMostWork = FindMostWorkChain();
             }
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
             // On a resumed import the genesis callback can already see later
             // candidates. Asset duplicate checks require reindex to be over.
             // ThreadImport activates the full branch after clearing the flag.
-            if (fReindex && c8p1::Configured() && pindexMostWork) {
+            if (fReindex && seldon::Configured() && pindexMostWork) {
                 if (chainActive.Tip()) return true;
                 pindexMostWork = pindexMostWork->GetAncestor(0);
             }
@@ -6730,8 +6730,8 @@ bool LoadChainTip(const CChainParams& chainparams)
     if (it == mapBlockIndex.end())
         return false;
     chainActive.SetTip(it->second);
-#ifdef ENABLE_C8P1
-    if (!c8p1::CheckTip(chainActive.Tip())) return false;
+#ifdef ENABLE_SELDON
+    if (!seldon::CheckTip(chainActive.Tip())) return false;
 #endif
     SetSignatureOpcodeCandidateHeight(it->second->nHeight + 1);
     SetStrictAuthScriptActiveDefault(chainparams.GetConsensus().IsStrictAuthScriptActive(it->second->nHeight + 1));
@@ -7464,9 +7464,9 @@ void UnloadBlockIndex()
     pendingPoWFailures.clear();
     setBlockIndexCandidates.clear();
     chainActive.SetTip(nullptr);
-#ifdef ENABLE_C8P1
-    c8p1::Verified() = c8p1::VerifiedIndex{};
-    c8p1::PendingRecheck() = c8p1::RecheckSchedule{};
+#ifdef ENABLE_SELDON
+    seldon::Verified() = seldon::VerifiedIndex{};
+    seldon::PendingRecheck() = seldon::RecheckSchedule{};
 #endif
     pindexBestInvalid = nullptr;
     pindexBestHeader = nullptr;

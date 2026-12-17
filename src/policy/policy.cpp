@@ -7,7 +7,7 @@
 // NOTE: This file is intended to be customised by the end user, and includes only local node policy logic
 
 #include "policy/policy.h"
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
 #include "reserve.h"
 #include "work.h"
 #endif
@@ -151,8 +151,8 @@ bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, const bool w
 bool IsStandardTx(const CTransaction& tx, std::string& reason, const bool witnessEnabled)
 {
     if (tx.nVersion > CTransaction::MAX_STANDARD_VERSION || tx.nVersion < 1) {
-#ifdef ENABLE_C8P1
-        if (!IsC8P2Spend(tx) || !c8p1::Configured())
+#ifdef ENABLE_SELDON
+        if (!IsSeldonSpend(tx) || !seldon::Configured())
 #endif
         {
             reason = "version";
@@ -208,14 +208,14 @@ bool IsStandardTx(const CTransaction& tx, std::string& reason, const bool witnes
     txnouttype whichType;
     for (const CTxOut& txout : tx.vout) {
         if (!::IsStandard(txout.scriptPubKey, whichType, witnessEnabled)) {
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
             // Only the canonical first output can exceed the normal data
             // limit. The next-block admission check still verifies the proof.
             if (fAcceptDatacarrier && whichType == TX_NULL_DATA && &txout == &tx.vout.front() &&
-                txout.scriptPubKey.size() > GetMaxDatacarrierBytes() && c8p1::Configured()) {
-                c8p1::Bytes row;
-                c8p1::Work work;
-                if (c8p1::Row(tx, row) && work.Add(row, true, true)) {
+                txout.scriptPubKey.size() > GetMaxDatacarrierBytes() && seldon::Configured()) {
+                seldon::Bytes row;
+                seldon::Work work;
+                if (seldon::Row(tx, row) && work.Add(row, true, true)) {
                     ++nDataOut;
                     continue;
                 }

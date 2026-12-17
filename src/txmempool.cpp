@@ -10,7 +10,7 @@
 #include "consensus/tx_verify.h"
 #include "consensus/validation.h"
 #include "validation.h"
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
 #include <pending.h>
 #endif
 #include "policy/policy.h"
@@ -381,8 +381,8 @@ bool CTxMemPool::addUnchecked(const uint256& hash, const CTxMemPoolEntry &entry,
     // all the appropriate checks.
     LOCK(cs);
     indexed_transaction_set::iterator newit = mapTx.insert(entry).first;
-#ifdef ENABLE_C8P1
-    if (this == &mempool && c8p1::Incremental()) c8p1::Pending().Insert(newit->GetSharedTx());
+#ifdef ENABLE_SELDON
+    if (this == &mempool && seldon::Incremental()) seldon::Pending().Insert(newit->GetSharedTx());
 #endif
     mapLinks.insert(std::make_pair(newit, TxLinks()));
 
@@ -648,8 +648,8 @@ void CTxMemPool::removeUnchecked(txiter it, MemPoolRemovalReason reason)
     cachedInnerUsage -= it->DynamicMemoryUsage();
     cachedInnerUsage -= memusage::DynamicUsage(mapLinks[it].parents) + memusage::DynamicUsage(mapLinks[it].children);
     mapLinks.erase(it);
-#ifdef ENABLE_C8P1
-    if (this == &mempool && c8p1::Incremental()) c8p1::Pending().Remove(hash);
+#ifdef ENABLE_SELDON
+    if (this == &mempool && seldon::Incremental()) seldon::Pending().Remove(hash);
 #endif
     mapTx.erase(it);
     nTransactionsUpdated++;
@@ -1400,8 +1400,8 @@ void CTxMemPool::clear()
 {
     LOCK(cs);
     _clear();
-#ifdef ENABLE_C8P1
-    if (this == &mempool && c8p1::Incremental()) c8p1::Pending().Clear();
+#ifdef ENABLE_SELDON
+    if (this == &mempool && seldon::Incremental()) seldon::Pending().Clear();
 #endif
 
     // The pending reissues describe this mempool too. They are not members:

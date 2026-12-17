@@ -25,7 +25,7 @@
 #include "txmempool.h"
 #include "utilmoneystr.h"
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
 #include <reserve.h>
 #include <work.h>
 #endif
@@ -406,12 +406,12 @@ unsigned int GetLegacyExecutedSigOpCount(const CTransaction& tx, const CCoinsVie
 bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fCheckDuplicateInputs, bool fMempoolCheck, bool fBlockCheck)
 {
     // Basic checks that don't depend on any context
-#ifdef ENABLE_C8P1
-    if (IsC8P2Spend(tx)) {
-        c8p1::Bytes row;
-        c8p1::Work work;
-        if (!c8p1::Configured() || !c8p1::Row(tx, row) || !work.Add(row, true, true))
-            return state.Invalid(false, REJECT_INVALID, "bad-c8p2-form");
+#ifdef ENABLE_SELDON
+    if (IsSeldonSpend(tx)) {
+        seldon::Bytes row;
+        seldon::Work work;
+        if (!seldon::Configured() || !seldon::Row(tx, row) || !work.Add(row, true, true))
+            return state.Invalid(false, REJECT_INVALID, "bad-seldon-form");
     } else
 #endif
     if (tx.vin.empty())
@@ -908,11 +908,11 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, c
     // here. The no-RBF sequence rule (CheckNoRbfSequences) is applied by the
     // callers that know the block height.
 
-#ifdef ENABLE_C8P1
-    const auto reserve = c8p1::CheckReserve(tx, inputs, nSpendHeight, nValueIn);
-    if (reserve == c8p1::Result::LocalError) return state.Error("c8p1-reserve-unavailable");
-    if (reserve == c8p1::Result::Invalid) {
-        return state.Invalid(false, REJECT_INVALID, "bad-c8p1-reserve");
+#ifdef ENABLE_SELDON
+    const auto reserve = seldon::CheckReserve(tx, inputs, nSpendHeight, nValueIn);
+    if (reserve == seldon::Result::LocalError) return state.Error("seldon-reserve-unavailable");
+    if (reserve == seldon::Result::Invalid) {
+        return state.Invalid(false, REJECT_INVALID, "bad-seldon-reserve");
     }
 #endif
     const CAmount value_out = tx.GetValueOut(AreEnforcedValuesDeployed());

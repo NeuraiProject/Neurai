@@ -36,7 +36,7 @@ public:
     {
         return sqlite ? sqlite->Read(key, value) : bdb->Read(key, value);
     }
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     template<typename Visit> bool ForEachKeySize(const CDataStream& prefix, Visit visit)
     {
         if (bdb) return bdb->ForEachKeySize(prefix, visit);
@@ -62,7 +62,7 @@ public:
     bool WriteVersion(int version) { return Write(std::string("version"), version, true); }
     bool TxnBegin() { return sqlite ? sqlite->TxnBegin() : bdb->TxnBegin(); }
     bool TxnAbort() { return sqlite ? sqlite->TxnAbort() : bdb->TxnAbort(); }
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     bool CommitPayment() { return sqlite ? sqlite->TxnCommit() : bdb->CommitPayment(); }
 #endif
     bool TxnCommit() { return sqlite ? sqlite->TxnCommit() : bdb->TxnCommit(); }

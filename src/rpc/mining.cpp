@@ -4,7 +4,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
 #include <work.h>
 #endif
 #include "base58.h"
@@ -570,18 +570,18 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
     // Cache whether the last invocation was with segwit support, to avoid returning
     // a segwit-block to a non-segwit caller.
     static bool fLastTemplateSupportsSegwit = true;
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     static bool lastIncomplete = false;
 #endif
     if (pindexPrev != chainActive.Tip() ||
-#ifdef ENABLE_C8P1
-        lastIncomplete != c8p1::RecheckIncomplete() ||
+#ifdef ENABLE_SELDON
+        lastIncomplete != seldon::RecheckIncomplete() ||
 #endif
         (mempool.GetTransactionsUpdated() != nTransactionsUpdatedLast && GetTime() - nStart > 5) ||
         fLastTemplateSupportsSegwit != fSupportsSegwit)
     {
-#ifdef ENABLE_C8P1
-        lastIncomplete = c8p1::RecheckIncomplete();
+#ifdef ENABLE_SELDON
+        lastIncomplete = seldon::RecheckIncomplete();
 #endif
         // A mempool refresh must not discard work already issued on this tip.
         if (pindexPrev != chainActive.Tip()) {

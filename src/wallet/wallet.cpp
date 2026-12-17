@@ -45,7 +45,7 @@
 #include <tinyformat.h>
 
 #include "assets/assets.h"
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
 #include <wallet_history_impl.h>
 #endif
 
@@ -945,7 +945,7 @@ std::set<uint256> CWallet::GetConflicts(const uint256& txid) const
 
     std::pair<TxSpends::const_iterator, TxSpends::const_iterator> range;
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     if (wtx.tx.Deferred()) {
         if (mapTxSpends.count(wtx.tx.Funding()) <= 1) return result;
         range = mapTxSpends.equal_range(wtx.tx.Funding());
@@ -1066,8 +1066,8 @@ bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
     SQLiteKeyUpdate update(*dbw);
     if (dbw->sqlite) {
         if (!IsBip44Enabled()) return false;
-#ifdef ENABLE_C8P1
-        if (c8c::IsolatedWallet() && !gArgs.GetBoolArg("-c8csqliteencrypt", false)) return false;
+#ifdef ENABLE_SELDON
+        if (seldon_wallet::IsolatedWallet() && !gArgs.GetBoolArg("-seldonsqliteencrypt", false)) return false;
 #endif
         maintenance = dbw->sqlite->TryMaintenance();
         if (!maintenance) return false;
@@ -1396,7 +1396,7 @@ bool CWallet::GetAccountPubkey(CPubKey &pubKey, std::string strAccount, bool bFo
             for (std::map<uint256, CWalletTx>::iterator it = mapWallet.begin();
                  it != mapWallet.end() && account.vchPubKey.IsValid() && !bForceNew;
                  ++it) {
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
                 if (it->second.tx.Deferred()) continue;
 #endif
                 for (const CTxOut& txout : (*it).second.tx->vout)
@@ -1681,7 +1681,7 @@ static void NotifyWalletEntry(CWallet& wallet, const uint256& hash, bool inserte
     }
 }
 
-#if defined(ENABLE_C8P1) && defined(ENABLE_WALLET_SQLITE)
+#if defined(ENABLE_SELDON) && defined(ENABLE_WALLET_SQLITE)
 #include <wallet_sqlite_block_impl.h>
 #endif
 
@@ -1760,7 +1760,7 @@ bool CWallet::AddToWallet(const CWalletTx& wtxIn, bool fFlushOnClose)
     if (group) walletdb::sqlite::Require(walletdb.TxnCommit(), "Could not commit SQLite wallet transaction update");
 #endif
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     // Only drop the in-memory body after the complete record is on disk.
     if ((fInsertedNew || fUpdated) && !wtx.hashUnset() && wtx.nIndex >= 0) wtx.tx.Defer(dbw);
 #endif
@@ -1791,7 +1791,7 @@ bool CWallet::LoadToWallet(const CWalletTx& wtxIn)
         }
     }
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     if (!wtx.hashUnset() && wtx.nIndex >= 0) wtx.tx.Defer(dbw);
 #endif
     return true;
@@ -2078,16 +2078,16 @@ void CWallet::SyncBlockConnected(const std::shared_ptr<const CBlock>& pblock, co
     // are synced; a long gap behind the cursor is left to the catch-up.
     SyncSilentPaymentsOnBlock(pindex, pblock.get());
     for (size_t i = 0; i < pblock->vtx.size(); i++) {
-#if defined(ENABLE_C8P1) && defined(ENABLE_WALLET_SQLITE)
+#if defined(ENABLE_SELDON) && defined(ENABLE_WALLET_SQLITE)
         // Process coinbase, silent payments and conflict callbacks as usual.
-        if (i == 1 && dbw->sqlite && vtxConflicted.empty() && gArgs.GetBoolArg("-c8csqlitebatch", false)) {
+        if (i == 1 && dbw->sqlite && vtxConflicted.empty() && gArgs.GetBoolArg("-seldonsqlitebatch", false)) {
             try {
                 if (SyncSQLiteDeposits(*pblock, pindex)) return;
             } catch (...) {
                 // Validation already advanced. A shutdown flush could record a
                 // locator beyond an uncommitted wallet block. Stop under both
                 // locks and restart from the last persisted state instead.
-                LogPrintf(C8_IPA_MARKER " SQLite deposit callback failed at height %d, restart required\n", pindex->nHeight);
+                LogPrintf("Seldon v1 SQLite deposit callback failed at height %d, restart required\n", pindex->nHeight);
                 std::_Exit(85);
             }
         }
@@ -2512,7 +2512,7 @@ void CWalletTx::GetAmounts(std::list<COutputEntry>& listReceived,
 void CWalletTx::GetAmounts(std::list<COutputEntry>& listReceived,
                            std::list<COutputEntry>& listSent, CAmount& nFee, std::string& strSentAccount, const isminefilter& filter, std::list<CAssetOutputEntry>& assetsReceived, std::list<CAssetOutputEntry>& assetsSent) const
 {
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     if (tx.Deferred()) {
         CWalletTx view(*this);
         view.SetTx(tx.Read());
@@ -2772,7 +2772,7 @@ std::set<uint256> CWalletTx::GetConflicts() const
 
 CAmount CWalletTx::GetDebit(const isminefilter& filter) const
 {
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     if (!tx.Deferred() && tx->vin.empty())
 #else
     if (tx->vin.empty())
@@ -2780,7 +2780,7 @@ CAmount CWalletTx::GetDebit(const isminefilter& filter) const
         return 0;
 
     auto computeDebit = [this](const isminefilter& scope) {
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
         if (tx.Deferred()) {
             const CAmount value = pwallet->GetDebit(CTxIn(tx.Funding()), scope);
             if (!MoneyRange(value)) throw std::runtime_error("GetDebit: value out of range");
@@ -2864,7 +2864,7 @@ CAmount CWalletTx::GetImmatureCredit(bool fUseCache) const
 
 CAmount CWalletTx::GetAvailableCredit(bool fUseCache) const
 {
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     // The sole OP_RETURN output cannot be spent.
     if (tx.Deferred()) return 0;
 #endif
@@ -2912,7 +2912,7 @@ CAmount CWalletTx::GetImmatureWatchOnlyCredit(const bool& fUseCache) const
 
 CAmount CWalletTx::GetAvailableWatchOnlyCredit(const bool& fUseCache) const
 {
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     if (tx.Deferred() && pwallet) {
         if (pwallet->UnwatchedDeposit(tx)) return 0;
         CWalletTx view(*this);
@@ -2965,7 +2965,7 @@ bool CWalletTx::InMempool() const
 bool CWalletTx::IsTrusted() const
 {
     // Quick answer in most cases
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     // Only locktime-zero deposits with a final sequence can be deferred.
     if (!tx.Deferred() && !CheckFinalTx(*this))
 #else
@@ -2984,7 +2984,7 @@ bool CWalletTx::IsTrusted() const
     if (!InMempool())
         return false;
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     if (tx.Deferred()) return pwallet->IsMine(CTxIn(tx.Funding())) == ISMINE_SPENDABLE;
 #endif
     // Trusted if all inputs are from us and are in the mempool:
@@ -3178,7 +3178,7 @@ CAmount CWallet::GetLegacyBalance(const isminefilter& filter, int minDepth, cons
     for (const auto& entry : mapWallet) {
         const CWalletTx& wtx = entry.second;
         const int depth = wtx.GetDepthInMainChain();
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
         if (UnwatchedDeposit(wtx.tx)) {
             if (depth >= 0 && (!account || *account == wtx.strFromAccount)) balance -= wtx.GetDebit(filter);
             continue;
@@ -3277,7 +3277,7 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
             const uint256 &wtxid = it->first;
             const CWalletTx *pcoin = &(*it).second;
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
             if (UnwatchedDeposit(pcoin->tx)) continue;
 #endif
             if (!CheckFinalTx(*pcoin))
@@ -5647,7 +5647,7 @@ std::map<CTxDestination, CAmount> CWallet::GetAddressBalances()
         {
             const CWalletTx *pcoin = &walletEntry.second;
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
             if (pcoin->tx.Deferred()) continue; // No destination for OP_RETURN.
 #endif
             if (!pcoin->IsTrusted())
@@ -5690,7 +5690,7 @@ std::set< std::set<CTxDestination> > CWallet::GetAddressGroupings()
     {
         const CWalletTx *pcoin = &walletEntry.second;
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
         // One input, no change or output address. Its singleton group
         // is already contributed by the owned funding output.
         if (pcoin->tx.Deferred()) continue;
@@ -5992,7 +5992,7 @@ void CWallet::GetKeyBirthTimes(std::map<CTxDestination, int64_t> &mapKeyBirth) c
     for (std::map<uint256, CWalletTx>::const_iterator it = mapWallet.begin(); it != mapWallet.end(); it++) {
         // iterate over all wallet transactions...
         const CWalletTx &wtx = (*it).second;
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
         if (wtx.tx.Deferred()) continue; // No affected keys in OP_RETURN.
 #endif
         BlockMap::const_iterator blit = mapBlockIndex.find(wtx.hashBlock);
@@ -6164,11 +6164,11 @@ CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
     bool resumeSQLiteScan = false;
     bool allowEncrypted = true;
     std::string initRecord = "sqliteinitializing";
-#ifdef ENABLE_C8P1
-    if (c8c::IsolatedWallet()) {
+#ifdef ENABLE_SELDON
+    if (seldon_wallet::IsolatedWallet()) {
         poolSQLite = true;
-        initRecord = "c8cinitializing";
-        allowEncrypted = gArgs.GetBoolArg("-c8csqliteencrypt", false);
+        initRecord = "seldon-v1-initializing";
+        allowEncrypted = gArgs.GetBoolArg("-seldonsqliteencrypt", false);
     }
 #endif
     if (gArgs.GetArg("-walletdb", "bdb") == "sqlite") {
@@ -6622,7 +6622,7 @@ CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
                     walletdb.WriteTx(*copyTo);
                 }
             };
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
             for (const auto& row : vWtx.full) restoreMetadata(row);
             for (const auto& row : vWtx.deposits) restoreMetadata(row);
 #else

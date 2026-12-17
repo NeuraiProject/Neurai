@@ -18,7 +18,7 @@
 #include "script/sign.h"
 #include "wallet/crypter.h"
 #include "wallet/walletdb.h"
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
 #include <wallet_history.h>
 #endif
 #include "wallet/rpcwallet.h"
@@ -232,8 +232,8 @@ private:
     static const uint256 ABANDON_HASH;
 
 public:
-#ifdef ENABLE_C8P1
-    c8c::HistoryRef tx;
+#ifdef ENABLE_SELDON
+    seldon_wallet::HistoryRef tx;
 #else
     CTransactionRef tx;
 #endif
@@ -302,7 +302,7 @@ public:
     bool isAbandoned() const { return (hashBlock == ABANDON_HASH); }
     void setAbandoned() { hashBlock = ABANDON_HASH; }
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     const uint256& GetHash() const { return tx.Hash(); }
     bool IsCoinBase() const { return !tx.Deferred() && tx->IsCoinBase(); }
 #else
@@ -434,7 +434,7 @@ public:
 
     template <typename Stream, typename Operation>
     inline void SerializationOp(Stream& s, Operation ser_action) {
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
         // Resolve first so a failed read cannot leave temporary serialization
         // fields in the wallet entry or emit a partial transaction.
         if (!ser_action.ForRead() && tx.Deferred()) {
@@ -782,7 +782,7 @@ private:
 
     void SyncMetaData(std::pair<TxSpends::iterator, TxSpends::iterator>);
 
-#if defined(ENABLE_C8P1) && defined(ENABLE_WALLET_SQLITE)
+#if defined(ENABLE_SELDON) && defined(ENABLE_WALLET_SQLITE)
     bool SyncSQLiteDeposits(const CBlock& block, const CBlockIndex* index);
 #endif
 
@@ -879,7 +879,7 @@ private:
      */
     bool AddWatchOnly(const CScript& dest) override;
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     std::shared_ptr<CWalletDBWrapper> dbw;
 #else
     std::unique_ptr<CWalletDBWrapper> dbw;
@@ -892,10 +892,10 @@ public:
      */
     mutable CCriticalSection cs_wallet;
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     // On first reuse check every saved receipt page. Subsequent scans
     // rotate through the directory. Protected by cs_wallet.
-    uint32_t c8pNextReceipt{UINT32_MAX};
+    uint32_t seldonNextReceipt{UINT32_MAX};
 #endif
     /** Get database handle used by this wallet. Ideally this function would
      * not be necessary.
@@ -1152,8 +1152,8 @@ public:
     CAmount GetBalance() const;
     CAmount GetUnconfirmedBalance() const;
     CAmount GetImmatureBalance() const;
-#ifdef ENABLE_C8P1
-    bool UnwatchedDeposit(const c8c::HistoryRef& ref) const;
+#ifdef ENABLE_SELDON
+    bool UnwatchedDeposit(const seldon_wallet::HistoryRef& ref) const;
 #endif
     CAmount GetWatchOnlyBalance() const;
     CAmount GetUnconfirmedWatchOnlyBalance() const;

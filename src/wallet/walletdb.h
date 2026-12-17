@@ -10,7 +10,7 @@
 #include "amount.h"
 #include "primitives/transaction.h"
 #include "wallet/db.h"
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
 #include "crypto/common.h"
 #endif
 #ifdef ENABLE_WALLET_SQLITE
@@ -52,9 +52,9 @@ class CMasterKey;
 class CScript;
 class CWallet;
 class CWalletTx;
-#ifdef ENABLE_C8P1
-namespace c8c { class RescanRows; }
-using WalletRescanRows = c8c::RescanRows;
+#ifdef ENABLE_SELDON
+namespace seldon_wallet { class RescanRows; }
+using WalletRescanRows = seldon_wallet::RescanRows;
 #else
 using WalletRescanRows = std::vector<CWalletTx>;
 #endif
@@ -243,21 +243,21 @@ public:
     CWalletDB(const CWalletDB&) = delete;
     CWalletDB& operator=(const CWalletDB&) = delete;
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     // Issuance follows the address family. Journal and cursor keys still
     // use the complete genesis, activation and verifier scope.
-    static std::pair<std::string, std::vector<unsigned char>> C8P2AddressKey(const std::vector<unsigned char>& scope)
+    static std::pair<std::string, std::vector<unsigned char>> SeldonAddressKey(const std::vector<unsigned char>& scope)
     {
-        if (scope.size() != 68) throw std::invalid_argument("Invalid C8P2 wallet scope");
-        return {"c8p2addr-P2A1", std::vector<unsigned char>(scope.begin(), scope.begin() + 32)};
+        if (scope.size() != 68) throw std::invalid_argument("Invalid Seldon v1 wallet scope");
+        return {"seldon-v1-address", std::vector<unsigned char>(scope.begin(), scope.begin() + 32)};
     }
 
     // Called with cs_wallet held. If a read failed, a non-overwriting insert
     // must succeed before index zero can be handed out. A damaged counter
     // must never silently rewind the account sequence.
-    bool ReserveC8CAccount(const std::vector<unsigned char>& scope, uint32_t& index)
+    bool ReserveSeldonAccount(const std::vector<unsigned char>& scope, uint32_t& index)
     {
-        const auto key = C8P2AddressKey(scope);
+        const auto key = SeldonAddressKey(scope);
         std::pair<uint64_t, uint64_t> record{};
         const bool present = batch.Read(key, record);
         if (present && (record.first == 0 || record.first >= 64 || record.second != ~record.first))
@@ -269,61 +269,61 @@ public:
     }
 
     // Restoring a fresh BIP39 scope must never rewind an existing counter.
-    bool RestoreC8CAccounts(const std::vector<unsigned char>& scope, uint32_t count)
+    bool RestoreSeldonAccounts(const std::vector<unsigned char>& scope, uint32_t count)
     {
         if (!count || count > 64) return false;
         const uint64_t value = count;
-        return WriteIC(C8P2AddressKey(scope),
+        return WriteIC(SeldonAddressKey(scope),
                        std::make_pair(value, ~value), false);
     }
 
-    uint32_t C8CAccounts(const std::vector<unsigned char>& scope)
+    uint32_t SeldonAccounts(const std::vector<unsigned char>& scope)
     {
         std::pair<uint64_t, uint64_t> record{};
-        if (!batch.Read(C8P2AddressKey(scope), record) ||
+        if (!batch.Read(SeldonAddressKey(scope), record) ||
             record.first > 64 || record.second != ~record.first) return 0;
         return static_cast<uint32_t>(record.first);
     }
 
-    using C8CJournal = std::pair<std::pair<int, uint256>, std::pair<uint32_t, std::vector<unsigned char>>>;
-    bool ReadC8CJournal(const std::vector<unsigned char>& scope, C8CJournal& view)
+    using SeldonJournal = std::pair<std::pair<int, uint256>, std::pair<uint32_t, std::vector<unsigned char>>>;
+    bool ReadSeldonJournal(const std::vector<unsigned char>& scope, SeldonJournal& view)
     {
-        return batch.Read(std::make_pair(std::string("c8cview1"), scope), view);
+        return batch.Read(std::make_pair(std::string("seldon-v1-view"), scope), view);
     }
-    bool WriteC8CJournal(const std::vector<unsigned char>& scope, const C8CJournal& view, bool exists)
+    bool WriteSeldonJournal(const std::vector<unsigned char>& scope, const SeldonJournal& view, bool exists)
     {
-        return WriteIC(std::make_pair(std::string("c8cview1"), scope), view, exists);
+        return WriteIC(std::make_pair(std::string("seldon-v1-view"), scope), view, exists);
     }
-#ifdef ENABLE_C8P1
-    using C8PBytes = std::vector<unsigned char>;
-    enum class C8PRecord { Legacy, Manifest, Segment, Cursor, Receipts, ReceiptParity, SegmentParity, Discovery };
-    static std::pair<std::string, C8PBytes> C8PKey(const C8PBytes& scope, C8PRecord kind, uint32_t index)
+#ifdef ENABLE_SELDON
+    using SeldonBytes = std::vector<unsigned char>;
+    enum class SeldonRecord { Legacy, Manifest, Segment, Cursor, Receipts, ReceiptParity, SegmentParity, Discovery };
+    static std::pair<std::string, SeldonBytes> SeldonKey(const SeldonBytes& scope, SeldonRecord kind, uint32_t index)
     {
-        if (kind == C8PRecord::Legacy) return {"c8ppath1", scope};
-        if (kind == C8PRecord::Manifest) return {"c8ppath2", scope};
-        if (kind == C8PRecord::Cursor) return {"c8pcurs2", scope};
-        C8PBytes suffix(scope);
+        if (kind == SeldonRecord::Legacy) return {"seldon-v1-path", scope};
+        if (kind == SeldonRecord::Manifest) return {"seldon-v1-manifest", scope};
+        if (kind == SeldonRecord::Cursor) return {"seldon-v1-cursor", scope};
+        SeldonBytes suffix(scope);
         for (int i = 0; i < 4; ++i) suffix.push_back(index >> (8 * i));
-        if (kind == C8PRecord::Discovery) return {"c8pscan1", std::move(suffix)};
-        if (kind == C8PRecord::ReceiptParity) return {"c8prxor2", std::move(suffix)};
-        if (kind == C8PRecord::SegmentParity) return {"c8pwxor2", std::move(suffix)};
-        return {kind == C8PRecord::Receipts ? "c8pnote2" : "c8pseg2", std::move(suffix)};
+        if (kind == SeldonRecord::Discovery) return {"seldon-v1-scan", std::move(suffix)};
+        if (kind == SeldonRecord::ReceiptParity) return {"seldon-v1-receipt-parity", std::move(suffix)};
+        if (kind == SeldonRecord::SegmentParity) return {"seldon-v1-segment-parity", std::move(suffix)};
+        return {kind == SeldonRecord::Receipts ? "seldon-v1-receipts" : "seldon-v1-segment", std::move(suffix)};
     }
 
-    bool ReadC8P(const C8PBytes& scope, C8PRecord kind, C8PBytes& value, uint32_t index = 0)
+    bool ReadSeldon(const SeldonBytes& scope, SeldonRecord kind, SeldonBytes& value, uint32_t index = 0)
     {
         try {
-            return batch.Read(C8PKey(scope, kind, index), value);
+            return batch.Read(SeldonKey(scope, kind, index), value);
         } catch (const std::ios_base::failure&) {
             // Malformed serialized cache values are misses. Database errors propagate.
             return false;
         }
     }
 
-    bool ReadC8PBounded(const C8PBytes& scope, C8PRecord kind, uint32_t index, CDataStream& value, uint32_t limit)
+    bool ReadSeldonBounded(const SeldonBytes& scope, SeldonRecord kind, uint32_t index, CDataStream& value, uint32_t limit)
     {
         try {
-            if (!batch.ReadBounded(C8PKey(scope, kind, index), value,
+            if (!batch.ReadBounded(SeldonKey(scope, kind, index), value,
                                    limit + GetSizeOfCompactSize(limit))) return false;
             const auto length = ReadCompactSize(value);
             return length <= limit && length == value.size();
@@ -332,15 +332,15 @@ public:
         }
     }
 
-    bool ReadC8PSegment(const C8PBytes& scope, uint32_t index, CDataStream& value, uint32_t limit)
+    bool ReadSeldonSegment(const SeldonBytes& scope, uint32_t index, CDataStream& value, uint32_t limit)
     {
-        return ReadC8PBounded(scope, C8PRecord::Segment, index, value, limit);
+        return ReadSeldonBounded(scope, SeldonRecord::Segment, index, value, limit);
     }
 
     template<typename Visit>
-    bool ForEachC8PDiscovery(Visit visit)
+    bool ForEachSeldonDiscovery(Visit visit)
     {
-        const CDataStream prefix(SER_DISK, CLIENT_VERSION, std::string("c8pscan1"));
+        const CDataStream prefix(SER_DISK, CLIENT_VERSION, std::string("seldon-v1-scan"));
         return batch.ForEachKeySize(prefix, [&](CDataStream& key, uint32_t size) {
             const uint64_t bytes = key.size() + uint64_t(size);
             key.ignore(prefix.size());
@@ -348,18 +348,18 @@ public:
             if (length != key.size() || length < 4) return false;
             const auto* data = reinterpret_cast<const unsigned char*>(key.data());
             const auto slot = ReadLE32(data + key.size() - 4);
-            return visit(C8PBytes(data, data + key.size() - 4), slot, bytes);
+            return visit(SeldonBytes(data, data + key.size() - 4), slot, bytes);
         });
     }
 
-    bool WriteC8P(const C8PBytes& scope, C8PRecord kind, const C8PBytes& value, uint32_t index = 0)
+    bool WriteSeldon(const SeldonBytes& scope, SeldonRecord kind, const SeldonBytes& value, uint32_t index = 0)
     {
-        return WriteIC(C8PKey(scope, kind, index), value);
+        return WriteIC(SeldonKey(scope, kind, index), value);
     }
 
-    bool EraseC8P(const C8PBytes& scope, C8PRecord kind, uint32_t index = 0)
+    bool EraseSeldon(const SeldonBytes& scope, SeldonRecord kind, uint32_t index = 0)
     {
-        return EraseIC(C8PKey(scope, kind, index));
+        return EraseIC(SeldonKey(scope, kind, index));
     }
 #endif
 #endif

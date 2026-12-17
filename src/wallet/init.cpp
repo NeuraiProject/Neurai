@@ -12,7 +12,7 @@
 #include "validation.h"
 #include "wallet/wallet.h"
 #include "wallet/rpcwallet.h"
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
 #include <utilstrencodings.h>
 #include <wallet_layout.h>
 #endif
@@ -68,12 +68,12 @@ std::string GetWalletHelpString(bool showDebug)
     {
         strUsage += HelpMessageGroup(_("Wallet debugging/testing options:"));
 
-#ifdef ENABLE_C8P1
-        strUsage += HelpMessageOpt("-c8cwallet=<n>", "Enable the isolated C8P2 wallet (default 0).");
+#ifdef ENABLE_SELDON
+        strUsage += HelpMessageOpt("-seldonwallet=<n>", "Enable the isolated Seldon v1 wallet (default 0).");
 #ifdef ENABLE_WALLET_SQLITE
-        strUsage += HelpMessageOpt("-c8csqlitebatch=<n>", "Group eligible " C8_IPA_MARKER " deposit writes in one SQLite transaction per block (isolated network only, 0 or 1, default: 0)");
-        strUsage += HelpMessageOpt("-c8csqlitebackup=<n>", "Allow isolated network SQLite backup from a pinned snapshot (0 or 1, default: 0)");
-        strUsage += HelpMessageOpt("-c8csqliteencrypt=<n>", "Allow experimental isolated network SQLite BIP44 key encryption (0 or 1, default: 0)");
+        strUsage += HelpMessageOpt("-seldonsqlitebatch=<n>", "Group eligible Seldon v1 deposit writes in one SQLite transaction per block (isolated network only, 0 or 1, default: 0)");
+        strUsage += HelpMessageOpt("-seldonsqlitebackup=<n>", "Allow isolated network SQLite backup from a pinned snapshot (0 or 1, default: 0)");
+        strUsage += HelpMessageOpt("-seldonsqliteencrypt=<n>", "Allow experimental isolated network SQLite BIP44 key encryption (0 or 1, default: 0)");
 #endif
 #endif
         strUsage += HelpMessageOpt("-dblogsize=<n>", strprintf("Flush wallet database activity from memory to disk log every <n> megabytes (default: %u)", DEFAULT_WALLET_DBLOGSIZE));
@@ -90,10 +90,14 @@ std::string GetWalletHelpString(bool showDebug)
 
 bool WalletParameterInteraction()
 {
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     // Reject retired lab flags so an old configuration cannot silently
     // change the wallet format or payment policy.
     for (const char* flag : {
+             "-c8cwallet",
+             "-c8csqlitebackup",
+             "-c8csqlitebatch",
+             "-c8csqliteencrypt",
              "-c8csqliteasynccheckpoint",
              "-c8csqlitecachemib",
              "-c8csqlitewalpages",
@@ -119,7 +123,7 @@ bool WalletParameterInteraction()
              "-c8psegments",
          }) {
         if (gArgs.IsArgSet(flag))
-            return InitError(std::string("Retired C8P2 wallet option, remove ") + flag);
+            return InitError(std::string("Retired Seldon v1 wallet option, remove ") + flag);
     }
 #endif
     gArgs.SoftSetArg("-wallet", DEFAULT_WALLET_DAT);
@@ -148,21 +152,22 @@ bool WalletParameterInteraction()
             gArgs.IsArgSet("-mnemonic") || gArgs.IsArgSet("-mnemonicpassphrase") ||
             gArgs.GetBoolArg("-reindex", false) || gArgs.GetBoolArg("-reindex-chainstate", false))
             return InitError("SQLite recovery requires -rescan -walletbroadcast=0 and an existing chain, without mnemonic or reindex options");
-#ifdef ENABLE_C8P1
-        if (c8c::IsolatedWallet()) return InitError("SQLite recovery is unavailable for isolated C8P2 wallets");
+#ifdef ENABLE_SELDON
+        if (seldon_wallet::IsolatedWallet()) return InitError("SQLite recovery is unavailable for isolated Seldon v1 wallets");
 #endif
     }
 
-    for (const auto* option : {"-c8csqlitebatch", "-c8csqlitebackup", "-c8csqliteencrypt"}) {
+    for (const auto* option : {"-seldonsqlitebatch", "-seldonsqlitebackup", "-seldonsqliteencrypt"}) {
         if (!gArgs.IsArgSet(option)) continue;
-#if defined(ENABLE_C8P1) && defined(ENABLE_WALLET_SQLITE)
+#if defined(ENABLE_SELDON) && defined(ENABLE_WALLET_SQLITE)
         const auto value = gArgs.GetArg(option, "0");
-        if (sqlite && c8c::IsolatedWallet() && (value == "0" || value == "1")) continue;
+        if (sqlite && seldon_wallet::IsolatedWallet() && (value == "0" || value == "1")) continue;
 #endif
-        return InitError(strprintf("%s requires an isolated C8P2 SQLite wallet and a value of 0 or 1", option));
+        return InitError(strprintf("%s requires an isolated Seldon v1 SQLite wallet and a value of 0 or 1", option));
     }
-#ifndef ENABLE_C8P1
-    if (gArgs.IsArgSet("-c8csqliteasynccheckpoint") || gArgs.IsArgSet("-c8csqlitewalpages") ||
+#ifndef ENABLE_SELDON
+    if (gArgs.IsArgSet("-c8csqlitebatch") || gArgs.IsArgSet("-c8csqlitebackup") ||
+        gArgs.IsArgSet("-c8csqliteencrypt") || gArgs.IsArgSet("-c8csqliteasynccheckpoint") || gArgs.IsArgSet("-c8csqlitewalpages") ||
         gArgs.IsArgSet("-c8csqlitecachemib"))
         return InitError("This build does not support the requested -walletdb backend");
 #endif

@@ -183,7 +183,7 @@ public:
     static bool VerifyDatabaseFile(const std::string& walletFile, const fs::path& dataDir, std::string& warningStr, std::string& errorStr, CDBEnv::recoverFunc_type recoverFunc);
 
 public:
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     // Enumerate only keys and serialized value sizes. A wallet can have
     // hundreds of MiB of optional scan records. Never materialize them here.
     template<typename Visit>
@@ -400,7 +400,7 @@ public:
         return true;
     }
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     // A wallet must be able to recover the approved payment before relay.
     bool CommitPayment()
     {

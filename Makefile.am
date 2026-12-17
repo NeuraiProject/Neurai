@@ -42,13 +42,13 @@ OSX_PLIST=$(top_builddir)/share/qt/Info.plist #not installed
 OSX_QT_TRANSLATIONS = da,de,es,hu,ru,uk,zh_CN,zh_TW
 
 DIST_DOCS = $(wildcard doc/*.md) $(wildcard doc/release-notes/*.md)
-C8P1_DIR = $(top_srcdir)/contrib/privacypool/privacy-c8pasta
-C8P1_DIST = $(C8P1_DIR)/Cargo.toml $(C8P1_DIR)/Cargo.lock $(C8P1_DIR)/README.md \
-  $(C8P1_DIR)/native/c8p1.mk \
-  $(wildcard $(C8P1_DIR)/src/*.rs $(C8P1_DIR)/native/*.rs $(C8P1_DIR)/native/*.h) \
-  $(wildcard $(C8P1_DIR)/core/src/*.rs $(C8P1_DIR)/core/native/*.h) \
-  $(wildcard $(C8P1_DIR)/ipa/src/*.rs $(C8P1_DIR)/ipa/native/*.rs $(C8P1_DIR)/ipa/native/*.h)
-DIST_CONTRIB = $(C8P1_DIST) \
+SELDON_DIR = $(top_srcdir)/contrib/privacypool/seldon
+SELDON_DIST = $(SELDON_DIR)/Cargo.toml $(SELDON_DIR)/Cargo.lock $(SELDON_DIR)/README.md \
+  $(SELDON_DIR)/native/seldon.mk \
+  $(wildcard $(SELDON_DIR)/src/*.rs $(SELDON_DIR)/native/*.rs $(SELDON_DIR)/native/*.h) \
+  $(wildcard $(SELDON_DIR)/core/src/*.rs $(SELDON_DIR)/core/native/*.h) \
+  $(wildcard $(SELDON_DIR)/ipa/src/*.rs $(SELDON_DIR)/ipa/native/*.rs $(SELDON_DIR)/ipa/native/*.h)
+DIST_CONTRIB = $(SELDON_DIST) \
 	       $(top_srcdir)/contrib/neurai-cli.bash-completion \
 	       $(top_srcdir)/contrib/neurai-tx.bash-completion \
 	       $(top_srcdir)/contrib/neuraid.bash-completion \

@@ -29,7 +29,7 @@
 #include "wallet/depinkemwallet.h"
 #include "wallet/wallet.h"
 #include "wallet/walletdb.h"
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
 #include <wallet_layout.h>
 #include <wallet_scan.h>
 #include <array>
@@ -125,8 +125,8 @@ std::string AccountFromValue(const UniValue& value)
     return strAccount;
 }
 
-#ifdef ENABLE_C8P1
-extern "C" int32_t neurai_c8p1_address(const unsigned char*, size_t,
+#ifdef ENABLE_SELDON
+extern "C" int32_t neurai_seldon_address(const unsigned char*, size_t,
     const unsigned char*, size_t, const unsigned char*, size_t, uint32_t, unsigned char*, size_t);
 
 static UniValue getnewprivateaddress(const JSONRPCRequest& request)
@@ -136,29 +136,29 @@ static UniValue getnewprivateaddress(const JSONRPCRequest& request)
     if (request.fHelp || !request.params.empty()) {
         throw std::runtime_error(
             "getnewprivateaddress\n"
-            "Derive a new experimental " C8_IPA_MARKER " " C8C_NETWORK_LABEL " recipient from the unlocked BIP39 wallet.\n"
-            "Returns a lowercase " C8_IPA_PREFIX " address for testing only. Back up the wallet after issue.\n"
+            "Derive a new experimental Seldon v1 " SELDON_NETWORK_LABEL " recipient from the unlocked BIP39 wallet.\n"
+            "Returns a lowercase " SELDON_ADDRESS_PREFIX " address for testing only. Back up the wallet after issue.\n"
             "Private funds and automatic account discovery are not supported by this RPC.\n");
     }
-    const auto scope = c8c::Scope();
-    const auto& profile = c8p1::Settings().Keys();
+    const auto scope = seldon_wallet::Scope();
+    const auto& profile = seldon::Settings().Keys();
     LOCK(wallet->cs_wallet);
-    const auto seed = c8c::Seed(*wallet);
+    const auto seed = seldon_wallet::Seed(*wallet);
     uint32_t index;
     try {
-        if (!CWalletDB(wallet->GetDBHandle()).ReserveC8CAccount(scope, index))
-            throw JSONRPCError(RPC_DATABASE_ERROR, C8_IPA_MARKER " address counter unavailable or all 64 addresses reserved");
+        if (!CWalletDB(wallet->GetDBHandle()).ReserveSeldonAccount(scope, index))
+            throw JSONRPCError(RPC_DATABASE_ERROR, "Seldon v1 address counter unavailable or all 64 addresses reserved");
     } catch (const std::exception&) {
-        throw JSONRPCError(RPC_DATABASE_ERROR, C8_IPA_MARKER " address counter update failed");
+        throw JSONRPCError(RPC_DATABASE_ERROR, "Seldon v1 address counter update failed");
     }
-    std::array<unsigned char, 2597> text;
-    if (neurai_c8p1_address(reinterpret_cast<const unsigned char*>(profile.data()), profile.size(),
+    std::array<unsigned char, seldon_ipa::ADDRESS_LEN> text;
+    if (neurai_seldon_address(reinterpret_cast<const unsigned char*>(profile.data()), profile.size(),
             scope.data(), 36, seed.data(), seed.size(), index, text.data(), text.size()) != 1)
-        throw JSONRPCError(RPC_WALLET_ERROR, C8_IPA_MARKER " public address derivation failed");
+        throw JSONRPCError(RPC_WALLET_ERROR, "Seldon v1 public address derivation failed");
     return std::string(text.begin(), text.end());
 }
 
-static uint32_t C8CNumber(const UniValue& params, size_t index, uint32_t fallback, uint32_t maximum)
+static uint32_t SeldonNumber(const UniValue& params, size_t index, uint32_t fallback, uint32_t maximum)
 {
     if (params.size() <= index) return fallback;
     uint32_t value;
@@ -169,7 +169,7 @@ static uint32_t C8CNumber(const UniValue& params, size_t index, uint32_t fallbac
     return value;
 }
 
-static CAmount C8CAmount(const UniValue& arg)
+static CAmount SeldonAmount(const UniValue& arg)
 {
     CAmount amount;
     if ((!arg.isNum() && !arg.isStr()) ||
@@ -178,7 +178,7 @@ static CAmount C8CAmount(const UniValue& arg)
     return amount;
 }
 
-static UniValue C8CPayment(const JSONRPCRequest& request, uint32_t op)
+static UniValue SeldonPayment(const JSONRPCRequest& request, uint32_t op)
 {
     auto* wallet = GetWalletForJSONRPCRequest(request);
     if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
@@ -188,7 +188,7 @@ static UniValue C8CPayment(const JSONRPCRequest& request, uint32_t op)
         const std::string usage = op == 1 ? "privatedeposit txid vout amount fee ( account )" :
             op == 2 ? "privatesend amount fee recipient ( account )" :
                       "privatewithdraw amount fee destination ( account )";
-        throw std::runtime_error(usage + "\nSubmit one C8P2 isolated action in positive integer base units.\n"
+        throw std::runtime_error(usage + "\nSubmit one Seldon v1 isolated action in positive integer base units.\n"
             "Fees are 10000000, 20000000, 40000000, 80000000 or 160000000 base units. Only deposits need a confirmed P2PKH input worth amount plus fee.\n"
             "Recipients get the requested net amount. The default account is zero. Sends use an exact note, "
             "a split or a two-note join. Withdrawals need an exact note covering amount plus fee.\n"
@@ -197,20 +197,20 @@ static UniValue C8CPayment(const JSONRPCRequest& request, uint32_t op)
     COutPoint point;
     if (op == 1) {
         if (!params[0].isStr() || params[0].get_str().size() != 64 || !IsHex(params[0].get_str()))
-            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid C8P2 deposit outpoint");
-        point = COutPoint(uint256S(params[0].get_str()), C8CNumber(params, 1, 0, UINT32_MAX - 1));
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid Seldon v1 deposit outpoint");
+        point = COutPoint(uint256S(params[0].get_str()), SeldonNumber(params, 1, 0, UINT32_MAX - 1));
     } else if (!params[2].isStr()) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid C8P2 destination");
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid Seldon v1 destination");
     }
-    const auto amount = C8CAmount(params[op == 1 ? 2 : 0]);
-    const auto fee = C8CAmount(params[op == 1 ? 3 : 1]);
-    if (!c8p1::FeeQuote(fee) || amount > MAX_MONEY - fee)
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "Use a C8P2 fee of 10000000, 20000000, 40000000, 80000000 or 160000000 within the money range");
-    const auto account = C8CNumber(params, required, 0, 63);
-    c8c::Scan scan(*wallet);
+    const auto amount = SeldonAmount(params[op == 1 ? 2 : 0]);
+    const auto fee = SeldonAmount(params[op == 1 ? 3 : 1]);
+    if (!seldon::FeeQuote(fee) || amount > MAX_MONEY - fee)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Use a Seldon v1 fee of 10000000, 20000000, 40000000, 80000000 or 160000000 within the money range");
+    const auto account = SeldonNumber(params, required, 0, 63);
+    seldon_wallet::Scan scan(*wallet);
     scan.AwaitPayment();
     if (op == 1) scan.BeginDeposit();
-    using Mode = c8c::Scan::Mode;
+    using Mode = seldon_wallet::Scan::Mode;
     if (op == 1) scan.Run(Mode::Resume);
     else scan.Run(op == 2 ? Mode::Send : Mode::Withdraw, amount + fee, account);
     return scan.Payment(point, amount, fee, account, op, op == 1 ? "" : params[2].get_str());
@@ -229,12 +229,12 @@ static UniValue getprivatepayment(const JSONRPCRequest& request)
     if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
     if (request.fHelp || request.params.size() > 1)
         throw std::runtime_error("getprivatepayment ( original_txid )\n"
-            "Inspect an outgoing C8P2 payment. Defaults to the last saved payment. Requires an unlocked wallet.\n"
+            "Inspect an outgoing Seldon v1 payment. Defaults to the last saved payment. Requires an unlocked wallet.\n"
             "Returns the recipient, net amount and fee in base units, account, attempt count, state and review tip.\n"
             "A spent result can mean a later attempt is missing from this backup. Verify settlement before paying again.\n");
     LOCK(cs_main);
     LOCK(wallet->cs_wallet);
-    const auto intent = c8c::PaymentIntent::Load(*wallet, request.params.size() == 0 ? uint256() : PaymentHash(request.params[0]));
+    const auto intent = seldon_wallet::PaymentIntent::Load(*wallet, request.params.size() == 0 ? uint256() : PaymentHash(request.params[0]));
     uint256 settled;
     const auto state = intent.State(settled);
     UniValue out(UniValue::VOBJ);
@@ -250,7 +250,7 @@ static UniValue getprivatepayment(const JSONRPCRequest& request)
     out.push_back(Pair("amount", intent.amount));
     out.push_back(Pair("fee", intent.fee));
     out.push_back(Pair("account", static_cast<int>(intent.account)));
-    out.push_back(Pair("kind", static_cast<int>(c8c::PaymentIntent::Sources(CTransaction(intent.latest)).row.front())));
+    out.push_back(Pair("kind", static_cast<int>(seldon_wallet::PaymentIntent::Sources(CTransaction(intent.latest)).row.front())));
     return out;
 }
 
@@ -261,18 +261,18 @@ static UniValue retryprivatepayment(const JSONRPCRequest& request)
     const auto& params = request.params;
     if (request.fHelp || params.size() != 4)
         throw std::runtime_error("retryprivatepayment original_txid current_txid tip action\n"
-            "Approve one outgoing C8P2 payment after reviewing getprivatepayment. Use relay for an absent\n"
+            "Approve one outgoing Seldon v1 payment after reviewing getprivatepayment. Use relay for an absent\n"
             "transaction or reprove for an expired anchor. The same notes, recipient, amount and fee are required.\n");
     const auto original = PaymentHash(params[0]), current = PaymentHash(params[1]), tip = PaymentHash(params[2]);
     const auto action = params[3].get_str();
-    c8c::Scan scan(*wallet);
+    seldon_wallet::Scan scan(*wallet);
     scan.AwaitPayment();
-    c8c::PaymentIntent intent;
+    seldon_wallet::PaymentIntent intent;
     {
         LOCK(cs_main);
         {
             LOCK(wallet->cs_wallet);
-            intent = c8c::PaymentIntent::Load(*wallet, original);
+            intent = seldon_wallet::PaymentIntent::Load(*wallet, original);
         }
         if (intent.attempts.back() != current)
             throw JSONRPCError(RPC_WALLET_ERROR, "Review the latest private payment attempt");
@@ -285,16 +285,16 @@ static UniValue retryprivatepayment(const JSONRPCRequest& request)
             return sendrawtransaction(submit);
         }
     }
-    const bool withdraw = c8c::PaymentIntent::Sources(CTransaction(intent.latest)).row.front() == 3;
-    using Mode = c8c::Scan::Mode;
+    const bool withdraw = seldon_wallet::PaymentIntent::Sources(CTransaction(intent.latest)).row.front() == 3;
+    using Mode = seldon_wallet::Scan::Mode;
     scan.Run(withdraw ? Mode::Withdraw : Mode::Send, intent.amount + intent.fee, intent.account, &intent);
     return scan.Payment(COutPoint(), intent.amount, intent.fee, intent.account,
                         withdraw ? 3 : 2, intent.destination, &intent);
 }
 
-static UniValue privatedeposit(const JSONRPCRequest& request) { return C8CPayment(request, 1); }
-static UniValue privatesend(const JSONRPCRequest& request) { return C8CPayment(request, 2); }
-static UniValue privatewithdraw(const JSONRPCRequest& request) { return C8CPayment(request, 3); }
+static UniValue privatedeposit(const JSONRPCRequest& request) { return SeldonPayment(request, 1); }
+static UniValue privatesend(const JSONRPCRequest& request) { return SeldonPayment(request, 2); }
+static UniValue privatewithdraw(const JSONRPCRequest& request) { return SeldonPayment(request, 3); }
 
 static UniValue getprivatebalance(const JSONRPCRequest& request)
 {
@@ -302,12 +302,12 @@ static UniValue getprivatebalance(const JSONRPCRequest& request)
     if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
     if (request.fHelp || request.params.size() > 2)
         throw std::runtime_error("getprivatebalance ( minconf account )\n"
-            "Return " C8_IPA_MARKER " " C8C_NETWORK_LABEL " balances as decimal base-unit strings. Defaults to one confirmation and all issued accounts.\n"
+            "Return Seldon v1 " SELDON_NETWORK_LABEL " balances as decimal base-unit strings. Defaults to one confirmation and all issued accounts.\n"
             "Pending, reserved, immature, spent and orphaned values are excluded from confirmed.\n");
-    const auto depth = C8CNumber(request.params, 0, 1, INT_MAX);
-    const auto account = C8CNumber(request.params, 1, UINT32_MAX, 63);
-    c8c::Scan scan(*wallet);
-    scan.Recover(depth > 1 ? c8c::Scan::Mode::History : c8c::Scan::Mode::Balance);
+    const auto depth = SeldonNumber(request.params, 0, 1, INT_MAX);
+    const auto account = SeldonNumber(request.params, 1, UINT32_MAX, 63);
+    seldon_wallet::Scan scan(*wallet);
+    scan.Recover(depth > 1 ? seldon_wallet::Scan::Mode::History : seldon_wallet::Scan::Mode::Balance);
     return scan.View(false, depth, account);
 }
 
@@ -317,17 +317,17 @@ static UniValue listprivatetransactions(const JSONRPCRequest& request)
     if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
     if (request.fHelp || request.params.size() > 2)
         throw std::runtime_error("listprivatetransactions ( count skip )\n"
-            "List " C8_IPA_MARKER " " C8C_NETWORK_LABEL " receipts, including current status and any spending transaction.\n"
+            "List Seldon v1 " SELDON_NETWORK_LABEL " receipts, including current status and any spending transaction.\n"
             "Defaults to 10 receipts, maximum 100. Amounts are decimal base-unit strings.\n");
-    const auto count = C8CNumber(request.params, 0, 10, 100);
-    const auto skip = C8CNumber(request.params, 1, 0, c8p::MAX_NOTES);
+    const auto count = SeldonNumber(request.params, 0, 10, 100);
+    const auto skip = SeldonNumber(request.params, 1, 0, seldon_storage::MAX_NOTES);
     if (!count) throw JSONRPCError(RPC_INVALID_PARAMETER, "Count must be positive");
-    c8c::Scan scan(*wallet);
-    scan.Recover(c8c::Scan::Mode::History);
+    seldon_wallet::Scan scan(*wallet);
+    scan.Recover(seldon_wallet::Scan::Mode::History);
     return scan.View(true, skip, count);
 }
 
-// Isolated C8P1 recovery from the active wallet's own seed. Never accept seed
+// Isolated Seldon v1 recovery from the active wallet's own seed. Never accept seed
 // material over this RPC. Reserve before scanning so interruption cannot
 // cause a previously issued account to be handed out as a new recipient.
 static UniValue restoreprivateaccounts(const JSONRPCRequest& request)
@@ -341,20 +341,20 @@ static UniValue restoreprivateaccounts(const JSONRPCRequest& request)
             "With no backup count, scan and reserve all 64 addresses. This leaves no new addresses.\n"
             "Only supply an exact issued count from a trusted backup, including unused addresses.\n"
             "If interrupted, use rescanprivatewallet start to retry with the reserved accounts.\n");
-    const auto count = C8CNumber(request.params, 0, 64, 64);
+    const auto count = SeldonNumber(request.params, 0, 64, 64);
     if (!count) throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected 1 to 64 issued accounts");
-    const auto scope = c8c::Scope();
-    c8c::Scan scan(*wallet);
+    const auto scope = seldon_wallet::Scope();
+    seldon_wallet::Scan scan(*wallet);
     {
         LOCK2(cs_main, wallet->cs_wallet);
-        if (!chainActive.Tip() || !c8p1::Indexed(chainActive.Tip()) || fReindex)
+        if (!chainActive.Tip() || !seldon::Indexed(chainActive.Tip()) || fReindex)
             throw JSONRPCError(RPC_IN_WARMUP, "Wait for the active privacy index");
-        const auto seed = c8c::Seed(*wallet);
+        const auto seed = seldon_wallet::Seed(*wallet);
         CWalletDB db(wallet->GetDBHandle());
-        if (!db.RestoreC8CAccounts(scope, count))
+        if (!db.RestoreSeldonAccounts(scope, count))
             throw JSONRPCError(RPC_DATABASE_ERROR, "Private account scope already initialized or unavailable");
     }
-    scan.Recover(c8c::Scan::Mode::Full);
+    scan.Recover(seldon_wallet::Scan::Mode::Full);
     UniValue restored = scan.View(false, 1, UINT32_MAX);
     restored.push_back(Pair("reserved_accounts", int(count)));
     restored.push_back(Pair("remaining_addresses", int(64 - count)));
@@ -369,7 +369,7 @@ static UniValue rescanprivatewallet(const JSONRPCRequest& request)
     if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
     if (request.fHelp || request.params.size() > 1)
         throw std::runtime_error("rescanprivatewallet ( \"mode\" )\n"
-            C8_IPA_MARKER " " C8C_NETWORK_LABEL " wallet scan. Use start (default) for a full scan, resume for the last complete snapshot, status or abort.\n"
+            "Seldon v1 " SELDON_NETWORK_LABEL " wallet scan. Use start (default) for a full scan, resume for the last complete snapshot, status or abort.\n"
             "Use check to inspect the saved paged journal and witnesses, or repair to restore recoverable records and refresh parity.\n"
             "Start always reads the blocks. Retry a scan after a tip change.\n"
             "The payment queue is enabled. The status command reports queue_position for this wallet (1 is next, 0 is not waiting). Use abort to cancel a waiting payment.\n"
@@ -377,13 +377,13 @@ static UniValue rescanprivatewallet(const JSONRPCRequest& request)
     if (request.params.size() && !request.params[0].isStr())
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected a scan mode");
     const auto mode = request.params.size() ? request.params[0].get_str() : "start";
-    if (mode == "status" || mode == "abort") return c8c::Scan::Progress(*wallet, mode == "abort");
-    using Mode = c8c::Scan::Mode;
+    if (mode == "status" || mode == "abort") return seldon_wallet::Scan::Progress(*wallet, mode == "abort");
+    using Mode = seldon_wallet::Scan::Mode;
     if (mode == "check" || mode == "repair")
-        return c8c::Scan(*wallet).Run(mode == "repair" ? Mode::RepairStorage : Mode::CheckStorage);
+        return seldon_wallet::Scan(*wallet).Run(mode == "repair" ? Mode::RepairStorage : Mode::CheckStorage);
     if (mode != "start" && mode != "resume")
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown " C8_IPA_MARKER " scan mode");
-    c8c::Scan scan(*wallet);
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown Seldon v1 scan mode");
+    seldon_wallet::Scan scan(*wallet);
     scan.Recover(mode == "start" ? Mode::Full : Mode::Resume);
     return scan.View(false, 1, UINT32_MAX);
 }
@@ -1154,7 +1154,7 @@ UniValue getreceivedbyaddress(const JSONRPCRequest& request)
     CAmount nAmount = 0;
     for (const std::pair<uint256, CWalletTx>& pairWtx : pwallet->mapWallet) {
         const CWalletTx& wtx = pairWtx.second;
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
         if (wtx.tx.Deferred()) continue; // OP_RETURN has no receiving address.
 #endif
         if (wtx.IsCoinBase() || !CheckFinalTx(*wtx.tx))
@@ -1213,7 +1213,7 @@ UniValue getreceivedbyaccount(const JSONRPCRequest& request)
     CAmount nAmount = 0;
     for (const std::pair<uint256, CWalletTx>& pairWtx : pwallet->mapWallet) {
         const CWalletTx& wtx = pairWtx.second;
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
         if (wtx.tx.Deferred()) continue; // OP_RETURN has no receiving address.
 #endif
         if (wtx.IsCoinBase() || !CheckFinalTx(*wtx.tx))
@@ -1791,7 +1791,7 @@ UniValue ListReceived(CWallet * const pwallet, const UniValue& params, bool fByA
     for (const std::pair<uint256, CWalletTx>& pairWtx : pwallet->mapWallet) {
         const CWalletTx& wtx = pairWtx.second;
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
         if (wtx.tx.Deferred()) continue; // OP_RETURN has no receiving address.
 #endif
         if (wtx.IsCoinBase() || !CheckFinalTx(*wtx.tx))
@@ -2567,7 +2567,7 @@ UniValue gettransaction(const JSONRPCRequest& request)
         );
 
     ObserveSafeMode();
-#ifndef ENABLE_C8P1
+#ifndef ENABLE_SELDON
     LOCK2(cs_main, pwallet->cs_wallet);
 #endif
 
@@ -2579,10 +2579,10 @@ UniValue gettransaction(const JSONRPCRequest& request)
         if(request.params[1].get_bool())
             filter = filter | ISMINE_WATCH_ONLY;
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     // Copy only the immutable locator under the wallet lock. Release it
     // before Berkeley DB I/O. Never take cs_main while holding cs_wallet.
-    c8c::HistoryRef locator;
+    seldon_wallet::HistoryRef locator;
     {
         LOCK(pwallet->cs_wallet);
         const auto found = pwallet->mapWallet.find(hash);
@@ -2593,7 +2593,7 @@ UniValue gettransaction(const JSONRPCRequest& request)
     std::string encoded;
     if (locator.Deferred()) {
         body = locator.Read();
-        encoded = c8c::EncodeHistoryHex(*body, RPCSerializationFlags());
+        encoded = seldon_wallet::EncodeHistoryHex(*body, RPCSerializationFlags());
     }
     LOCK2(cs_main, pwallet->cs_wallet);
 #endif
@@ -2603,7 +2603,7 @@ UniValue gettransaction(const JSONRPCRequest& request)
     if (it == pwallet->mapWallet.end()) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid or non-wallet transaction id");
     }
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     // Resolve all metadata and confirmations against the current tip.
     // A different locator could belong to a replacement wallet entry.
     if (it->second.tx.Deferred() && !locator.SameDeposit(it->second.tx))
@@ -2632,7 +2632,7 @@ UniValue gettransaction(const JSONRPCRequest& request)
     entry.push_back(Pair("details", details));
     entry.push_back(Pair("asset_details", assetDetails));
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     if (encoded.empty()) encoded = EncodeHexTx(*wtx.tx, RPCSerializationFlags());
     entry.push_back(Pair("hex", encoded));
 #else
@@ -2712,8 +2712,8 @@ UniValue backupwallet(const JSONRPCRequest& request)
             throw JSONRPCError(RPC_WALLET_ERROR, "SQLite backup directory does not exist.");
     }
 #endif
-#if defined(ENABLE_C8P1) && defined(ENABLE_WALLET_SQLITE)
-    if (gArgs.GetBoolArg("-c8csqlitebackup", false)) {
+#if defined(ENABLE_SELDON) && defined(ENABLE_WALLET_SQLITE)
+    if (gArgs.GetBoolArg("-seldonsqlitebackup", false)) {
         const auto db = pwallet->GetDBHandle().sqlite;
         if (!db) throw JSONRPCError(RPC_WALLET_ERROR, "SQLite backup unavailable");
         try {
@@ -2724,7 +2724,7 @@ UniValue backupwallet(const JSONRPCRequest& request)
                 LOCK2(cs_main, pwallet->cs_wallet);
                 snapshot = std::make_unique<walletdb::sqlite::Database::Snapshot>(*db);
             }
-            LogPrintf(C8_IPA_MARKER " SQLite backup pinned\n");
+            LogPrintf("Seldon v1 SQLite backup pinned\n");
             if (snapshot->Copy(dest.string())) return NullUniValue;
         } catch (const std::exception&) {
             // Do not expose paths or attempt a second copy from a newer tip.
@@ -3023,9 +3023,9 @@ UniValue encryptwallet(const JSONRPCRequest& request)
     StartShutdown();
 #ifdef ENABLE_WALLET_SQLITE
     if (pwallet->GetDBHandle().sqlite) {
-#ifdef ENABLE_C8P1
-        if (c8c::IsolatedWallet())
-            return "SQLite wallet keys encrypted. Restart with -c8csqliteencrypt=1 and make a new backup. History remains readable.";
+#ifdef ENABLE_SELDON
+        if (seldon_wallet::IsolatedWallet())
+            return "SQLite wallet keys encrypted. Restart with -seldonsqliteencrypt=1 and make a new backup. History remains readable.";
 #endif
         return "SQLite wallet keys encrypted. Restart with the same wallet options and make a new backup. History remains readable.";
     }
@@ -3966,7 +3966,7 @@ static const CRPCCommand commands[] =
     { "wallet",             "getmasterkeyinfo",         &getmasterkeyinfo,         {} },
     { "wallet",             "getmywords",               &getmywords,                        {} },
     { "wallet",             "getnewaddress",            &getnewaddress,            {"account","address_type"} },
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     { "wallet",             "getnewprivateaddress",     &getnewprivateaddress,     {} },
     { "wallet",             "privatedeposit",           &privatedeposit,           {"txid", "vout", "amount", "fee", "account"} },
     { "wallet",             "getprivatepayment",        &getprivatepayment,        {"original_txid"} },

@@ -13,7 +13,7 @@
 #include "protocol.h"
 #include "util.h"
 #include "utilstrencodings.h"
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
 #include <wallet_layout.h>
 #endif
 #ifdef ENABLE_WALLET_SQLITE
@@ -32,9 +32,9 @@
 #ifdef ENABLE_WALLET_SQLITE
 int walletdb::sqlite::ApplicationId()
 {
-#ifdef ENABLE_C8P1
-    // Preserve the original isolated C8 wallet format.
-    if (c8c::IsolatedWallet()) return 1127760689;
+#ifdef ENABLE_SELDON
+    // Seldon v1 uses a separate SQLite application ID (SLD1).
+    if (seldon_wallet::IsolatedWallet()) return 0x534c4431;
 #endif
     const auto& network = GetParams().NetworkIDString();
     if (network == CBaseChainParams::MAIN) return 0x584e4101;
@@ -555,14 +555,14 @@ bool CDB::Rewrite(CWalletDBWrapper& dbw, const char* pszSkip)
                     Db* pdbCopy = new Db(env->dbenv, 0);
 
                     unsigned int flags = DB_CREATE;
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
                     // Encryption rewrites the wallet in a new file. Carry over
                     // the source layout even when the creation flag changed.
-                    if (!env->IsMock() && c8c::IsolatedWallet()) {
+                    if (!env->IsMock() && seldon_wallet::IsolatedWallet()) {
                         u_int32_t bytes;
                         if (db.pdb->get_pagesize(&bytes) != 0 || pdbCopy->set_pagesize(bytes) != 0) {
                             delete pdbCopy;
-                            return error("CDB::Rewrite: Cannot preserve the " C8_IPA_MARKER " wallet page size");
+                            return error("CDB::Rewrite: Cannot preserve the Seldon v1 wallet page size");
                         }
                         flags |= DB_EXCL;
                     }

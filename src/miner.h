@@ -157,8 +157,8 @@ private:
     uint64_t nBlockSigOpsCost;
     uint64_t nBlockPoseidonWork;
     uint64_t nBlockAssetAuthWork;  // NIP-054
-#ifdef ENABLE_C8P1
-    uint64_t nBlockC8PWork;
+#ifdef ENABLE_SELDON
+    uint64_t nBlockSeldonWork;
 #endif
     CAmount nFees;
     CTxMemPool::setEntries inBlock;

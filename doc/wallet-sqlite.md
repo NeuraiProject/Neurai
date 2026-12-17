@@ -18,7 +18,7 @@ walletdb=sqlite
 wallet=personal.sqlite
 ```
 
-Confirm that `getwalletinfo` reports the expected `walletname` and `walletdb`. Select one explicit filename ending in `.sqlite` inside the network data directory. Each network uses a distinct wallet identifier. A build without SQLite rejects this selection. The C8P2 lab wallet and its experimental switches remain separate.
+Confirm that `getwalletinfo` reports the expected `walletname` and `walletdb`. Select one explicit filename ending in `.sqlite` inside the network data directory. Each network uses a distinct wallet identifier. A build without SQLite rejects this selection. The [Seldon v1 lab wallet](../contrib/privacypool/seldon/README.md) has a separate SQLite application ID and its own experimental switches.
 
 ## First start and interrupted creation
 
@@ -37,7 +37,7 @@ There is no automatic conversion or synchronization. Renaming a file does not co
 ## Back up and restore
 
 - Use `backupwallet` with a fresh destination or the Qt backup action. The backup uses SQLite's backup API and produces a single verified database. Keep the `.sqlite` extension. Existing destinations are refused.
-- Ordinary wallets use an exclusive connection with a rollback journal and full synchronization. On macOS, SQLite writers also request `fullfsync`. An empty `-journal` file can remain after a clean shutdown. Close database browsers before starting Neurai. Use the backup command even when the main file looks complete. Keep the wallet with any `-journal`, `-wal` and `-shm` files after an interruption. Earlier SQLite builds and the isolated C8P2 wallet use a write-ahead log. Neurai reads pending committed changes when reopening an earlier wallet.
+- Ordinary wallets use an exclusive connection with a rollback journal and full synchronization. On macOS, SQLite writers also request `fullfsync`. An empty `-journal` file can remain after a clean shutdown. Close database browsers before starting Neurai. Use the backup command even when the main file looks complete. Keep the wallet with any `-journal`, `-wal` and `-shm` files after an interruption. Earlier SQLite builds and the isolated Seldon v1 wallet use a write-ahead log. Neurai reads pending committed changes when reopening an earlier wallet.
 - With the node stopped, place a backup under a new filename in the correct network directory. On POSIX, the wallet must belong to the current user, be a regular file with one link and grant no group or other access. Use permissions `0600`. Restart with the two selection options and verify the wallet identity and balance. A rescan may require historical blocks.
 - Wallet key encryption is experimental on SQLite and requires BIP44. It protects wallet key material. Transaction history and metadata remain readable. Preserve a safe backup before encryption and make a fresh one afterwards. Backups made before encryption still contain the previous key material.
 - SQLite selection is incompatible with `-salvagewallet`, `-zapwallettxes`, multiple wallet files and `-disablewallet`. Use a restore or rescan instead of Berkeley DB recovery options.

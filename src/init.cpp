@@ -25,7 +25,7 @@
 #include "httprpc.h"
 #include "key.h"
 #include "validation.h"
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
 #include <index_recovery.h>
 #endif
 #include "miner.h"
@@ -460,7 +460,7 @@ std::string HelpMessage(HelpMessageMode mode)
     const auto defaultBaseParams = CreateBaseChainParams(CBaseChainParams::MAIN);
     const auto testnetBaseParams = CreateBaseChainParams(CBaseChainParams::TESTNET);
     const auto defaultChainParams = CreateChainParams(CBaseChainParams::MAIN);
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     // Help runs before network selection. Use the fixed testnet genesis
     // during this lookup and restore the process mode even on exceptions.
     const auto testnetChainParams = [] {
@@ -686,12 +686,12 @@ std::string HelpMessage(HelpMessageMode mode)
         strUsage += HelpMessageOpt("-txhashheight=<n>", "Override NIP-042 TXHASH activation height (regtest-only)");
         strUsage += HelpMessageOpt("-signatureopcodesheight=<n>", "Override CSFS/Ed25519/CHECKSIGADD/P-256 activation height (regtest-only)");
         strUsage += HelpMessageOpt("-optinfeaturesheight=<n>", "Override the activation height of the opt-in feature switches (regtest-only)");
-#ifdef ENABLE_C8P1
-        strUsage += HelpMessageOpt("-c8clabheight=<n>", "Activate Positronic and C8P2 at this positive height on the isolated testnet.");
-        strUsage += HelpMessageOpt("-c8cprofile=<hex>", "Require the C8P2 verifier fingerprint for this isolated network.");
-        strUsage += HelpMessageOpt("-c8bindexlimit=<n>", "Optional local C8P2 identifier cap (default: unlimited).");
-        strUsage += HelpMessageOpt("-c8pminingage=<n>", "Prefer eligible C8P2 payments waiting since a previous block when mining on the isolated network (0 or 1, default 0).");
-        strUsage += HelpMessageOpt("-c8precheck=<n>", "Recheck pending C8P2 deposits on tip changes (0 full, 1 reuse exact proofs, 2 compare both, default 0).");
+#ifdef ENABLE_SELDON
+        strUsage += HelpMessageOpt("-seldonlabheight=<n>", "Activate Positronic and Seldon v1 at this positive height on the isolated testnet.");
+        strUsage += HelpMessageOpt("-seldonprofile=<hex>", "Require the Seldon v1 verifier fingerprint for this isolated network.");
+        strUsage += HelpMessageOpt("-seldonindexlimit=<n>", "Optional local Seldon v1 identifier cap (default: unlimited).");
+        strUsage += HelpMessageOpt("-seldonminingage=<n>", "Prefer eligible Seldon v1 payments waiting since a previous block when mining on the isolated network (0 or 1, default 0).");
+        strUsage += HelpMessageOpt("-seldonrecheck=<n>", "Recheck pending Seldon v1 deposits on tip changes (0 full, 1 reuse exact proofs, 2 compare both, default 0).");
 #endif
         strUsage += HelpMessageOpt("-blocktimereductionheight=<n>", "Schedule the NIP-028 block-time reduction (60s -> 30s, halved subsidy) at this height (regtest-only)");
         strUsage += HelpMessageOpt("-strictauthscriptheight=<n>", "Override the strict AuthScript (witness v2/v3) activation height (regtest-only)");
@@ -886,8 +886,8 @@ void ThreadImport(std::vector<fs::path> vImportFiles)
             if (!fs::exists(GetBlockPosFilename(pos, "blk")))
                 break; // No block files left to reindex
             FILE *file = OpenBlockFile(pos, true);
-#ifdef ENABLE_C8P1
-            if (!file && c8p1::Configured()) {
+#ifdef ENABLE_SELDON
+            if (!file && seldon::Configured()) {
                 StartShutdown();
                 return;
             }
@@ -898,8 +898,8 @@ void ThreadImport(std::vector<fs::path> vImportFiles)
             LoadExternalBlockFile(chainparams, file, &pos);
             nFile++;
         }
-#ifdef ENABLE_C8P1
-        if (!c8p1::FlushImportedBlocks(chainparams)) {
+#ifdef ENABLE_SELDON
+        if (!seldon::FlushImportedBlocks(chainparams)) {
             StartShutdown();
             return;
         }
@@ -1201,24 +1201,28 @@ static void DepinServiceFailed(const std::string& strReason)
 bool AppInitParameterInteraction()
 {
     const CChainParams& chainparams = GetParams();
-#ifdef ENABLE_C8P1
-    if (!c8p1::LabNetwork() || !c8p1::Configured() || !c8p1::Settings().valid() || c8p1::ActivationHeight() < 1 ||
+#ifdef ENABLE_SELDON
+    for (const char* flag : {"-c8clabheight", "-c8cprofile", "-c8bindexlimit", "-c8pminingage", "-c8precheck"}) {
+        if (gArgs.IsArgSet(flag))
+            return InitError(std::string("Retired pool option, remove ") + flag);
+    }
+    if (!seldon::LabNetwork() || !seldon::Configured() || !seldon::Settings().valid() || seldon::ActivationHeight() < 1 ||
         gArgs.GetArgs("-connect") != std::vector<std::string>{"0"} ||
         gArgs.GetBoolArg("-dnsseed", true) || gArgs.GetBoolArg("-discover", true) ||
         gArgs.IsArgSet("-addnode") || gArgs.IsArgSet("-seednode") || gArgs.IsArgSet("-whitebind") ||
         (gArgs.GetBoolArg("-listen", true) && gArgs.GetArgs("-bind") != std::vector<std::string>{"127.0.0.1"}))
-        return InitError(C8_IPA_MARKER " isolated testnet requires -testnet, an explicit -c8clabheight and -c8cprofile, "
+        return InitError("Seldon v1 isolated testnet requires -testnet, an explicit -seldonlabheight and -seldonprofile, "
                          "-connect=0 -dnsseed=0 -discover=0 and loopback binding or -listen=0");
     if (gArgs.GetArg("-prune", 0) > 0)
-        return InitError("C8P2 requires unpruned block history for payment reconciliation. Use -prune=0");
-    const auto miningAge = gArgs.GetArg("-c8pminingage", "0");
+        return InitError("Seldon v1 requires unpruned block history for payment reconciliation. Use -prune=0");
+    const auto miningAge = gArgs.GetArg("-seldonminingage", "0");
     if (miningAge != "0" && miningAge != "1")
-        return InitError("-c8pminingage must be 0 or 1");
-    // The closed C8P2 chain rehearses all Positronic rules at one height.
+        return InitError("-seldonminingage must be 0 or 1");
+    // The closed Seldon v1 chain rehearses all Positronic rules at one height.
     // Never override the public testnet or Mainnet schedules.
-    if (c8ipa::neurai_c8p1_isolated_testnet() != 3)
-        return InitError("C8P2 testnet lab requires a matching Rust build");
-    UpdateUnifiedForkHeight(c8p1::ActivationHeight());
+    if (seldon_ipa::neurai_seldon_isolated_testnet() != seldon_ipa::LAB_ABI)
+        return InitError("Seldon v1 testnet lab requires a matching Rust build");
+    UpdateUnifiedForkHeight(seldon::ActivationHeight());
 #endif
     // ********************************************************* Step 2: parameter interactions
 
@@ -1632,13 +1636,13 @@ bool AppInitParameterInteraction()
         LogPrintf("Setting opt-in feature activation height to %ld\n", height);
     }
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     // Check the effective height after the Positronic and single-rule overrides.
-    const auto recheck = gArgs.GetArg("-c8precheck", "0");
+    const auto recheck = gArgs.GetArg("-seldonrecheck", "0");
     if (recheck != "0" && recheck != "1" && recheck != "2")
-        return InitError("Invalid -c8precheck value, expected 0, 1 or 2");
-    if (GetParams().GetConsensus().nOptInFeaturesHeight != c8p1::ActivationHeight())
-        return InitError("C8P2 lab height must match Positronic");
+        return InitError("Invalid -seldonrecheck value, expected 0, 1 or 2");
+    if (GetParams().GetConsensus().nOptInFeaturesHeight != seldon::ActivationHeight())
+        return InitError("Seldon v1 lab height must match Positronic");
 #endif
 
     if (gArgs.IsArgSet("-blocktimereductionheight")) {
@@ -1844,9 +1848,9 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
     threadGroup.create_thread(boost::bind(&TraceThread<CScheduler::Function>, "scheduler", serviceLoop));
 
     GetMainSignals().RegisterBackgroundSignalScheduler(scheduler);
-#ifdef ENABLE_C8P1
-    if (c8p1::Configured()) scheduler.scheduleEvery([] {
-        if (!ShutdownRequested()) c8p1::RetryPending();
+#ifdef ENABLE_SELDON
+    if (seldon::Configured()) scheduler.scheduleEvery([] {
+        if (!ShutdownRequested()) seldon::RetryPending();
     }, 1000);
 #endif
 
@@ -2047,8 +2051,8 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
         nStart = GetTimeMillis();
         do {
             try {
-#ifdef ENABLE_C8P1
-                if (fWipeDerivedState && !c8p1::CheckBeforeRebuild(nBlockTreeDBCache, dbMaxFileSize))
+#ifdef ENABLE_SELDON
+                if (fWipeDerivedState && !seldon::CheckBeforeRebuild(nBlockTreeDBCache, dbMaxFileSize))
                     return InitError(_("Error initializing block database"));
 #endif
                 UnloadBlockIndex();
@@ -2176,9 +2180,9 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     strLoadError = _("Error loading block database");
                     break;
                 }
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
                 // An empty coins database can skip LoadChainTip during recovery.
-                if (!c8p1::CheckImportProfile()) {
+                if (!seldon::CheckImportProfile()) {
                     strLoadError = _("Error initializing block database");
                     break;
                 }

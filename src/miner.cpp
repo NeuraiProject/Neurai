@@ -5,7 +5,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "miner.h"
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
 #include "reserve.h"
 #include "pending.h"
 #include "work.h"
@@ -136,8 +136,8 @@ void BlockAssembler::resetBlock()
     nBlockSigOpsCost = 400;
     nBlockPoseidonWork = 0;
     nBlockAssetAuthWork = 0;
-#ifdef ENABLE_C8P1
-    nBlockC8PWork = 0;
+#ifdef ENABLE_SELDON
+    nBlockSeldonWork = 0;
 #endif
     fIncludeWitness = false;
 
@@ -319,19 +319,19 @@ bool BlockAssembler::TestPackageSize(const CTxMemPool::setEntries& package) cons
 //   segwit activation)
 bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& package)
 {
-#ifdef ENABLE_C8P1
-    c8p1::Work privacy;
-    privacy.units = nBlockC8PWork;
+#ifdef ENABLE_SELDON
+    seldon::Work privacy;
+    privacy.units = nBlockSeldonWork;
 #endif
     uint64_t poseidonWork = nBlockPoseidonWork;
     uint64_t assetAuthWork = nBlockAssetAuthWork;
     const uint64_t nMaxPoseidonWork = GetMaxBlockPoseidonWork(nHeight, chainparams.GetConsensus());
     const uint64_t nMaxAssetAuthWork = GetMaxBlockAssetAuthWork(nHeight, chainparams.GetConsensus());
     for (const CTxMemPool::txiter it : package) {
-#ifdef ENABLE_C8P1
-        c8p1::Bytes row;
-        if (!c8p1::Row(it->GetTx(), row)) return false;
-        if (!row.empty() && (c8p1::RecheckIncomplete() || !c8p1::Enabled(nHeight) || !privacy.Add(row, true, true))) return false;
+#ifdef ENABLE_SELDON
+        seldon::Bytes row;
+        if (!seldon::Row(it->GetTx(), row)) return false;
+        if (!row.empty() && (seldon::RecheckIncomplete() || !seldon::Enabled(nHeight) || !privacy.Add(row, true, true))) return false;
 #endif
         if (chainparams.GetConsensus().IsPoseidonWorkActive(nHeight)) {
             if (it->GetPoseidonWork() > nMaxPoseidonWork - poseidonWork) return false;
@@ -377,10 +377,10 @@ void BlockAssembler::AddToBlock(CTxMemPool::txiter iter)
     nBlockSigOpsCost += iter->GetSigOpCost();
     nBlockPoseidonWork += iter->GetPoseidonWork();
     nBlockAssetAuthWork += iter->GetAssetAuthWork();
-#ifdef ENABLE_C8P1
-    c8p1::Bytes row;
-    if (c8p1::Row(iter->GetTx(), row) && !row.empty())
-        nBlockC8PWork += c8p1::UNITS[row.front()];
+#ifdef ENABLE_SELDON
+    seldon::Bytes row;
+    if (seldon::Row(iter->GetTx(), row) && !row.empty())
+        nBlockSeldonWork += seldon::UNITS[row.front()];
 #endif
     nFees += iter->GetFee();
     inBlock.insert(iter);
@@ -469,24 +469,24 @@ void BlockAssembler::addPackageTxs(int &nPackagesSelected, int &nDescendantsUpda
     // Keep track of entries that failed inclusion, to avoid duplicate work
     CTxMemPool::setEntries failedTx;
 
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
     // Use local entry height only for mining on the isolated network.
     // The existing fee floor, ancestor checks and block validation still apply.
-    const bool useAge = gArgs.GetBoolArg("-c8pminingage", false);
+    const bool useAge = gArgs.GetBoolArg("-seldonminingage", false);
     std::vector<CTxMemPool::txiter> waiting;
     const auto standalonePool = [](CTxMemPool::txiter it) {
         if (it->GetCountWithAncestors() != 1 ||
             it->GetCountWithDescendants() != 1) return false;
-        return c8p1::Pending().Rows().count(it->GetTx().GetHash()) != 0;
+        return seldon::Pending().Rows().count(it->GetTx().GetHash()) != 0;
     };
     // A withdrawal can fund transparent payments. Evaluate the parent
     // individually and leave descendants to normal package selection.
-    if (useAge && nHeight > 1 && c8p1::Enabled(nHeight) && !c8p1::RecheckIncomplete()) {
-        for (const auto& item : c8p1::Pending().Rows()) {
+    if (useAge && nHeight > 1 && seldon::Enabled(nHeight) && !seldon::RecheckIncomplete()) {
+        for (const auto& item : seldon::Pending().Rows()) {
             auto it = mempool.mapTx.find(item.first);
             if (it == mempool.mapTx.end() || it->GetHeight() >= unsigned(nHeight - 1) ||
                 it->GetCountWithAncestors() != 1 ||
-                (it->GetCountWithDescendants() != 1 && !IsC8P2Spend(it->GetTx())) ||
+                (it->GetCountWithDescendants() != 1 && !IsSeldonSpend(it->GetTx())) ||
                 it->GetModFeesWithAncestors() <
                     blockMinFeeRate.GetFee(it->GetSizeWithAncestors())) continue;
             waiting.push_back(it);
@@ -542,7 +542,7 @@ void BlockAssembler::addPackageTxs(int &nPackagesSelected, int &nDescendantsUpda
                 fUsingModified = true;
             } else {
                 // Either no entry in mapModifiedTx, or it's worse than mapTx.
-#ifdef ENABLE_C8P1
+#ifdef ENABLE_SELDON
                 // Only substitute at the position of a standalone pool entry.
                 // Keep the original cursor if we select another entry.
                 while (nextWaiting != waiting.cend() &&

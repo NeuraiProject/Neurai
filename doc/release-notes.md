@@ -761,20 +761,25 @@ wallet for the pool key (legacy in the classic mode, PQ in the PQ mode;
 The service node guide is [depin-guide.md](depin-guide.md); the protocol
 specification is [depin-messaging-protocol.md](depin-messaging-protocol.md).
 
-Privacy pool
-------------
+Seldon v1 privacy pool
+----------------------
 
-The C8P1 privacy pool is available through RPC in a separate isolated
+The Seldon v1 privacy pool is available through RPC in a separate isolated
 Positronic build. It uses Pasta, Halo2 IPA with Zakura, the Priority
 scheduler and ML-KEM-768 note delivery. Its activation height is specific
 to the isolated network. Independent review is pending.
+
+Use a new lab data directory and wallet. Issue fresh `xsel` addresses
+and update readers to recognize the `SLD1` marker. The new
+`getseldonstate` RPC reports the protocol name, version and verifier
+fingerprint. Wallet payment commands retain their existing names.
 
 The previous pool clients, history index, RPCs and Qt page have been
 removed. Keep their software and backups separately for access to older
 wallets. The existing public-tree and portable-tree script verification
 profiles retain their consensus rules and activation schedules.
 
-See the [C8P1 build and wallet guide](../contrib/privacypool/privacy-c8pasta/README.md).
+See the [Seldon v1 build and wallet guide](../contrib/privacypool/seldon/README.md).
 
 Indexes and REST
 ----------------
