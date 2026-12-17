@@ -22,6 +22,11 @@ qt_darwin_packages=qt
 qt_mingw32_packages=qt
 
 wallet_packages=bdb
+ifeq ($(WITH_SQLITE),1)
+ifneq ($(host_os),mingw32)
+wallet_packages += sqlite
+endif
+endif
 
 upnp_packages=miniupnpc
 

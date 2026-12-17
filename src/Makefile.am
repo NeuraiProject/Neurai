@@ -20,7 +20,7 @@ else
 LIBUNIVALUE = $(UNIVALUE_LIBS)
 endif
 
-NEURAI_INCLUDES=-I$(builddir) -I$(builddir)/obj $(BDB_CPPFLAGS) $(BOOST_CPPFLAGS) $(LEVELDB_CPPFLAGS) $(CRYPTO_CFLAGS) $(SSL_CFLAGS)
+NEURAI_INCLUDES=-I$(builddir) -I$(builddir)/obj $(SQLITE_CFLAGS) $(BDB_CPPFLAGS) $(BOOST_CPPFLAGS) $(LEVELDB_CPPFLAGS) $(CRYPTO_CFLAGS) $(SSL_CFLAGS)
 
 NEURAI_INCLUDES += -I$(srcdir)/secp256k1/include
 NEURAI_INCLUDES += $(UNIVALUE_CFLAGS)
@@ -237,6 +237,7 @@ NEURAI_CORE_H = \
   validation.h \
   validationinterface.h \
   versionbits.h \
+  wallet/batch.h \
   wallet/coincontrol.h \
   wallet/crypter.h \
   wallet/db.h \
@@ -246,6 +247,7 @@ NEURAI_CORE_H = \
   wallet/depinpoolkeyload.h \
   wallet/rpcwallet.h \
   wallet/wallet.h \
+  wallet/sqlite.h \
   wallet/walletdb.h \
   wallet/bip39.h \
   wallet/bip39_english.h \
@@ -612,7 +614,7 @@ neuraid_LDADD = \
   $(LIBMEMENV) \
   $(LIBSECP256K1)
 
-neuraid_LDADD += $(BOOST_LIBS) $(BDB_LIBS) $(SSL_LIBS) $(CRYPTO_LIBS) $(MINIUPNPC_LIBS) $(EVENT_PTHREADS_LIBS) $(EVENT_LIBS) $(ZMQ_LIBS) $(OQS_LIBS)
+neuraid_LDADD += $(BOOST_LIBS) $(BDB_LIBS) $(SQLITE_LIBS) $(SSL_LIBS) $(CRYPTO_LIBS) $(MINIUPNPC_LIBS) $(EVENT_PTHREADS_LIBS) $(EVENT_LIBS) $(ZMQ_LIBS) $(OQS_LIBS)
 
 # neurai-cli binary #
 neurai_cli_SOURCES = neurai-cli.cpp

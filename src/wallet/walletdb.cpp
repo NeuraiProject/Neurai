@@ -13,11 +13,13 @@
 #include "protocol.h"
 #include "serialize.h"
 #include "sync.h"
+#include "ui_interface.h"
 #include "util.h"
 #include "utiltime.h"
 #include "wallet/wallet.h"
 
 #include <atomic>
+#include <limits>
 
 #include <boost/thread.hpp>
 
@@ -331,6 +333,10 @@ public:
     bool fAnyUnordered;
     int nFileVersion;
     std::vector<uint256> vWalletUpgrade;
+#ifdef ENABLE_WALLET_SQLITE
+    uint256 damagedTx;
+    bool damagedMetadata{false};
+#endif
 
     CWalletScanState() {
         nKeys = nCKeys = nWatchKeys = nKeyMeta = 0;
@@ -348,12 +354,26 @@ bool ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
         // Taking advantage of the fact that pair serialization
         // is just the two items serialized one after the other
         ssKey >> strType;
+        // Only a decoding failure in a known auxiliary value can qualify.
+        // Never skip a malformed key, an I/O failure or a failed wallet load.
+        const auto readMetadata = [&](auto& value) {
+#ifdef ENABLE_WALLET_SQLITE
+            try {
+                ssValue >> value;
+            } catch (const std::ios_base::failure&) {
+                wss.damagedMetadata = ssKey.empty();
+                throw;
+            }
+#else
+            ssValue >> value;
+#endif
+        };
         if (strType == "name")
         {
             std::string strAddress;
             ssKey >> strAddress;
             std::string name;
-            ssValue >> name;
+            readMetadata(name);
             // Loading metadata must not depend on the current activation tip.
             CStrictAuthScriptContext context(true);
             const auto dest = DecodeDestination(strAddress);
@@ -364,7 +384,7 @@ bool ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
             std::string strAddress;
             ssKey >> strAddress;
             std::string purpose;
-            ssValue >> purpose;
+            readMetadata(purpose);
             CStrictAuthScriptContext context(true);
             const auto dest = DecodeDestination(strAddress);
             if (IsValidDestination(dest)) pwallet->mapAddressBook[dest].purpose = purpose;
@@ -374,7 +394,22 @@ bool ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
             uint256 hash;
             ssKey >> hash;
             CWalletTx wtx;
+#ifdef ENABLE_WALLET_SQLITE
+            // Only a complete transaction key with an unreadable value is
+            // eligible for chain recovery. Never skip other malformed records.
+            try {
+                ssValue >> wtx;
+            } catch (const std::ios_base::failure&) {
+                if (ssKey.empty()) wss.damagedTx = hash;
+                return false;
+            }
+            if (pwallet->GetDBHandle().sqlite && wtx.GetHash() != hash) {
+                if (ssKey.empty()) wss.damagedTx = hash;
+                return false;
+            }
+#else
             ssValue >> wtx;
+#endif
             CValidationState state;
             // Stored transactions may be from after activation even while the
             // node is reindexing below it. Parse all supported asset scripts;
@@ -425,10 +460,14 @@ bool ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
                 pwallet->nAccountingEntryNumber = nNumber;
             }
 
-            if (!wss.fAnyUnordered)
-            {
+            // SQLite must check every entry before the second accounting pass.
+            if (!wss.fAnyUnordered
+#ifdef ENABLE_WALLET_SQLITE
+                || pwallet->GetDBHandle().sqlite
+#endif
+            ) {
                 CAccountingEntry acentry;
-                ssValue >> acentry;
+                readMetadata(acentry);
                 if (acentry.nOrderPos == -1)
                     wss.fAnyUnordered = true;
             }
@@ -656,7 +695,7 @@ bool ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
             }
 
             CKeyMetadata keyMeta;
-            ssValue >> keyMeta;
+            readMetadata(keyMeta);
             wss.nKeyMeta++;
 
             pwallet->LoadKeyMetadata(keyID, keyMeta);
@@ -677,7 +716,7 @@ bool ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
             int64_t nIndex;
             ssKey >> nIndex;
             CKeyPool keypool;
-            ssValue >> keypool;
+            readMetadata(keypool);
 
             pwallet->LoadKeyPool(nIndex, keypool);
         }
@@ -686,7 +725,7 @@ bool ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
             int64_t nIndex;
             ssKey >> nIndex;
             CKeyPool keypool;
-            ssValue >> keypool;
+            readMetadata(keypool);
 
             pwallet->LoadStrictEcdsaKeyPool(nIndex, keypool);
         }
@@ -710,7 +749,7 @@ bool ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
         }
         else if (strType == "orderposnext")
         {
-            ssValue >> pwallet->nOrderPosNext;
+            readMetadata(pwallet->nOrderPosNext);
         }
         else if (strType == "destdata")
         {
@@ -824,9 +863,13 @@ bool CWalletDB::IsKeyType(const std::string& strType)
             strType == "spkey" || strType == "spckey");
 }
 
-DBErrors CWalletDB::LoadWallet(CWallet* pwallet)
+DBErrors CWalletDB::LoadWallet(CWallet* pwallet, std::vector<uint256>* repair)
 {
     CWalletScanState wss;
+#ifdef ENABLE_WALLET_SQLITE
+    std::vector<CDataStream> discard;
+    bool rebuildOrder = false;
+#endif
     bool fNoncriticalErrors = false;
     DBErrors result = DB_LOAD_OK;
 
@@ -863,9 +906,31 @@ DBErrors CWalletDB::LoadWallet(CWallet* pwallet)
             }
 
             // Try to be tolerant of single corrupt records:
+#ifdef ENABLE_WALLET_SQLITE
+            wss.damagedTx.SetNull();
+            wss.damagedMetadata = false;
+            CDataStream originalKey(SER_DISK, CLIENT_VERSION);
+            if (m_dbw.sqliteRecovery) originalKey = ssKey;
+#endif
             std::string strType, strErr;
             if (!ReadKeyValue(pwallet, ssKey, ssValue, wss, strType, strErr))
             {
+#ifdef ENABLE_WALLET_SQLITE
+                if (m_dbw.sqlite && wss.damagedMetadata) {
+                    LogPrintf("Unreadable SQLite wallet metadata of type %s\n", strType);
+                    if (!m_dbw.sqliteRecovery) return DB_NEED_RECOVERY;
+                    discard.emplace_back(std::move(originalKey));
+                    if (strType == "orderposnext") rebuildOrder = true;
+                    continue;
+                }
+                if (m_dbw.sqlite && repair && !wss.damagedTx.IsNull()) {
+                    if (gArgs.GetBoolArg("-rescan", false)) {
+                        repair->push_back(wss.damagedTx);
+                        continue;
+                    }
+                    return DB_NEED_RESCAN;
+                }
+#endif
                 // losing keys is considered a catastrophic error, anything else
                 // we assume the user can live with:
                 if (IsKeyType(strType) || strType == "defaultkey")
@@ -901,6 +966,20 @@ DBErrors CWalletDB::LoadWallet(CWallet* pwallet)
     if (result != DB_LOAD_OK)
         return result;
 
+#ifdef ENABLE_WALLET_SQLITE
+    // The cursor is closed and all remaining rows parsed successfully.
+    // The recovery marker prevents normal use of an interrupted copy.
+    if (!discard.empty()) {
+        if (!TxnBegin()) return DB_LOAD_FAIL;
+        for (const auto& key : discard) {
+            if (!EraseIC(key)) return DB_LOAD_FAIL;
+        }
+        if (!TxnCommit()) return DB_LOAD_FAIL;
+        pwallet->UpdateTimeFirstKey(1);
+        InitWarning(strprintf("SQLite recovery omitted %u unreadable local records in the copy. "
+                              "Verify labels, key metadata and account balances.", discard.size()));
+    }
+#endif
     LogPrintf("nFileVersion = %d\n", wss.nFileVersion);
 
     LogPrintf("Keys: %u plaintext, %u encrypted, %u w/ metadata, %u total\n",
@@ -928,6 +1007,15 @@ DBErrors CWalletDB::LoadWallet(CWallet* pwallet)
     for (CAccountingEntry& entry : pwallet->laccentries) {
         pwallet->wtxOrdered.insert(make_pair(entry.nOrderPos, CWallet::TxPair(nullptr, &entry)));
     }
+#ifdef ENABLE_WALLET_SQLITE
+    if (rebuildOrder) {
+        const auto& ordered = pwallet->wtxOrdered;
+        const int64_t last = ordered.empty() ? -1 : ordered.rbegin()->first;
+        if (last == std::numeric_limits<int64_t>::max()) return DB_CORRUPT;
+        pwallet->nOrderPosNext = std::max(pwallet->nOrderPosNext, last + 1);
+        if (!WriteOrderPosNext(pwallet->nOrderPosNext)) return DB_LOAD_FAIL;
+    }
+#endif
 
     return result;
 }
@@ -1212,7 +1300,16 @@ bool CWalletDB::WriteEncryptedRewrite()
 bool CWalletDB::HasEncryptedRewrite()
 {
     uint8_t nVersion = 0;
+#ifdef ENABLE_WALLET_SQLITE
+    try {
+        return batch.Read(std::string("encryptedrewrite"), nVersion) && (!m_dbw.sqlite || nVersion == 1);
+    } catch (const walletdb::sqlite::UnreadableValue&) {
+        // Rewriting again is safe. Never treat a broken flag as success.
+        return false;
+    }
+#else
     return batch.Read(std::string("encryptedrewrite"), nVersion);
+#endif
 }
 
 bool CWalletDB::EraseDestData(const std::string &address, const std::string &key)
@@ -1285,7 +1382,7 @@ bool CHDChain::SetMnemonic(const SecureString& ssMnemonic, const SecureString& s
     }
     // NOTE: default mnemonic passphrase is an empty string
     if (!CMnemonic::Check(ssMnemonicTmp)) {
-        throw std::runtime_error(std::string(__func__) + ": invalid mnemonic: `" + std::string(ssMnemonicTmp.c_str()) + "`");
+        throw std::runtime_error("Invalid mnemonic. Check the word list and checksum.");
     }
 
     CMnemonic::ToSeed(ssMnemonicTmp, ssMnemonicPassphrase, vchSeed);

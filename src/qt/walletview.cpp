@@ -25,6 +25,9 @@
 #include "reissueassetdialog.h"
 #include "restrictedassetsdialog.h"
 #include <validation.h>
+#ifdef ENABLE_WALLET_SQLITE
+#include <wallet/wallet.h>
+#endif
 
 #include "ui_interface.h"
 
@@ -390,9 +393,13 @@ void WalletView::encryptWallet(bool status)
 
 void WalletView::backupWallet()
 {
+    QString filter = tr("Wallet Data (*.dat)");
+#ifdef ENABLE_WALLET_SQLITE
+    if (walletModel->getWallet()->GetDBHandle().sqlite)
+        filter = tr("SQLite Wallet (*.sqlite)");
+#endif
     QString filename = GUIUtil::getSaveFileName(this,
-        tr("Backup Wallet"), QString(),
-        tr("Wallet Data (*.dat)"), nullptr);
+        tr("Backup Wallet"), QString(), filter, nullptr);
 
     if (filename.isEmpty())
         return;

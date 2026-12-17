@@ -15,10 +15,8 @@
 #ifdef ENABLE_C8P1
 #include <utilstrencodings.h>
 #include <wallet_layout.h>
-#ifdef ENABLE_C8P1_SQLITE
+#endif
 #include <fstream>
-#endif
-#endif
 
 std::string GetWalletHelpString(bool showDebug)
 {
@@ -54,6 +52,10 @@ std::string GetWalletHelpString(bool showDebug)
     strUsage += HelpMessageOpt("-txconfirmtarget=<n>", strprintf(_("If paytxfee is not set, include enough fee so transactions begin confirmation on average within n blocks (default: %u)"), DEFAULT_TX_CONFIRM_TARGET));
     strUsage += HelpMessageOpt("-upgradewallet", _("Upgrade wallet to latest format on startup"));
     strUsage += HelpMessageOpt("-wallet=<file>", _("Specify wallet file (within data directory)") + " " + strprintf(_("(default: %s)"), DEFAULT_WALLET_DAT));
+#ifdef ENABLE_WALLET_SQLITE
+    strUsage += HelpMessageOpt("-walletdb=<backend>", _("Select bdb (default) or experimental sqlite. SQLite requires one explicit -wallet=<name>.sqlite file. No automatic conversion."));
+    strUsage += HelpMessageOpt("-walletrecoverfrom=<source>.sqlite", _("Recover into a new SQLite -wallet file. Requires -rescan and -walletbroadcast=0. Unreadable local records and unconfirmed payments may be lost."));
+#endif
     strUsage += HelpMessageOpt("-walletbroadcast", _("Make the wallet broadcast transactions") + " " + strprintf(_("(default: %u)"), DEFAULT_WALLETBROADCAST));
     strUsage += HelpMessageOpt("-walletnotify=<cmd>", _("Execute command when a wallet transaction changes (%s in cmd is replaced by TxID)"));
     strUsage += HelpMessageOpt("-zapwallettxes=<mode>", _("Delete all wallet transactions and only recover those parts of the blockchain through -rescan on startup") +
@@ -66,11 +68,10 @@ std::string GetWalletHelpString(bool showDebug)
 
 #ifdef ENABLE_C8P1
         strUsage += HelpMessageOpt("-c8cwallet=<n>", "Enable the isolated C8P2 wallet (default 0).");
-#ifdef ENABLE_C8P1_SQLITE
+#ifdef ENABLE_WALLET_SQLITE
         strUsage += HelpMessageOpt("-c8csqlitebatch=<n>", "Group eligible " C8_IPA_MARKER " deposit writes in one SQLite transaction per block (isolated network only, 0 or 1, default: 0)");
         strUsage += HelpMessageOpt("-c8csqlitebackup=<n>", "Allow isolated network SQLite backup from a pinned snapshot (0 or 1, default: 0)");
         strUsage += HelpMessageOpt("-c8csqliteencrypt=<n>", "Allow experimental isolated network SQLite BIP44 key encryption (0 or 1, default: 0)");
-        strUsage += HelpMessageOpt("-walletdb=<backend>", C8_IPA_MARKER " isolated network only. Select bdb (default) or sqlite for one explicit .sqlite test wallet.");
 #endif
 #endif
         strUsage += HelpMessageOpt("-dblogsize=<n>", strprintf("Flush wallet database activity from memory to disk log every <n> megabytes (default: %u)", DEFAULT_WALLET_DBLOGSIZE));
@@ -121,30 +122,46 @@ bool WalletParameterInteraction()
 #endif
     gArgs.SoftSetArg("-wallet", DEFAULT_WALLET_DAT);
     const bool is_multiwallet = gArgs.GetArgs("-wallet").size() > 1;
-#ifdef ENABLE_C8P1_SQLITE
     const auto backend = gArgs.GetArg("-walletdb", "bdb");
-    if (backend != "bdb" && backend != "sqlite") return InitError("Unknown -walletdb backend");
-    const auto batch = gArgs.GetArg("-c8csqlitebatch", "0");
-    if (gArgs.IsArgSet("-c8csqlitebatch") && (backend != "sqlite" || (batch != "0" && batch != "1")))
-        return InitError("-c8csqlitebatch requires a SQLite wallet and a value of 0 or 1");
-    for (const auto* option : {"-c8csqlitebackup", "-c8csqliteencrypt"}) {
+    const bool sqlite = backend == "sqlite";
+    if (!sqlite && backend != "bdb") return InitError("Unknown -walletdb backend");
+#ifndef ENABLE_WALLET_SQLITE
+    if (sqlite) return InitError("This build does not support the requested -walletdb backend");
+#endif
+    // A missing SQLite option must never create a Berkeley DB with a SQLite name.
+    for (const auto& file : gArgs.GetArgs("-wallet")) {
+        if (sqlite != file.ends_with(".sqlite"))
+            return InitError("Use -walletdb=sqlite with one explicit -wallet=<name>.sqlite file");
+    }
+    if (sqlite && (is_multiwallet || gArgs.GetBoolArg("-disablewallet", false) ||
+                   gArgs.GetBoolArg("-salvagewallet", false) || gArgs.IsArgSet("-zapwallettxes")))
+        return InitError("SQLite requires one active wallet without Berkeley DB recovery options");
+
+    if (gArgs.IsArgSet("-walletrecoverfrom")) {
+        const auto source = gArgs.GetArg("-walletrecoverfrom", "");
+        if (!sqlite || !source.ends_with(".sqlite") || fs::path(source).has_parent_path() ||
+            SanitizeString(source, SAFE_CHARS_FILENAME) != source || gArgs.GetArgs("-walletrecoverfrom").size() != 1)
+            return InitError("Use -walletrecoverfrom=<source>.sqlite with -walletdb=sqlite and a new -wallet filename");
+        if (!gArgs.GetBoolArg("-rescan", false) || gArgs.GetBoolArg("-walletbroadcast", true) ||
+            gArgs.IsArgSet("-mnemonic") || gArgs.IsArgSet("-mnemonicpassphrase") ||
+            gArgs.GetBoolArg("-reindex", false) || gArgs.GetBoolArg("-reindex-chainstate", false))
+            return InitError("SQLite recovery requires -rescan -walletbroadcast=0 and an existing chain, without mnemonic or reindex options");
+#ifdef ENABLE_C8P1
+        if (c8c::IsolatedWallet()) return InitError("SQLite recovery is unavailable for isolated C8P2 wallets");
+#endif
+    }
+
+    for (const auto* option : {"-c8csqlitebatch", "-c8csqlitebackup", "-c8csqliteencrypt"}) {
+        if (!gArgs.IsArgSet(option)) continue;
+#if defined(ENABLE_C8P1) && defined(ENABLE_WALLET_SQLITE)
         const auto value = gArgs.GetArg(option, "0");
-        if (gArgs.IsArgSet(option) && (backend != "sqlite" || (value != "0" && value != "1")))
-            return InitError(strprintf("%s requires a SQLite wallet and a value of 0 or 1", option));
+        if (sqlite && c8c::IsolatedWallet() && (value == "0" || value == "1")) continue;
+#endif
+        return InitError(strprintf("%s requires an isolated C8P2 SQLite wallet and a value of 0 or 1", option));
     }
-    const auto files = gArgs.GetArgs("-wallet");
-    for (const auto& file : files) {
-        if ((backend == "sqlite") != file.ends_with(".sqlite"))
-            return InitError("Use -walletdb=sqlite only with an explicit .sqlite test wallet");
-    }
-    if (backend == "sqlite" && (!c8c::IsolatedWallet() || files.size() != 1 ||
-        gArgs.GetBoolArg("-disablewallet", false) ||
-        gArgs.GetBoolArg("-salvagewallet", false) || gArgs.IsArgSet("-zapwallettxes")))
-        return InitError("SQLite requires one " C8_IPA_MARKER " isolated network wallet without Berkeley DB options");
-#else
-    if (gArgs.IsArgSet("-c8csqlitebatch") || gArgs.IsArgSet("-c8csqlitebackup") || gArgs.IsArgSet("-c8csqliteencrypt") ||
-        gArgs.IsArgSet("-c8csqliteasynccheckpoint") || gArgs.IsArgSet("-c8csqlitewalpages") ||
-        gArgs.IsArgSet("-c8csqlitecachemib") || gArgs.GetArg("-walletdb", "bdb") != "bdb")
+#ifndef ENABLE_C8P1
+    if (gArgs.IsArgSet("-c8csqliteasynccheckpoint") || gArgs.IsArgSet("-c8csqlitewalpages") ||
+        gArgs.IsArgSet("-c8csqlitecachemib"))
         return InitError("This build does not support the requested -walletdb backend");
 #endif
 
@@ -314,16 +331,16 @@ bool VerifyWallets()
             return InitError(strprintf(_("Error loading wallet %s. Duplicate -wallet filename specified."), walletFile));
         }
 
-#ifdef ENABLE_C8P1_SQLITE
+#ifdef ENABLE_WALLET_SQLITE
         // Only the SQLite opener may verify a SQLite file. Never run BDB salvage on it.
         if (gArgs.GetArg("-walletdb", "bdb") == "sqlite") continue;
+#endif
         if (fs::exists(wallet_path)) {
             std::ifstream in(wallet_path.string(), std::ios::binary);
             char header[16];
             if (in.read(header, sizeof(header)) && std::string(header, sizeof(header)) == std::string("SQLite format 3", 16))
                 return InitError("Refusing to open a SQLite file with Berkeley DB");
         }
-#endif
         std::string strError;
         if (!CWalletDB::VerifyEnvironment(walletFile, GetDataDir().string(), strError)) {
             return InitError(strError);
@@ -383,6 +400,9 @@ void FlushWallets() {
 }
 
 void StopWallets() {
+    // A first wallet can fail to load before it reaches vpwallets. Release
+    // any unused BDB handles before the environment is destroyed.
+    if (vpwallets.empty()) bitdb.Flush(false);
     for (CWalletRef pwallet : vpwallets) {
         pwallet->Flush(true);
     }

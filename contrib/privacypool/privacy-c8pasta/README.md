@@ -15,7 +15,7 @@ make -C ../../../src -f Makefile -f ../contrib/privacypool/privacy-c8pasta/nativ
 
 Omit `--features asm` for the portable Rust build. If Cargo uses a custom target directory, pass `C8P_LIB` with the full path to `libneurai_c8p1.a` to make. Keep ordinary and isolated object files separate.
 
-Berkeley DB is the default. To include optional SQLite support, append `SQLITE_SRC=/absolute/path/to/amalgamation` to the make command in a fresh tree. That directory must contain `sqlite3.c` and `sqlite3.h` from SQLite 3.51.3 or later. Run with `-walletdb=sqlite -wallet=private.sqlite` for one explicit SQLite wallet. Preserve backups and keep each wallet on its original backend. There is no automatic conversion from another database or earlier pool.
+Berkeley DB is the default. Use the [ordinary SQLite build option](../../../doc/build-unix.md#optional-sqlite-wallet-storage) or append `SQLITE_SRC=/absolute/path/to/amalgamation` to the lab make command in a fresh tree. Choose one method. That directory must contain `sqlite3.c` and `sqlite3.h` from SQLite 3.51.3 or later. Run with `-walletdb=sqlite -wallet=private.sqlite` for one explicit SQLite wallet. The isolated wallet retains its own database identifier and C8P2 settings. Preserve backups and keep each wallet on its original backend. There is no automatic conversion from another database or earlier pool.
 
 ## Network and activation
 

@@ -62,6 +62,7 @@ The following can be set when running make: make FOO=bar
     NO_QT: Don't download/build/cache qt and its dependencies
     NO_ZMQ: Don't download/build/cache packages needed for enabling zeromq
     NO_WALLET: Don't download/build/cache libs needed to enable the wallet
+    WITH_SQLITE=1: Build the optional SQLite library for POSIX wallets alongside Berkeley DB. Enable it with --with-sqlite when configuring Neurai.
     NO_UPNP: Don't download/build/cache packages needed for enabling upnp
     DEBUG: disable some optimizations and enable more runtime checking
     HOST_ID_SALT: Optional salt to use when generating host package ids

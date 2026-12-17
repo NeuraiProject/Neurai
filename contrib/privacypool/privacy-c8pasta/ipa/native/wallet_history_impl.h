@@ -91,9 +91,9 @@ CTransactionRef HistoryRef::Read() const
     const auto key = std::make_pair(std::string("tx"), deposit->id);
     CWalletTx saved;
     bool success;
-#ifdef ENABLE_C8P1_SQLITE
+#ifdef ENABLE_WALLET_SQLITE
     if (db->sqlite) {
-        sql::Batch batch(*db->sqlite, false);
+        walletdb::sqlite::Batch batch(*db->sqlite, false);
         success = batch.Read(key, saved);
     } else
 #endif

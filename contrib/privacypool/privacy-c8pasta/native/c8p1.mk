@@ -7,7 +7,10 @@ neuraid: $(C8P_LIB)
 
 # SQLite is optional. Berkeley DB stays available for both builds.
 ifdef SQLITE_SRC
-CPPFLAGS += -DENABLE_C8P1_SQLITE -I$(SQLITE_SRC)
+ifneq ($(strip $(SQLITE_LIBS)),)
+$(error Select either --with-sqlite or SQLITE_SRC, not both)
+endif
+CPPFLAGS += -DENABLE_WALLET_SQLITE -I$(SQLITE_SRC)
 neuraid_LDADD += c8p-sqlite.o
 neuraid: c8p-sqlite.o
 c8p-sqlite.o: $(SQLITE_SRC)/sqlite3.c $(SQLITE_SRC)/sqlite3.h

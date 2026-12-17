@@ -136,6 +136,40 @@ It is recommended to use Berkeley DB 4.8. If you want to build it yourself, we r
 
 **Note**: You only need Berkeley DB if the wallet is enabled (see the section *Disable-Wallet mode* below).
 
+Optional SQLite wallet storage
+------------------------------
+Wallet builds use Berkeley DB by default. To include a second, experimental
+backend on POSIX systems, install the development files for a thread-safe
+SQLite 3.51.3 or later and add `--with-sqlite` to the usual configure command.
+Berkeley DB remains a build dependency. A build without this option does not
+need SQLite. Use separate build directories when changing this option.
+
+For a depends build, add `WITH_SQLITE=1` to the usual `make -C depends`
+command to build the pinned SQLite amalgamation. Keep using the resulting
+`CONFIG_SITE` and add `--with-sqlite` to the Neurai configure command.
+Building the dependency alone leaves wallet storage unchanged.
+
+```sh
+./configure --with-sqlite
+make
+```
+
+For a custom installation, set `SQLITE_CFLAGS` and `SQLITE_LIBS` when running
+configure. For example, with a compatible SQLite amalgamation in an absolute
+directory named by `SQLITE_DIR`, build a static library first.
+
+```sh
+cc -std=c11 -O2 -fPIC -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION \
+  -DSQLITE_DQS=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -c "$SQLITE_DIR/sqlite3.c" -o "$SQLITE_DIR/sqlite3.o"
+ar rcs "$SQLITE_DIR/libsqlite3.a" "$SQLITE_DIR/sqlite3.o"
+./configure --with-sqlite SQLITE_CFLAGS="-I$SQLITE_DIR" \
+  SQLITE_LIBS="$SQLITE_DIR/libsqlite3.a -lm -lpthread"
+make
+```
+
+See [SQLite wallet selection and backup](wallet-sqlite.md) before choosing a
+wallet. This build option does not enable the isolated privacy pool.
+
 Boost
 -----
 If you need to build Boost yourself:

@@ -21,9 +21,9 @@
 #include <vector>
 
 #include <db_cxx.h>
-#ifdef ENABLE_C8P1_SQLITE
+#ifdef ENABLE_WALLET_SQLITE
 #include <memory>
-namespace c8c::sql { class Database; }
+namespace walletdb::sqlite { class Database; }
 #endif
 
 static const unsigned int DEFAULT_WALLET_DBLOGSIZE = 100;
@@ -100,8 +100,10 @@ class CWalletDBWrapper
 {
     friend class CDB;
 public:
-#ifdef ENABLE_C8P1_SQLITE
-    std::shared_ptr<c8c::sql::Database> sqlite;
+#ifdef ENABLE_WALLET_SQLITE
+    std::shared_ptr<walletdb::sqlite::Database> sqlite;
+    // Set only while loading a fresh recovery copy, never on the source.
+    bool sqliteRecovery{false};
 #endif
     /** Create dummy DB handle */
     CWalletDBWrapper() : nUpdateCounter(0), nLastSeen(0), nLastFlushed(0), nLastWalletUpdate(0), env(nullptr)

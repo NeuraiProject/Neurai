@@ -121,6 +121,13 @@ AC_ARG_ENABLE([wallet],
   [enable_wallet=$enableval],
   [enable_wallet=yes])
 
+AC_ARG_WITH([sqlite],
+  [AS_HELP_STRING([--with-sqlite], [enable optional SQLite wallet storage on POSIX (default no)])],
+  [], [with_sqlite=no])
+AC_ARG_VAR([SQLITE_CFLAGS], [C/C++ include flags for SQLite])
+AC_ARG_VAR([SQLITE_LIBS], [link flags for SQLite])
+
+
 AC_ARG_WITH([miniupnpc],
   [AS_HELP_STRING([--with-miniupnpc],
   [enable UPNP (default is yes if libminiupnpc is found)])],
@@ -742,6 +749,34 @@ if test x$enable_wallet != xno; then
     NEURAI_FIND_BDB48
 fi
 
+case "$with_sqlite" in
+  yes)
+    AS_IF([test x$enable_wallet = xno], [AC_MSG_ERROR([--with-sqlite requires wallet support])])
+    case "$host_os" in
+      mingw*|cygwin*) AC_MSG_ERROR([SQLite wallet storage currently requires POSIX file operations]) ;;
+    esac
+    AS_IF([test -z "$SQLITE_LIBS"], [SQLITE_LIBS="-lsqlite3"])
+    sqlite_save_cppflags=$CPPFLAGS
+    sqlite_save_libs=$LIBS
+    CPPFLAGS="$SQLITE_CFLAGS $CPPFLAGS"
+    LIBS="$SQLITE_LIBS $LIBS"
+    AC_MSG_CHECKING([for SQLite wallet support])
+    AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+      #include <sqlite3.h>
+      #if SQLITE_VERSION_NUMBER < 3051003 || (defined(SQLITE_THREADSAFE) && !SQLITE_THREADSAFE)
+      #error Unsupported SQLite
+      #endif
+    ]], [[return sqlite3_libversion_number() < 3051003 || !sqlite3_threadsafe();]])],
+      [AC_MSG_RESULT([yes])],
+      [AC_MSG_ERROR([--with-sqlite requires thread-safe SQLite >= 3.51.3. Set SQLITE_CFLAGS and SQLITE_LIBS for a custom installation.])])
+    CPPFLAGS=$sqlite_save_cppflags
+    LIBS=$sqlite_save_libs
+    AC_DEFINE([ENABLE_WALLET_SQLITE], [1], [Define to enable the optional SQLite wallet database])
+    ;;
+  no) SQLITE_CFLAGS=; SQLITE_LIBS= ;;
+  *) AC_MSG_ERROR([Use --with-sqlite or --without-sqlite]) ;;
+esac
+
 dnl Check for libminiupnpc (optional)
 if test x$use_upnp != xno; then
   AC_CHECK_HEADERS(
@@ -1357,6 +1392,7 @@ echo "Options used to compile and link:"
 echo "  build neurai-cli = $build_neurai_cli"
 echo "  build neurai-tx  = $build_neurai_tx"
 echo "  with wallet     = $enable_wallet"
+echo "  SQLite wallet   = $with_sqlite"
 echo "  with gui / qt   = $neurai_enable_qt"
 if test x$neurai_enable_qt != xno; then
     echo "    qt version    = $neurai_qt_got_major_vers"

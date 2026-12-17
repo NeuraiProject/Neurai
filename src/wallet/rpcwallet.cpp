@@ -500,7 +500,8 @@ UniValue getnewaddress(const JSONRPCRequest& request)
         }
     }
 
-    pwallet->SetAddressBook(dest, strAccount, "receive");
+    if (!pwallet->SetAddressBook(dest, strAccount, "receive"))
+        throw JSONRPCError(RPC_WALLET_ERROR, "Could not save the receiving address label");
 
     return EncodeDestination(dest);
 }
@@ -654,7 +655,8 @@ UniValue setaccount(const JSONRPCRequest& request)
                 GetAccountAddress(pwallet, strOldAccount, true);
             }
         }
-        pwallet->SetAddressBook(dest, strAccount, "receive");
+        if (!pwallet->SetAddressBook(dest, strAccount, "receive"))
+            throw JSONRPCError(RPC_WALLET_ERROR, "Could not save the receiving address label");
     }
     else
         throw JSONRPCError(RPC_MISC_ERROR, "setaccount can only be used with own address");
@@ -2700,17 +2702,27 @@ UniValue backupwallet(const JSONRPCRequest& request)
         );
 
     std::string strDest = request.params[0].get_str();
-#ifdef ENABLE_C8P1_SQLITE
+#ifdef ENABLE_WALLET_SQLITE
+    if (pwallet->GetDBHandle().sqlite) {
+        fs::path dest(strDest);
+        if (fs::is_directory(dest)) dest /= pwallet->GetName();
+        if (fs::exists(dest) || fs::is_symlink(dest))
+            throw JSONRPCError(RPC_WALLET_ERROR, "SQLite backup destination already exists. Choose a new filename.");
+        if (!dest.parent_path().empty() && !fs::is_directory(dest.parent_path()))
+            throw JSONRPCError(RPC_WALLET_ERROR, "SQLite backup directory does not exist.");
+    }
+#endif
+#if defined(ENABLE_C8P1) && defined(ENABLE_WALLET_SQLITE)
     if (gArgs.GetBoolArg("-c8csqlitebackup", false)) {
         const auto db = pwallet->GetDBHandle().sqlite;
         if (!db) throw JSONRPCError(RPC_WALLET_ERROR, "SQLite backup unavailable");
         try {
             fs::path dest(strDest);
             if (fs::is_directory(dest)) dest /= pwallet->GetName();
-            std::unique_ptr<c8c::sql::Database::Snapshot> snapshot;
+            std::unique_ptr<walletdb::sqlite::Database::Snapshot> snapshot;
             {
                 LOCK2(cs_main, pwallet->cs_wallet);
-                snapshot = std::make_unique<c8c::sql::Database::Snapshot>(*db);
+                snapshot = std::make_unique<walletdb::sqlite::Database::Snapshot>(*db);
             }
             LogPrintf(C8_IPA_MARKER " SQLite backup pinned\n");
             if (snapshot->Copy(dest.string())) return NullUniValue;
@@ -2831,11 +2843,17 @@ UniValue walletpassphrase(const JSONRPCRequest& request)
                 "walletpassphrase <passphrase> <timeout>\n"
                 "Stores the wallet decryption key in memory for <timeout> seconds.");
 
-        pwallet->TopUpKeyPool();
-
-        int64_t nSleepTime = request.params[1].get_int64();
-        pwallet->nRelockTime = GetTime() + nSleepTime;
-        RPCRunLater(strprintf("lockwallet(%s)", pwallet->GetName()), boost::bind(LockWallet, pwallet), nSleepTime);
+        try {
+            pwallet->TopUpKeyPool();
+            int64_t nSleepTime = request.params[1].get_int64();
+            pwallet->nRelockTime = GetTime() + nSleepTime;
+            RPCRunLater(strprintf("lockwallet(%s)", pwallet->GetName()), boost::bind(LockWallet, pwallet), nSleepTime);
+        } catch (...) {
+            // A failed refill must not leave the wallet unlocked without a timer.
+            pwallet->nRelockTime = 0;
+            pwallet->Lock();
+            throw;
+        }
     }
 
     // Silent payments scanning paused while locked resumes from its cursor,
@@ -2991,6 +3009,10 @@ UniValue encryptwallet(const JSONRPCRequest& request)
             "encryptwallet <passphrase>\n"
             "Encrypts the wallet with <passphrase>.");
 
+#ifdef ENABLE_WALLET_SQLITE
+    if (pwallet->GetDBHandle().sqlite && !pwallet->IsBip44Enabled())
+        throw JSONRPCError(RPC_WALLET_ENCRYPTION_FAILED, "SQLite wallet encryption requires a BIP44 wallet.");
+#endif
     if (!pwallet->EncryptWallet(strWalletPass)) {
         throw JSONRPCError(RPC_WALLET_ENCRYPTION_FAILED, "Error: Failed to encrypt the wallet.");
     }
@@ -2999,9 +3021,14 @@ UniValue encryptwallet(const JSONRPCRequest& request)
     // slack space in .dat files; that is bad if the old data is
     // unencrypted private keys. So:
     StartShutdown();
-#ifdef ENABLE_C8P1_SQLITE
-    if (pwallet->GetDBHandle().sqlite)
-        return "SQLite wallet keys encrypted. Restart with -c8csqliteencrypt=1 and make a new backup. History remains readable.";
+#ifdef ENABLE_WALLET_SQLITE
+    if (pwallet->GetDBHandle().sqlite) {
+#ifdef ENABLE_C8P1
+        if (c8c::IsolatedWallet())
+            return "SQLite wallet keys encrypted. Restart with -c8csqliteencrypt=1 and make a new backup. History remains readable.";
+#endif
+        return "SQLite wallet keys encrypted. Restart with the same wallet options and make a new backup. History remains readable.";
+    }
 #endif
     return "wallet encrypted; Neurai server stopping, restart to run with encrypted wallet. The keypool has been flushed and a new HD seed was generated (if you are using HD). You need to make a new backup.";
 }
@@ -3191,6 +3218,7 @@ UniValue getwalletinfo(const JSONRPCRequest& request)
             "\nResult:\n"
             "{\n"
             "  \"walletname\": xxxxx,             (string) the wallet name\n"
+            "  \"walletdb\": \"bdb\",         (string) wallet database backend (bdb or sqlite)\n"
             "  \"walletversion\": xxxxx,          (numeric) the wallet version\n"
             "  \"addresstype\": \"type\",           (string) the address type fixed when the wallet was created (-addresstype): legacy, pq or ecdsa\n"
             "  \"balance\": xxxxxxx,              (numeric) the total confirmed balance of the wallet in " + CURRENCY_UNIT + "\n"
@@ -3218,6 +3246,11 @@ UniValue getwalletinfo(const JSONRPCRequest& request)
     size_t kpExternalSize = pwallet->KeypoolCountExternalKeys();
     obj.push_back(Pair("walletname", pwallet->GetName()));
     obj.push_back(Pair("walletversion", pwallet->GetVersion()));
+#ifdef ENABLE_WALLET_SQLITE
+    obj.push_back(Pair("walletdb", pwallet->GetDBHandle().sqlite ? "sqlite" : "bdb"));
+#else
+    obj.push_back(Pair("walletdb", "bdb"));
+#endif
     obj.push_back(Pair("addresstype",   WalletAddressTypeName(pwallet->GetAddressType())));
     obj.push_back(Pair("balance",       ValueFromAmount(pwallet->GetBalance())));
     obj.push_back(Pair("unconfirmed_balance", ValueFromAmount(pwallet->GetUnconfirmedBalance())));

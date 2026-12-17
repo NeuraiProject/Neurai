@@ -473,6 +473,13 @@ RPCConsole::RPCConsole(const PlatformStyle *_platformStyle, QWidget *parent) :
     // set library version labels
 #ifdef ENABLE_WALLET
     ui->berkeleyDBVersion->setText(DbEnv::version(0, 0, 0));
+#ifdef ENABLE_WALLET_SQLITE
+    if (gArgs.GetArg("-walletdb", "bdb") == "sqlite") {
+        ui->label_berkeleyDBVersion->setText(tr("SQLite version"));
+        ui->berkeleyDBVersion->setText(QString::fromLatin1(sqlite3_libversion()));
+        ui->btn_zapwallettxes1->setEnabled(false);
+    }
+#endif
     std::string walletPath = GetDataDir().string();
     walletPath += QDir::separator().toLatin1() + gArgs.GetArg("-wallet", "wallet.dat");
     ui->wallet_path->setText(QString::fromStdString(walletPath));

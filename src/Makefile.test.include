@@ -245,7 +245,7 @@ test_test_neurai_LDADD += $(LIBNEURAI_SERVER) $(LIBNEURAI_CLI) $(LIBNEURAI_COMMO
   $(LIBLEVELDB) $(LIBLEVELDB_SSE42) $(LIBMEMENV) $(BOOST_LIBS) $(BOOST_UNIT_TEST_FRAMEWORK_LIB) $(LIBSECP256K1) $(EVENT_LIBS) $(EVENT_PTHREADS_LIBS)
 test_test_neurai_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 
-test_test_neurai_LDADD += $(LIBNEURAI_CONSENSUS) $(LIBNEURAI_CRYPTO) $(BDB_LIBS) $(SSL_LIBS) $(CRYPTO_LIBS) $(MINIUPNPC_LIBS) $(OQS_LIBS)
+test_test_neurai_LDADD += $(LIBNEURAI_CONSENSUS) $(LIBNEURAI_CRYPTO) $(BDB_LIBS) $(SQLITE_LIBS) $(SSL_LIBS) $(CRYPTO_LIBS) $(MINIUPNPC_LIBS) $(OQS_LIBS)
 # Static linking is single-pass, so the circular reference between libneurai_consensus
 # (script/interpreter.cpp) and libneurai_crypto (crypto::SHA3_256, Poseidon, ed25519, nip031)
 # is not resolved by archive order alone. The two archives are therefore listed once more here

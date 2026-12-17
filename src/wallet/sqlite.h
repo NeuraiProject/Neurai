@@ -1,12 +1,8 @@
 // Copyright (c) 2026 The Neurai developers. Distributed under the MIT license.
-// Experimental Linux isolated testnet wallet only. No public chain or format migration.
-#ifndef NEURAI_C8C_WALLET_SQLITE_H
-#define NEURAI_C8C_WALLET_SQLITE_H
-#if !defined(ENABLE_C8P1_SQLITE) || !defined(ENABLE_C8P1)
-#error "Use the dedicated SQLite wallet makefile"
-#endif
+// Local SQLite storage for serialized wallet records.
+#ifndef NEURAI_WALLET_SQLITE_H
+#define NEURAI_WALLET_SQLITE_H
 
-#include "../../core/native/ipa_profile.h"
 #include <clientversion.h>
 #include <streams.h>
 #include <sqlite3.h>
@@ -28,7 +24,14 @@
 #error "Use a SQLite build with the WAL-reset fix"
 #endif
 
-namespace c8c::sql {
+namespace walletdb::sqlite {
+
+// This is an on-disk discriminator, independent of consensus deployments.
+int ApplicationId();
+
+// Only a keyless wallet can be retried as a fresh creation. No recovery
+// words, passphrase or fingerprint are stored in the retry marker.
+enum Initialization : uint8_t { EMPTY = 1, REFILL_AND_SCAN = 2, RESTORE = 3, RESTORE_WITH_PASSPHRASE = 4, RECOVERING = 5 };
 
 inline void Check(int rc)
 {
@@ -36,9 +39,9 @@ inline void Check(int rc)
     if (rc != SQLITE_OK) throw std::runtime_error(std::string("SQLite wallet: ") + sqlite3_errstr(rc));
 }
 
-inline void Require(bool ok)
+inline void Require(bool ok, const char* message = "Inconsistent SQLite wallet data or settings")
 {
-    if (!ok) throw std::runtime_error("Invalid " C8_IPA_MARKER " SQLite wallet or database settings");
+    if (!ok) throw std::runtime_error(message);
 }
 
 class Statement {
@@ -109,10 +112,11 @@ public:
     sqlite3* Get() const { return db.get(); }
     void Exec(const char* sql) { Check(sqlite3_exec(Get(), sql, nullptr, nullptr, nullptr)); }
     std::string Scalar(const char* sql) { return Statement(Get(), sql).Text(); }
-    void Open(const std::string& path, bool writer)
+    void Open(const std::string& path, bool writer, bool memory = false)
     {
         sqlite3* handle = nullptr;
-        const int flags = writer ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY;
+        int flags = writer ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY;
+        if (memory) flags |= SQLITE_OPEN_MEMORY | SQLITE_OPEN_CREATE;
         const int rc = sqlite3_open_v2(path.c_str(), &handle, flags | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_NOFOLLOW, nullptr);
         db.reset(handle);
         Check(rc);
@@ -120,6 +124,12 @@ public:
         Check(sqlite3_db_config(Get(), SQLITE_DBCONFIG_DEFENSIVE, 1, nullptr));
         Exec("PRAGMA trusted_schema=OFF; PRAGMA mmap_size=0; PRAGMA temp_store=MEMORY");
         Exec(writer ? "PRAGMA cache_size=-8192" : "PRAGMA cache_size=-1024");
+#ifdef __APPLE__
+        if (writer && !memory) {
+            Exec("PRAGMA fullfsync=ON");
+            Require(Scalar("PRAGMA fullfsync") == "1", "Could not enable SQLite fullfsync");
+        }
+#endif
     }
 };
 
@@ -193,8 +203,8 @@ public:
     }
 };
 
-// A single writer and eight independent, bounded read connections. Readers
-// never borrow the writer or retain a read snapshot across RPC calls.
+// Ordinary wallets hold an exclusive SQLite lock and serialize all access.
+// Only the isolated pool uses WAL and independent read snapshots.
 class Database {
     friend class Batch;
     static constexpr const char* SCHEMA = "CREATE TABLE main(key BLOB PRIMARY KEY NOT NULL, value BLOB NOT NULL)";
@@ -208,7 +218,9 @@ class Database {
     Connection writer;
     std::recursive_mutex writeMutex;
     std::mutex maintenance;
+    const bool isolated;
     bool transaction{false};
+    bool grouped{false};
     bool poisoned{false};
     std::array<Reader, 8> readers;
     std::atomic<unsigned> next{0};
@@ -263,39 +275,58 @@ class Database {
     {
         struct stat st;
         for (const auto* suffix : {"-wal", "-shm", "-journal"}) {
-            Require(lstat((file + suffix).c_str(), &st) < 0 && errno == ENOENT);
+            Require(lstat((file + suffix).c_str(), &st) < 0 && errno == ENOENT,
+                    "Unexpected SQLite sidecar file, check the wallet and its recovery files together");
         }
-    }
-    static bool Reserve(const std::string& file)
-    {
-        CheckSidecars(file);
-        const int fd = open(file.c_str(), O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
-        if (fd < 0) return false;
-        return close(fd) == 0;
     }
     static void CheckFile(const std::string& file, bool sidecar = false)
     {
         struct stat st;
         if (lstat(file.c_str(), &st) != 0) {
-            Require(sidecar && errno == ENOENT);
+            Require(sidecar && errno == ENOENT, "Could not inspect the SQLite wallet or its sidecar");
             return;
         }
-        Require(S_ISREG(st.st_mode) && st.st_nlink == 1 && st.st_uid == geteuid() &&
-                !(st.st_mode & 0077) && (sidecar || st.st_size > 0));
+        Require(S_ISREG(st.st_mode), "SQLite wallet and sidecars must be regular files");
+        Require(st.st_nlink == 1, "SQLite wallet and sidecars must not have additional hard links");
+        Require(st.st_uid == geteuid(), "SQLite wallet and sidecars must belong to the current user");
+        Require(!(st.st_mode & 0077), "SQLite wallet and sidecars must be private (permissions 0600)");
+        Require(sidecar || st.st_size > 0, "Empty SQLite wallet file, check the filename or restore a backup");
     }
     static void Verify(Connection& conn)
     {
-        Require(conn.Scalar("PRAGMA application_id") == "1127760689" &&
-                conn.Scalar("PRAGMA user_version") == "1" &&
-                conn.Scalar("SELECT count(*) FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'") == "1" &&
-                conn.Scalar("SELECT sql FROM sqlite_schema WHERE type='table' AND name='main'") == SCHEMA &&
-                conn.Scalar("PRAGMA quick_check") == "ok");
+        Require(conn.Scalar("PRAGMA application_id") == std::to_string(ApplicationId()),
+                "SQLite wallet belongs to a different network, application or wallet profile");
+        Require(conn.Scalar("PRAGMA user_version") == "1", "Unsupported SQLite wallet format version");
+        Require(conn.Scalar("SELECT count(*) FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'") == "1" &&
+                conn.Scalar("SELECT sql FROM sqlite_schema WHERE type='table' AND name='main'") == SCHEMA,
+                "Unexpected SQLite wallet schema");
+        Require(conn.Scalar("PRAGMA integrity_check") == "ok", "SQLite wallet integrity check failed");
         Statement version(conn.Get(), LOOKUP);
         version.Bind(1, CDataStream(SER_DISK, CLIENT_VERSION, std::string("version")));
-        Require(version.Next());
+        Require(version.Next(), "Missing SQLite wallet version record");
         CDataStream value(SER_DISK, CLIENT_VERSION);
         version.Copy(0, value);
-        Require(value.size() == sizeof(int32_t));
+        Require(value.size() == sizeof(int32_t), "Invalid SQLite wallet version record");
+    }
+
+    // Publish a verified, keyless database without ever exposing an empty
+    // file at the requested path. The temporary file contains no wallet keys.
+    void Create(const std::string& marker, Initialization phase)
+    {
+        CheckSidecars(path);
+        Connection schema;
+        schema.Open(":memory:", true, true);
+        schema.Exec(("PRAGMA application_id=" + std::to_string(ApplicationId()) + "; PRAGMA user_version=1").c_str());
+        schema.Exec(SCHEMA);
+        auto insert = [&](const std::string& name, auto value) {
+            Statement stmt(schema.Get(), "INSERT INTO main VALUES(?1,?2)");
+            stmt.Bind(1, CDataStream(SER_DISK, CLIENT_VERSION, name));
+            stmt.Bind(2, CDataStream(SER_DISK, CLIENT_VERSION, value));
+            Require(stmt.Write());
+        };
+        insert("version", int32_t(CLIENT_VERSION));
+        insert(marker, static_cast<uint8_t>(phase));
+        Require(BackupFrom(schema, path), "Could not create SQLite wallet without overwriting an existing file");
     }
     static bool Lookup(Statement& stmt, const CDataStream& key, CDataStream& result, uint32_t limit)
     {
@@ -310,44 +341,53 @@ class Database {
     }
     bool Read(const CDataStream& key, CDataStream& result, uint32_t limit)
     {
+        if (!isolated) {
+            std::lock_guard guard(writeMutex);
+            Require(!transaction || grouped);
+            Statement stmt(writer.Get(), LOOKUP);
+            return Lookup(stmt, key, result, limit);
+        }
         auto& reader = readers[next.fetch_add(1, std::memory_order_relaxed) % readers.size()];
         std::lock_guard guard(reader.lock);
         return Lookup(*reader.lookup, key, result, limit);
     }
 
 public:
-    bool created{false};
-    explicit Database(const std::string& file, int walPages = 1000, int cacheMiB = 16, bool background = false) : path(file)
+    explicit Database(const std::string& file, const std::string& marker, Initialization phase, bool pool,
+                      int walPages = 1000, int cacheMiB = 16, bool background = false)
+        : path(file), isolated(pool)
     {
         Require((walPages == 1000 || walPages == 4096 || walPages == 16384) &&
                 (cacheMiB == 4 || cacheMiB == 8 || cacheMiB == 16));
-        Require(sqlite3_libversion_number() >= 3051003 && sqlite3_threadsafe());
+        Require(sqlite3_libversion_number() >= 3051003 && sqlite3_threadsafe(),
+                "SQLite wallet requires a thread-safe SQLite library version 3.51.3 or later");
         struct stat st;
-        if (lstat(path.c_str(), &st) == 0) {
-            CheckFile(path);
-            for (const auto* suffix : {"-wal", "-shm", "-journal"}) CheckFile(path + suffix, true);
-        } else {
-            Require(errno == ENOENT && Reserve(path));
-            created = true;
+        if (lstat(path.c_str(), &st) != 0) {
+            Require(errno == ENOENT, "Could not inspect the SQLite wallet file");
+            Require(phase != RECOVERING, "Missing SQLite recovery copy");
+            Create(marker, phase);
         }
+        CheckFile(path);
+        for (const auto* suffix : {"-wal", "-shm", "-journal"}) CheckFile(path + suffix, true);
         writer.Open(path, true);
-        if (created) writer.Exec("PRAGMA page_size=4096");
-        else Verify(writer);
-        Require(writer.Scalar("PRAGMA journal_mode=WAL") == "wal");
+        if (!isolated) {
+            Require(writer.Scalar("PRAGMA locking_mode=EXCLUSIVE") == "exclusive",
+                    "Could not enable exclusive SQLite wallet locking");
+            // Acquire the lock before validation, including recovery of old WAL files.
+            writer.Exec("BEGIN EXCLUSIVE; COMMIT");
+        }
+        Verify(writer);
         writer.Exec("PRAGMA synchronous=FULL; PRAGMA secure_delete=ON");
         Require(writer.Scalar("PRAGMA synchronous") == "2" && writer.Scalar("PRAGMA secure_delete") == "1");
+        if (!isolated) {
+            Require(writer.Scalar("PRAGMA journal_mode=TRUNCATE") == "truncate",
+                    "Could not switch the SQLite wallet to a rollback journal");
+            writer.Exec("PRAGMA journal_size_limit=0; BEGIN EXCLUSIVE; COMMIT");
+            return;
+        }
+        Require(writer.Scalar("PRAGMA journal_mode=WAL") == "wal");
         Check(sqlite3_wal_autocheckpoint(writer.Get(), walPages));
         writer.Exec(("PRAGMA cache_size=-" + std::to_string(cacheMiB * 512)).c_str());
-        if (created) {
-            writer.Exec("BEGIN IMMEDIATE");
-            writer.Exec("PRAGMA application_id=1127760689; PRAGMA user_version=1");
-            writer.Exec(SCHEMA);
-            Statement s(writer.Get(), "INSERT INTO main VALUES(?1,?2)");
-            s.Bind(1, CDataStream(SER_DISK, CLIENT_VERSION, std::string("version")));
-            s.Bind(2, CDataStream(SER_DISK, CLIENT_VERSION, int32_t(CLIENT_VERSION)));
-            Require(s.Write());
-            writer.Exec("COMMIT");
-        }
         for (auto& reader : readers) {
             reader.conn.Open(path, false);
             reader.conn.Exec(("PRAGMA cache_size=-" + std::to_string(cacheMiB * 64)).c_str());
@@ -356,15 +396,47 @@ public:
         if (background) worker = std::make_unique<CheckpointWorker>(path, writer.Get(), walPages, checkpoint);
     }
 
+    // A group holds writeMutex throughout. Another thread can only observe
+    // this flag after the owner has committed or rolled back.
+    bool NeedsWriteGroup()
+    {
+        std::lock_guard guard(writeMutex);
+        return !isolated && !grouped;
+    }
+
+    // Verify() and the caller already read the version and marker. Older
+    // builds could also have written minversion and addresstype before
+    // validating the mnemonic. Neither contains a key or derivation state.
+    bool IsEmptyInitialization()
+    {
+        std::lock_guard guard(writeMutex);
+        Statement count(writer.Get(), "SELECT count(*) FROM main WHERE key NOT IN (?1,?2)");
+        count.Bind(1, CDataStream(SER_DISK, CLIENT_VERSION, std::string("minversion")));
+        count.Bind(2, CDataStream(SER_DISK, CLIENT_VERSION, std::string("addresstype")));
+        return count.Text() == "2";
+    }
+
     class Cursor {
-        Connection conn;
+        std::unique_lock<std::recursive_mutex> guard;
+        Connection reader;
+        sqlite3* handle;
         std::unique_ptr<Statement> scan;
     public:
-        explicit Cursor(const Database& db) { conn.Open(db.path, false); }
+        explicit Cursor(Database& db)
+        {
+            if (db.isolated) {
+                reader.Open(db.path, false);
+                handle = reader.Get();
+            } else {
+                guard = std::unique_lock(db.writeMutex);
+                Require(!db.transaction);
+                handle = db.writer.Get();
+            }
+        }
         template<typename Visit>
         bool ForEachKeySize(const CDataStream& prefix, Visit visit)
         {
-            Statement sizes(conn.Get(), "SELECT key,length(value) FROM main WHERE key>=?1 ORDER BY key");
+            Statement sizes(handle, "SELECT key,length(value) FROM main WHERE key>=?1 ORDER BY key");
             sizes.Bind(1, prefix);
             while (sizes.Next()) {
                 CDataStream key(SER_DISK, CLIENT_VERSION);
@@ -377,7 +449,7 @@ public:
         bool Next(CDataStream& key, CDataStream& value, bool range)
         {
             if (!scan || range) {
-                scan = std::make_unique<Statement>(conn.Get(), range ?
+                scan = std::make_unique<Statement>(handle, range ?
                     "SELECT key,value FROM main WHERE key>=?1 ORDER BY key" : "SELECT key,value FROM main ORDER BY key");
                 if (range) scan->Bind(1, key);
             }
@@ -392,6 +464,7 @@ public:
     {
         std::lock_guard guard(writeMutex);
         if (transaction || !Healthy()) return false;
+        if (!isolated) return true;
         std::lock_guard checkpointLock(checkpoint);
         const int mode = shutdown ? SQLITE_CHECKPOINT_TRUNCATE : SQLITE_CHECKPOINT_PASSIVE;
         const int rc = sqlite3_wal_checkpoint_v2(writer.Get(), "main", mode, nullptr, nullptr);
@@ -486,10 +559,26 @@ public:
             writer.Exec("VACUUM");
             Require(Flush(true));
             Verify(writer);
-            return writer.Scalar("PRAGMA integrity_check") == "ok";
+            return true;
         } catch (const std::exception&) {
             return false;
         }
+    }
+
+    // Never open the recovery source for writing or create it if missing.
+    // Pin one verified snapshot for the copy, including committed WAL data.
+    static void CopyForRecovery(const std::string& file, const std::string& dest, const std::string& marker)
+    {
+        CheckFile(file);
+        for (const auto* suffix : {"-wal", "-shm", "-journal"}) CheckFile(file + suffix, true);
+        Connection source;
+        source.Open(file, false);
+        source.Exec("BEGIN");
+        Verify(source);
+        Statement unfinished(source.Get(), LOOKUP);
+        unfinished.Bind(1, CDataStream(SER_DISK, CLIENT_VERSION, marker));
+        Require(!unfinished.Next(), "Cannot recover from an unfinished SQLite wallet. Use a completed backup");
+        Require(BackupFrom(source, dest), "SQLite recovery needs a new, writable destination with no sidecars");
     }
 
     bool Backup(const std::string& dest)
@@ -505,7 +594,7 @@ public:
     public:
         explicit Snapshot(Database& db) : exclusion(db.TryMaintenance())
         {
-            Require(exclusion.owns_lock());
+            Require(db.isolated && exclusion.owns_lock());
             std::lock_guard guard(db.writeMutex);
             Require(!db.transaction && db.Healthy());
             pin->source.Open(db.path, false);
@@ -520,15 +609,21 @@ public:
     };
 };
 
-// Keep the writer for the duration of explicit wallet transactions. Calls
-// through the same batch see their own changes. Independent readers see
-// committed snapshots and other batches cannot join the open transaction.
+// A missing record and an unreadable record must remain distinguishable.
+// Only callers with a safe reconstruction path may handle the latter.
+struct UnreadableValue : std::runtime_error {
+    UnreadableValue() : std::runtime_error("Unreadable SQLite wallet record. Restore a verified backup.") {}
+};
+
+// Explicit transactions are private to the batch. Wallet operations holding
+// cs_wallet (or an unpublished wallet at startup) can group nested writes.
 class Batch {
     Database& db;
     bool writable;
     std::unique_lock<std::recursive_mutex> tx;
     void Finish()
     {
+        db.grouped = false;
         db.transaction = false;
         tx.unlock();
     }
@@ -537,7 +632,7 @@ class Batch {
         std::lock_guard guard(db.writeMutex);
         // SQLite can roll back automatically on I/O errors. Do not silently
         // autocommit subsequent writes belonging to that transaction.
-        Require(writable && db.Healthy() && db.transaction == tx.owns_lock() &&
+        Require(writable && db.Healthy() && (db.grouped || db.transaction == tx.owns_lock()) &&
                 db.transaction == !sqlite3_get_autocommit(db.writer.Get()));
         if (!db.transaction) db.BeforeWrite();
         Statement stmt(db.writer.Get(), !value ? "DELETE FROM main WHERE key=?1" :
@@ -561,6 +656,14 @@ public:
         db.writer.Exec("BEGIN IMMEDIATE");
         tx = std::move(guard);
         db.transaction = true;
+        return true;
+    }
+    bool BeginGroup()
+    {
+        if (!TxnBegin()) return false;
+        // The recursive writer mutex is held until commit or rollback. Only
+        // this thread can reach WriteBytes through a nested CWalletDB.
+        db.grouped = true;
         return true;
     }
     bool TxnCommit()
@@ -610,9 +713,13 @@ public:
     {
         CDataStream result(SER_DISK, CLIENT_VERSION);
         if (!ReadBounded(key, result, UINT32_MAX)) return false;
-        result >> value;
+        try {
+            result >> value;
+        } catch (const std::ios_base::failure&) {
+            throw UnreadableValue();
+        }
         return true;
     }
 };
-} // namespace c8c::sql
+} // namespace walletdb::sqlite
 #endif

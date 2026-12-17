@@ -269,10 +269,13 @@ void PrepareShutdown()
         fFeeEstimatesInitialized = false;
     }
 
-    // FlushStateToDisk generates a SetBestChain callback, which we should avoid missing
-    if (pcoinsTip != nullptr) {
-        FlushStateToDisk();
-    }
+    // A wallet error can stop startup before the first block is connected.
+    // An empty coin view has no tip to persist or announce to wallets.
+    const auto flushChainstate = [] {
+        LOCK(cs_main);
+        if (pcoinsTip && !pcoinsTip->GetBestBlock().IsNull()) FlushStateToDisk();
+    };
+    flushChainstate();
 
     // After there are no more peers/RPC left to give us new data which may generate
     // CValidationInterface callbacks, flush them...
@@ -286,9 +289,7 @@ void PrepareShutdown()
 
     {
         LOCK(cs_main);
-        if (pcoinsTip != nullptr) {
-            FlushStateToDisk();
-        }
+        flushChainstate();
         delete pcoinsTip;
         pcoinsTip = nullptr;
 

@@ -15,9 +15,10 @@
 #include "utilstrencodings.h"
 #ifdef ENABLE_C8P1
 #include <wallet_layout.h>
-#ifdef ENABLE_C8P1_SQLITE
-#include <wallet_sqlite.h>
 #endif
+#ifdef ENABLE_WALLET_SQLITE
+#include <chainparams.h>
+#include <wallet/sqlite.h>
 #endif
 
 #include <stdint.h>
@@ -27,6 +28,21 @@
 #endif
 
 #include <boost/thread.hpp>
+
+#ifdef ENABLE_WALLET_SQLITE
+int walletdb::sqlite::ApplicationId()
+{
+#ifdef ENABLE_C8P1
+    // Preserve the original isolated C8 wallet format.
+    if (c8c::IsolatedWallet()) return 1127760689;
+#endif
+    const auto& network = GetParams().NetworkIDString();
+    if (network == CBaseChainParams::MAIN) return 0x584e4101;
+    if (network == CBaseChainParams::TESTNET) return 0x584e4102;
+    if (network == CBaseChainParams::REGTEST) return 0x584e4103;
+    throw std::runtime_error("Unsupported SQLite wallet network");
+}
+#endif
 
 namespace {
 //! Make sure database has a unique fileid within the environment. If it
@@ -403,7 +419,7 @@ void CDBEnv::CheckpointLSN(const std::string& strFile)
 
 CDB::CDB(CWalletDBWrapper& dbw, const char* pszMode, bool fFlushOnCloseIn) : pdb(nullptr), activeTxn(nullptr)
 {
-#ifdef ENABLE_C8P1_SQLITE
+#ifdef ENABLE_WALLET_SQLITE
     if (dbw.sqlite) throw std::logic_error("Cannot open a SQLite wallet with Berkeley DB");
 #endif
     fReadOnly = (!strchr(pszMode, '+') && !strchr(pszMode, 'w'));
@@ -660,7 +676,7 @@ void CDBEnv::Flush(bool fShutdown)
 
 bool CDB::PeriodicFlush(CWalletDBWrapper& dbw)
 {
-#ifdef ENABLE_C8P1_SQLITE
+#ifdef ENABLE_WALLET_SQLITE
     if (dbw.sqlite) return dbw.sqlite->Flush(false);
 #endif
     if (dbw.IsDummy()) {
@@ -706,7 +722,7 @@ bool CDB::PeriodicFlush(CWalletDBWrapper& dbw)
 
 bool CWalletDBWrapper::Rewrite(const char* pszSkip)
 {
-#ifdef ENABLE_C8P1_SQLITE
+#ifdef ENABLE_WALLET_SQLITE
     if (sqlite) return !pszSkip && sqlite->RewriteEncrypted();
 #endif
     return CDB::Rewrite(*this, pszSkip);
@@ -714,7 +730,7 @@ bool CWalletDBWrapper::Rewrite(const char* pszSkip)
 
 bool CWalletDBWrapper::Backup(const std::string& strDest)
 {
-#ifdef ENABLE_C8P1_SQLITE
+#ifdef ENABLE_WALLET_SQLITE
     if (sqlite) {
         fs::path dest(strDest);
         if (fs::is_directory(dest)) dest /= strFile;
@@ -757,9 +773,9 @@ bool CWalletDBWrapper::Backup(const std::string& strDest)
 
 void CWalletDBWrapper::Flush(bool shutdown)
 {
-#ifdef ENABLE_C8P1_SQLITE
+#ifdef ENABLE_WALLET_SQLITE
     if (sqlite) {
-        if (!sqlite->Flush(shutdown)) LogPrintf(C8_IPA_MARKER " SQLite checkpoint deferred\n");
+        if (!sqlite->Flush(shutdown)) LogPrintf("SQLite checkpoint deferred\n");
         return;
     }
 #endif

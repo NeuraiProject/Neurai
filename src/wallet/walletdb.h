@@ -13,8 +13,8 @@
 #ifdef ENABLE_C8P1
 #include "crypto/common.h"
 #endif
-#ifdef ENABLE_C8P1_SQLITE
-#include <wallet_batch.h>
+#ifdef ENABLE_WALLET_SQLITE
+#include <wallet/batch.h>
 #endif
 #include "key.h"
 #include "keystore.h"
@@ -69,7 +69,9 @@ enum DBErrors
     DB_NONCRITICAL_ERROR,
     DB_TOO_NEW,
     DB_LOAD_FAIL,
-    DB_NEED_REWRITE
+    DB_NEED_REWRITE,
+    DB_NEED_RESCAN,
+    DB_NEED_RECOVERY
 };
 
 /* simple HD chain data model */
@@ -431,7 +433,7 @@ public:
     CAmount GetAccountCreditDebit(const std::string& strAccount);
     void ListAccountCreditDebit(const std::string& strAccount, std::list<CAccountingEntry>& acentries);
 
-    DBErrors LoadWallet(CWallet* pwallet);
+    DBErrors LoadWallet(CWallet* pwallet, std::vector<uint256>* repair = nullptr);
     DBErrors FindWalletTx(std::vector<uint256>& vTxHash, WalletRescanRows& vWtx);
     DBErrors ZapWalletTx(WalletRescanRows& vWtx);
     DBErrors ZapSelectTx(std::vector<uint256>& vHashIn, std::vector<uint256>& vHashOut);
@@ -481,8 +483,8 @@ public:
     bool WriteEncryptedRewrite();
     bool HasEncryptedRewrite();
 private:
-#ifdef ENABLE_C8P1_SQLITE
-    c8c::WalletBatch batch;
+#ifdef ENABLE_WALLET_SQLITE
+    walletdb::WalletBatch batch;
 #else
     CDB batch;
 #endif

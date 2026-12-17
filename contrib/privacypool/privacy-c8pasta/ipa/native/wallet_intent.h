@@ -3,13 +3,13 @@
 #define NEURAI_C8P2_WALLET_INTENT_H
 
 // Included by wallet_scan.h after the isolated wallet's Scope and Seed.
-#ifdef ENABLE_C8P1_SQLITE
-#include "wallet_batch.h"
+#ifdef ENABLE_WALLET_SQLITE
+#include <wallet/batch.h>
 #endif
 
 namespace c8c {
-#ifdef ENABLE_C8P1_SQLITE
-using PaymentDB = WalletBatch;
+#ifdef ENABLE_WALLET_SQLITE
+using PaymentDB = walletdb::WalletBatch;
 #else
 using PaymentDB = CDB;
 #endif
