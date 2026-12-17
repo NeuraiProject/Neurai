@@ -404,6 +404,17 @@ public:
         return !isolated && !grouped;
     }
 
+    // An incomplete key update leaves the keystore in memory ahead of the
+    // file. Refuse every later write so the rolled-back file stays as it is.
+    // Returns false while a transaction is still open on the calling thread:
+    // the writer mutex is then held and an orderly shutdown would block.
+    bool FailStop()
+    {
+        std::lock_guard guard(writeMutex);
+        poisoned = true;
+        return !transaction;
+    }
+
     // Verify() and the caller already read the version and marker. Older
     // builds could also have written minversion and addresstype before
     // validating the mnemonic. Neither contains a key or derivation state.
@@ -572,9 +583,17 @@ public:
         CheckFile(file);
         for (const auto* suffix : {"-wal", "-shm", "-journal"}) CheckFile(file + suffix, true);
         Connection source;
-        source.Open(file, false);
-        source.Exec("BEGIN");
-        Verify(source);
+        try {
+            source.Open(file, false);
+            source.Exec("BEGIN");
+            Verify(source);
+        } catch (const std::exception&) {
+            // Applying the journal of an interrupted write would modify the source.
+            Require(!source.Get() || sqlite3_extended_errcode(source.Get()) != SQLITE_READONLY_ROLLBACK,
+                    "The SQLite recovery source has an unfinished journal. Open that wallet normally once "
+                    "to apply it, then retry");
+            throw;
+        }
         Statement unfinished(source.Get(), LOOKUP);
         unfinished.Bind(1, CDataStream(SER_DISK, CLIENT_VERSION, marker));
         Require(!unfinished.Next(), "Cannot recover from an unfinished SQLite wallet. Use a completed backup");

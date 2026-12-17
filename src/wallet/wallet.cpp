@@ -16,6 +16,7 @@
 #include "hash.h"
 #include "fs.h"
 #include "init.h"
+#include <init.h>  // For StartShutdown
 #include "key.h"
 #include "keystore.h"
 #include "validation.h"
@@ -759,16 +760,25 @@ bool CWallet::Unlock(const SecureString& strWalletPassphrase)
 }
 
 #ifdef ENABLE_WALLET_SQLITE
+std::atomic<bool> g_sqliteKeyUpdateFailed{false};
+
 // Key conversion and refills mutate the keystore in place. If persistence
-// fails after mutation starts, never serve RPCs from a partial keystore.
+// fails after mutation starts, never store or hand out anything from the
+// partial keystore: refuse every later wallet write and stop the node in
+// order, so the chain state is still flushed. CloseWallets() then exits with
+// code 88. With a transaction still open the shutdown could block: exit now.
 namespace {
 struct SQLiteKeyUpdate {
+    CWalletDBWrapper& handle;
     bool pending{false};
+    explicit SQLiteKeyUpdate(CWalletDBWrapper& wrapper) : handle(wrapper) {}
     ~SQLiteKeyUpdate()
     {
         if (pending) {
             LogPrintf("SQLite key update incomplete, restart required\n");
-            std::_Exit(88);
+            if (!handle.sqlite || !handle.sqlite->FailStop()) std::_Exit(88);
+            g_sqliteKeyUpdateFailed = true;
+            StartShutdown();
         }
     }
 };
@@ -780,7 +790,7 @@ class SQLiteWalletGroup {
     SQLiteKeyUpdate update;
     std::optional<walletdb::sqlite::Batch> batch;
 public:
-    SQLiteWalletGroup(CWalletDBWrapper& handle, bool needed)
+    SQLiteWalletGroup(CWalletDBWrapper& handle, bool needed) : update(handle)
     {
         if (!needed || !handle.sqlite || !handle.sqlite->NeedsWriteGroup()) return;
         batch.emplace(*handle.sqlite, true);
@@ -805,7 +815,7 @@ bool CWallet::ChangeWalletPassphrase(const SecureString& strOldWalletPassphrase,
         LOCK(cs_wallet);
 #ifdef ENABLE_WALLET_SQLITE
         std::unique_lock<std::mutex> maintenance;
-        SQLiteKeyUpdate update;
+        SQLiteKeyUpdate update(*dbw);
         if (dbw->sqlite) {
             maintenance = dbw->sqlite->TryMaintenance();
             if (!maintenance) return false;
@@ -869,6 +879,11 @@ bool CWallet::ChangeWalletPassphrase(const SecureString& strOldWalletPassphrase,
 
 void CWallet::SetBestChain(const CBlockLocator& loc)
 {
+#ifdef ENABLE_WALLET_SQLITE
+    // The file keeps its rolled-back state after an incomplete key update.
+    // With the older locator the next start scans the blocks in between.
+    if (dbw->sqlite && g_sqliteKeyUpdateFailed) return;
+#endif
     CWalletDB walletdb(*dbw);
     walletdb.WriteBestBlock(loc);
 }
@@ -1041,7 +1056,7 @@ bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
 {
 #ifdef ENABLE_WALLET_SQLITE
     std::unique_lock<std::mutex> maintenance;
-    SQLiteKeyUpdate update;
+    SQLiteKeyUpdate update(*dbw);
     if (dbw->sqlite) {
         if (!IsBip44Enabled()) return false;
 #ifdef ENABLE_C8P1
@@ -1091,6 +1106,18 @@ bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
         LOCK(cs_wallet);
 #ifdef ENABLE_WALLET_SQLITE
         update.pending = bool(dbw->sqlite);
+        // Runs before the fail-stop guard and before cs_wallet is released:
+        // roll back and release an unfinished encryption batch on early
+        // returns and on exceptions alike.
+        struct PendingEncryption {
+            CWallet& wallet;
+            ~PendingEncryption()
+            {
+                if (!wallet.dbw->sqlite || !wallet.pwalletdbEncryption) return;
+                delete wallet.pwalletdbEncryption;
+                wallet.pwalletdbEncryption = nullptr;
+            }
+        } pendingEncryption{*this};
 #endif
         mapMasterKeys[++nMasterKeyMaxID] = kMasterKey;
         assert(!pwalletdbEncryption);
@@ -1664,6 +1691,12 @@ bool CWallet::AddToWallet(const CWalletTx& wtxIn, bool fFlushOnClose)
     CWalletTx& wtx = (*ret.first).second;
     wtx.BindWallet(this);
     bool fInsertedNew = ret.second;
+#ifdef ENABLE_WALLET_SQLITE
+    // Store the history position and the new transaction together. An outer
+    // startup group already covers both. Failures throw, as single writes do.
+    const bool group = fInsertedNew && dbw->sqlite && dbw->sqlite->NeedsWriteGroup();
+    if (group) walletdb::sqlite::Require(walletdb.TxnBegin(), "Could not begin SQLite wallet transaction update");
+#endif
     if (fInsertedNew)
     {
         wtx.nTimeReceived = GetAdjustedTime();
@@ -1716,6 +1749,9 @@ bool CWallet::AddToWallet(const CWalletTx& wtxIn, bool fFlushOnClose)
     if (fInsertedNew || fUpdated)
         if (!walletdb.WriteTx(wtx))
             return false;
+#ifdef ENABLE_WALLET_SQLITE
+    if (group) walletdb::sqlite::Require(walletdb.TxnCommit(), "Could not commit SQLite wallet transaction update");
+#endif
 
 #ifdef ENABLE_C8P1
     // Only drop the in-memory body after the complete record is on disk.
@@ -6155,6 +6191,13 @@ CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
         }
         else if (nLoadWalletRet == DB_NONCRITICAL_ERROR)
         {
+#ifdef ENABLE_WALLET_SQLITE
+            if (walletInstance->dbw->sqlite) {
+                InitError("Unreadable or inconsistent SQLite wallet record of a type that recovery cannot omit. "
+                          "Check the record type in debug.log and restore a verified backup.");
+                return nullptr;
+            }
+#endif
             InitWarning(strprintf(_("Error reading %s! All keys read correctly, but transaction data"
                                          " or address book entries might be missing or incorrect."),
                 walletFile));
@@ -6490,8 +6533,14 @@ CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
         nStart = GetTimeMillis();
         CBlockIndex* failedScan = walletInstance->ScanForWalletTransactions(pindexRescan, nullptr, true, true);
 #ifdef ENABLE_WALLET_SQLITE
-        if (walletInstance->dbw->sqlite && (failedScan || walletInstance->IsAbortingRescan()))
-            throw std::runtime_error("Incomplete SQLite wallet rescan");
+        if (walletInstance->dbw->sqlite && (failedScan || walletInstance->IsAbortingRescan())) {
+            // Committed groups stay in the file and the locator is unchanged.
+            InitError(failedScan ?
+                strprintf("Could not read block %d from disk while scanning for the SQLite wallet. "
+                          "Repair the block data, for example with -reindex, and start again.", failedScan->nHeight) :
+                std::string("The SQLite wallet scan was interrupted. Start again to repeat it."));
+            return nullptr;
+        }
 #else
         (void)failedScan;
 #endif

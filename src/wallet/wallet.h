@@ -40,6 +40,10 @@
 
 typedef CWallet* CWalletRef;
 extern std::vector<CWalletRef> vpwallets;
+#ifdef ENABLE_WALLET_SQLITE
+/** Set when an incomplete SQLite key update has requested the shutdown. */
+extern std::atomic<bool> g_sqliteKeyUpdateFailed;
+#endif
 
 /**
  * Settings

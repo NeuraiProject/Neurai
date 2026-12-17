@@ -255,7 +255,19 @@ bool CWalletDB::WriteMinVersion(int nVersion)
 bool CWalletDB::ReadAccount(const std::string& strAccount, CAccount& account)
 {
     account.SetNull();
+#ifdef ENABLE_WALLET_SQLITE
+    try {
+        return batch.Read(std::make_pair(std::string("acc"), strAccount), account);
+    } catch (const walletdb::sqlite::UnreadableValue&) {
+        // The record only names the current receiving key of the account.
+        // As with a missing record, the caller assigns a new key and rewrites it.
+        LogPrintf("Unreadable SQLite account record, assigning a new receiving address\n");
+        account.SetNull();
+        return false;
+    }
+#else
     return batch.Read(std::make_pair(std::string("acc"), strAccount), account);
+#endif
 }
 
 bool CWalletDB::WriteAccount(const std::string& strAccount, const CAccount& account)

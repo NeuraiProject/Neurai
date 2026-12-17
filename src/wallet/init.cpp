@@ -16,6 +16,8 @@
 #include <utilstrencodings.h>
 #include <wallet_layout.h>
 #endif
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 
 std::string GetWalletHelpString(bool showDebug)
@@ -413,4 +415,13 @@ void CloseWallets() {
         delete pwallet;
     }
     vpwallets.clear();
+#ifdef ENABLE_WALLET_SQLITE
+    // An incomplete SQLite key update requested this shutdown. The chain
+    // state is flushed by now. Report the failure through the exit code.
+    if (g_sqliteKeyUpdateFailed) {
+        LogPrintf("Shutdown after an incomplete SQLite key update: done\n");
+        fprintf(stderr, "Error: SQLite wallet key update incomplete. Correct any storage problem and restart.\n");
+        std::_Exit(88);
+    }
+#endif
 }
