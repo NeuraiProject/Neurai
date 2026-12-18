@@ -533,10 +533,10 @@ std::string HelpMessage(HelpMessageMode mode)
 #ifndef WIN32
     strUsage += HelpMessageOpt("-pid=<file>", strprintf(_("Specify pid file (default: %s)"), NEURAI_PID_FILENAME));
 #endif
-    strUsage += HelpMessageOpt("-prune=<n>", strprintf(_("Reduce storage requirements by enabling pruning (deleting) of old blocks. This allows the pruneblockchain RPC to be called to delete specific blocks, and enables automatic pruning of old blocks if a target size in MiB is provided. This mode is incompatible with -txindex and -rescan. "
+    strUsage += HelpMessageOpt("-prune=<n>", strprintf(_("Reduce storage requirements by enabling pruning (deleting) of old blocks. This allows the pruneblockchain RPC to be called to delete specific blocks, and enables automatic pruning of old blocks if a target size in MiB is provided. This mode is incompatible with -txindex, -rescan and -reindex-chainstate. "
             "Warning: Reverting this setting requires re-downloading the entire blockchain. "
             "(default: 0 = disable pruning blocks, 1 = allow manual pruning via RPC, >%u = automatically prune block files to stay under the specified target size in MiB)"), MIN_DISK_SPACE_FOR_BLOCK_FILES / 1024 / 1024));
-    strUsage += HelpMessageOpt("-reindex-chainstate", _("Rebuild chain state from the currently indexed blocks"));
+    strUsage += HelpMessageOpt("-reindex-chainstate", _("Rebuild chain state from the currently indexed blocks (requires complete block history and -prune=0)"));
     strUsage += HelpMessageOpt("-reindex", _("Rebuild chain state and block index from the blk*.dat files on disk"));
 #ifndef WIN32
     strUsage += HelpMessageOpt("-sysperms", _("Create new files with system default permissions, instead of umask 077 (only effective with disabled wallet functionality)"));
@@ -1236,8 +1236,10 @@ bool AppInitParameterInteraction()
 
     // also see: InitParameterInteraction()
 
-    // if using block pruning, then disallow txindex
+    // A chainstate-only rebuild needs every block, starting at genesis.
     if (gArgs.GetArg("-prune", 0)) {
+        if (gArgs.GetBoolArg("-reindex-chainstate", false))
+            return InitError(_("Prune mode is incompatible with -reindex-chainstate. Remove -reindex-chainstate to start normally. If a rebuild is required, use -reindex and expect a full blockchain download."));
         if (gArgs.GetBoolArg("-txindex", DEFAULT_TXINDEX))
             return InitError(_("Prune mode is incompatible with -txindex."));
     }
@@ -2081,6 +2083,14 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                 delete pblocktree;
                 pblocktree = new CBlockTreeDB(nBlockTreeDBCache, false, fReset, dbMaxFileSize);
 
+                // Disabling pruning does not restore deleted blocks. Check the
+                // stored flag before a partial rebuild can wipe the asset DBs.
+                if (fReindexChainState && !fReset) {
+                    bool pruned = false;
+                    if (pblocktree->ReadFlag("prunedblockfiles", pruned) && pruned)
+                        return InitError(_("Block files have been pruned. A rebuild requires -reindex and a full blockchain download."));
+                }
+
                 /** XNA START */
                 {
                     // Basic assets
@@ -2267,7 +2277,7 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                         if (fReindexChainState || chainparams.NetworkIDString() == CBaseChainParams::MAIN) {
                             pblocktree->WriteIntFlag(DEPIN_RESTRICTION_UNDO_SCHEMA_FLAG, DEPIN_RESTRICTION_UNDO_SCHEMA_VERSION);
                         } else {
-                            strLoadError = _("This build records the DEPIN restriction state that each block changes. Rebuild the chainstate using -reindex-chainstate.");
+                            strLoadError = _("This build records the DEPIN restriction state that each block changes. Rebuild the database");
                             break;
                         }
                     }
@@ -2305,7 +2315,7 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
 
                 // ReplayBlocks is a no-op if we cleared the coinsviewdb with -reindex or -reindex-chainstate
                 if (!ReplayBlocks(chainparams, pcoinsdbview)) {
-                    strLoadError = _("Unable to replay blocks. You will need to rebuild the database using -reindex-chainstate.");
+                    strLoadError = _("Unable to replay blocks");
                     break;
                 }
 
@@ -2313,6 +2323,12 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                 pcoinsTip = new CCoinsViewCache(pcoinscatcher);
 
                 bool is_coinsview_empty = fReset || fReindexChainState || pcoinsTip->GetBestBlock().IsNull();
+                // Older builds could leave an empty chainstate after a failed
+                // partial rebuild. A pruned index cannot activate genesis again.
+                if (is_coinsview_empty && fHavePruned) {
+                    strLoadError = _("Chainstate is empty and block files have been pruned");
+                    break;
+                }
                 if (!is_coinsview_empty) {
                     // If the chainstate tip is no longer present in the block index, the
                     // coins database is ahead of the block index. This happens when the
@@ -2330,6 +2346,10 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                                       mapBlockIndex.find(bestBlockHash) == mapBlockIndex.end();
                     }
                     if (fTipMissing) {
+                        if (fPruneMode) {
+                            strLoadError = _("The chainstate tip is missing from the block index");
+                            break;
+                        }
                         LogPrintf("Coins database is ahead of the block index, rebuilding chainstate\n");
                         fReindexChainState = true;
                         fRebuildChainState = true;
@@ -2348,6 +2368,10 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                 // state, which derives from it, was left behind. Rebuild both
                 // together: retry the load loop with a chainstate rebuild.
                 if (is_coinsview_empty && !fReset && !fReindexChainState && AssetStateDatabasesHoldState()) {
+                    if (fPruneMode) {
+                        strLoadError = _("The chainstate is empty but the asset databases still contain state");
+                        break;
+                    }
                     LogPrintf("The chain state is empty and the asset databases are not: rebuilding the asset state with the chain state\n");
                     fReindexChainState = true;
                     fRebuildChainState = true;
@@ -2439,10 +2463,15 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
             }
             // first suggest a reindex
             if (!fReset) {
+                const std::string pruneWarning = fPruneMode ?
+                    _("Rebuilding with -reindex may require downloading the entire blockchain.") : "";
+                const std::string recovery = fPruneMode ?
+                    _("Please restart with -reindex to recover. A full blockchain download may be required.") :
+                    _("Please restart with -reindex or -reindex-chainstate to recover.");
                 bool fRet = uiInterface.ThreadSafeQuestion(
-                    strLoadError + ".\n\n" + _("Do you want to rebuild the block database now?"),
-                    fullReindexRequired ? strLoadError + "." :
-                        strLoadError + ".\nPlease restart with -reindex or -reindex-chainstate to recover.",
+                    strLoadError + ".\n\n" + (pruneWarning.empty() ? "" : pruneWarning + "\n") +
+                        _("Do you want to rebuild the block database now?"),
+                    fullReindexRequired ? strLoadError + "." : strLoadError + ".\n" + recovery,
                     "", CClientUIInterface::MSG_ERROR | CClientUIInterface::BTN_ABORT);
                 if (fRet) {
                     fReindex = true;
@@ -2523,13 +2552,14 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
 
     threadGroup.create_thread(boost::bind(&ThreadImport, vImportFiles));
 
-    // Wait for genesis block to be processed
+    // A failed import or a shutdown signal need not notify a block tip.
     {
         boost::unique_lock<boost::mutex> lock(cs_GenesisWait);
-        while (!fHaveGenesis) {
-            condvar_GenesisWait.wait(lock);
+        while (!fHaveGenesis && !ShutdownRequested()) {
+            condvar_GenesisWait.timed_wait(lock, boost::posix_time::milliseconds(500));
         }
         uiInterface.NotifyBlockTip.disconnect(BlockNotifyGenesisWait);
+        if (!fHaveGenesis) return false;
     }
 
     // ********************************************************* Step 11: start node

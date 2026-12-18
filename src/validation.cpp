@@ -2721,8 +2721,8 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
             GetDepinRestrictionPairs(*ptx, setDepinPairs);
         if (!setDepinPairs.empty()) {
             if (!passetsdb->ReadBlockUndoDepinRestrictions(block.GetHash(), vDepinUndo)) {
-                error("DisconnectBlock(): DEPIN restriction undo data missing or unreadable for block %s, rebuild it with -reindex-chainstate",
-                      block.GetHash().ToString());
+                error("DisconnectBlock(): DEPIN restriction undo data missing or unreadable for block %s, rebuild it with %s",
+                      block.GetHash().ToString(), fPruneMode ? "-reindex" : "-reindex-chainstate");
                 return DISCONNECT_FAILED;
             }
             std::set<std::pair<std::string, std::string>> setUndoPairs;
@@ -7282,8 +7282,7 @@ bool RecoverAssetStateDatabases(const CChainParams& params, std::string& strErro
 
         BlockMap::const_iterator it = mapBlockIndex.find(hashState);
         if (!pindexTip || it == mapBlockIndex.end()) {
-            strError = strprintf("The %s database does not match the chain state and cannot be brought to it (its block is not in the block index). "
-                                 "Restart with -reindex-chainstate, or with -reindex if blocks were pruned.", name);
+            strError = strprintf("The %s database does not match the chain state and cannot be brought to it (its block is not in the block index)", name);
             return false;
         }
         mapBehind[nDatabase] = it->second;
@@ -7301,8 +7300,7 @@ bool RecoverAssetStateDatabases(const CChainParams& params, std::string& strErro
     for (const auto& pass : vPasses) {
         std::string strPassError;
         if (!BringAssetStateTo(pass.first, pass.second, pindexTip, params, strPassError)) {
-            strError = strprintf("The %s database does not match the chain state and cannot be brought to it (%s). "
-                                 "Restart with -reindex-chainstate, or with -reindex if blocks were pruned.",
+            strError = strprintf("The %s database does not match the chain state and cannot be brought to it (%s)",
                                  pass.first == ASSET_STATE_DB_ALL ? "asset" : AssetStateDatabaseName(pass.first), strPassError);
             return false;
         }
@@ -7440,8 +7438,9 @@ bool CheckNoRbfChainstate(const CChainParams& params, std::string& strError)
             for (const auto& tx : block.vtx) {
                 CValidationState state;
                 if (!Consensus::CheckNoRbfSequences(*tx, state)) {
-                    strError = strprintf(_("Block %s at height %d breaks the no-RBF sequence rule (%s). Rebuild the chainstate using -reindex-chainstate."),
-                                         pindex->GetBlockHash().ToString(), nHeight, FormatStateMessage(state));
+                    strError = strprintf(_("Block %s at height %d breaks the no-RBF sequence rule (%s). Rebuild the database using %s."),
+                                         pindex->GetBlockHash().ToString(), nHeight, FormatStateMessage(state),
+                                         fPruneMode ? "-reindex" : "-reindex-chainstate");
                     return false;
                 }
             }

@@ -23,7 +23,10 @@ The default sentinel is `Consensus::NO_ACTIVATION_HEIGHT`. On the running testne
 
 The first connected Seldon block binds the index to the network, height and verifier, even if it contains no pool activity. Before that point, a revised schedule or an unscheduled verifier build can reuse the index. The node clears an obsolete pre-activation binding only after checking that neither checkpoints nor identifiers exist. Records on disconnected branches count too.
 
-Once records exist, use the matching build or a separate data directory. Both rebuild modes refuse a conflicting binding before resetting databases. A node that crossed the activation height with older software may lack checkpoints. On an unpruned copy with the correct schedule, use `-reindex-chainstate` to reconstruct them from the original blocks. Preserve the existing index settings.
+Once records exist, use the matching build or a separate data directory. Both rebuild modes refuse a conflicting binding before resetting databases. A node that crossed the activation height with older software may lack checkpoints. Use the correct schedule and preserve the existing index settings.
+
+- With complete block history and `-prune=0`, use `-reindex-chainstate` to reconstruct missing checkpoints from the original blocks.
+- With manual or automatic pruning enabled, the node rejects `-reindex-chainstate` before rebuilding any database. Remove that option to restart normally. If recovery is required after pruning, restore a verified complete backup or use `-reindex` and allow for a full blockchain download. Turning off pruning does not restore deleted blocks.
 
 Read `getblockchaininfo` and inspect `positronic.heights.seldon_v1`. A null height means unscheduled. An absent key means the node lacks the verifier. On testnet inspect the individual heights because its schedule is split. On a scheduled network, use `getseldonstate` to check the protocol, version, fingerprint, block hash and confirmed balance. Wait for index recovery to finish if the RPC returns the warmup error.
 

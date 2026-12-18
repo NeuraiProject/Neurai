@@ -49,6 +49,11 @@ before restarting. The Seldon wallet requires unpruned block history.
 Validation supports pruning with `-seldonwallet=0`.
 See the [migration guide](seldon-deployment.md) before changing builds.
 
+All builds reject `-reindex-chainstate` with manual or automatic pruning.
+Remove that option to restart normally. If an earlier build left a pruned
+node with an empty chainstate, restore a verified complete backup or use
+`-reindex` and plan for a full blockchain download.
+
 Indexes that need a reindex
 ---------------------------
 
@@ -168,10 +173,11 @@ tags):
   `wallet.dat` if its keys are needed, and start once with
   `-zapwallettxes=1` to drop the transactions of the previous chain. Pool
   configurations of the previous chain no longer apply.
-- Restart testnet and regtest nodes once with `-reindex-chainstate` (or
-  `-reindex`). Blocks connected by earlier builds have no DEPIN restriction
-  undo record, and the node refuses to start until it rebuilds them. Mainnet
-  nodes need no action.
+- On testnet and regtest, restart once with `-reindex-chainstate` if you
+  retain complete history and have pruning disabled. Use `-reindex` when
+  pruning. Blocks connected by earlier builds have no DEPIN restriction
+  undo record, and the node refuses to start until it rebuilds them.
+  Mainnet nodes need no action.
 
 Downgrading warning
 -------------------
@@ -314,10 +320,11 @@ covenants.md. -->
   and undo data on disk (also across a reorganization, and resuming if
   interrupted). An interrupted flush used to leave freezes, transfer states and
   balances of an older block under a newer chain tip, or a node that reported a
-  corrupted block database. If a block that is needed is not on disk the node
-  stops and asks for `-reindex-chainstate`, or `-reindex` when blocks were
-  pruned. Databases written by earlier versions carry no block record and are
-  taken to be at the chain state on the first start.
+  corrupted block database. If recovery fails, use `-reindex-chainstate`
+  with complete block history and pruning disabled. Use `-reindex` if
+  pruning is enabled or required blocks are missing. Databases written by
+  earlier versions carry no block record and are taken to be at the chain
+  state on the first start.
 - **Pending DEPIN owner operations follow the tip.** Owner freezes and
   unfreezes are judged again when the tip changes, also after a
   reorganization, and one pending operation per (asset, address) is accepted.
@@ -451,8 +458,7 @@ back from disk by `-reindex-chainstate`, `reconsiderblock` or
 that it connected without the rule (with an earlier build, or with a higher
 `-rbfbanheight` on regtest). If one of them breaks the rule, the node refuses
 to start until the chainstate is rebuilt with `-reindex-chainstate`, which
-rejects that block. A pruned node that no longer has the block needs
-`-reindex`.
+rejects that block. A node with pruning enabled needs `-reindex`.
 
 A rule on blocks cannot decide which of two conflicting transactions is
 mined; a miner can still choose either. What the rule removes is the
