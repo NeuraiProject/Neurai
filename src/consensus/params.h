@@ -379,6 +379,10 @@ struct Params {
      *  large-witness standardness gate so PQ-sized signatures and pubkeys
      *  can flow through. */
     bool nCheckSigAddEnabled;
+
+    // A public testnet with an existing Positronic history schedules this separately.
+    int nSeldonHeight{NO_ACTIVATION_HEIGHT};
+    bool IsSeldonActive(int height) const { return IsHeightActive(height, nSeldonHeight); }
 };
 
 struct PositronicRule {
@@ -409,6 +413,9 @@ inline constexpr PositronicRule POSITRONIC_RULES[] = {
     {"depin_transfer_state", &Params::nDepinTransferStateHeight}, // DEPIN transfer state (OPEN/CLOSE/SEAL)
     {"no_rbf", &Params::nNoRbfHeight},                            // no-RBF sequence rule
     {"consensus_cleanup", &Params::nConsensusCleanupHeight},      // BIP-54 port: block time, legacy sigops, 64-byte transactions
+#ifdef ENABLE_SELDON
+    {"seldon_v1", &Params::nSeldonHeight},
+#endif
     {"block_time_reduction", &Params::nBlockTimeReductionHeight}, // NIP-028: block-time reduction and subsidy halving
 };
 } // namespace Consensus

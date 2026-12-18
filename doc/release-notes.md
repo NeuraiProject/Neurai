@@ -11,18 +11,19 @@ Neurai version 2.0.0 is now available from:
 This is a new major version release. It brings the rule set developed on the
 `DePIN-Test` branch: AuthScript with post-quantum (ML-DSA-44) signatures,
 covenant and introspection opcodes, zero-knowledge proof verification, DePIN
-assets and messaging, silent payments and an isolated privacy pool build.
+assets and messaging, silent payments and Seldon v1 privacy pool support.
 
 **Positronic has no mainnet activation height in this release.** The single
 constant `POSITRONIC_HEIGHT` in [chainparams.cpp](../src/chainparams.cpp)
-controls all 19 rule groups. It defaults to `Consensus::NO_ACTIVATION_HEIGHT`
+controls all 20 rule groups in the Seldon build. It defaults to `Consensus::NO_ACTIVATION_HEIGHT`
 (`INT_MAX`). Once scheduled, block H is the first block enforcing the rules.
 With the tip at H−1, mining and mempool admission already target H. See
 [Consensus](#consensus).
 
-A full mainnet `-reindex` of the release code accepts the whole mainnet history
-and reproduces exactly the chain state of the 8 October 2026 reference run (see
-[reindex-validation.md](reindex-validation.md)).
+Earlier mainnet reindex checks reproduced the chain state of the 8 October
+2026 reference run. See [reindex-validation.md](reindex-validation.md).
+Repeat the comparison on a recent frozen tip with the scheduled binaries
+before publishing a release.
 
 The maintenance fixes released in 1.0.6 and 1.0.7 (KAWPOW header height,
 asset transfer overflow check, peer time adjustment, internal miner nonces,
@@ -43,8 +44,10 @@ shut down (which might take a few minutes for older versions), then run the
 installer (on Windows) or just copy over `/Applications/Neurai-Qt` (on Mac)
 or `neuraid`/`neurai-qt` (on Linux).
 
-A mainnet node that does not use `-addressindex` or `-spentindex` needs no
-further step.
+Preserve the existing index flags. Check the rebuild requirements below
+before restarting. The Seldon wallet requires unpruned block history.
+Validation supports pruning with `-seldonwallet=0`.
+See the [migration guide](seldon-deployment.md) before changing builds.
 
 Indexes that need a reindex
 ---------------------------
@@ -489,8 +492,9 @@ P2P and network
 - **Protocol version.** Mainnet builds without H announce 70031. Once H
   is compiled in, nodes announce 70032. They allow peers down to 70025
   until their tip reaches H, then drop and refuse peers below 70032.
-  Regtest with `-forkheight=H` rehearses this transition. Testnet continues
-  to announce and require 70031 from the first handshake.
+  Regtest with `-forkheight=H` rehearses this transition. Testnet requires
+  at least 70031 from the first handshake. Once a testnet Seldon height
+  is compiled in, nodes announce 70032 and require it from that tip.
 - **Peers on the other side of the fork.** A peer that sends a header refused
   for the NIP-028 version flag (missing from the fork height, or set before
   it) is disconnected without a ban: its chain is not ours. A node still below
@@ -764,15 +768,25 @@ specification is [depin-messaging-protocol.md](depin-messaging-protocol.md).
 Seldon v1 privacy pool
 ----------------------
 
-The Seldon v1 privacy pool is available through RPC in a separate isolated
-Positronic build. It uses Pasta, Halo2 IPA with Zakura, the Priority
-scheduler and ML-KEM-768 note delivery. Its activation height is specific
-to the isolated network. Independent review is pending.
+Seldon v1 uses Pasta, Halo2 IPA with Zakura, the Priority scheduler
+and ML-KEM-768 note delivery. Independent review and public network
+testing are pending. The [deployment guide](seldon-deployment.md)
+covers the build, network schedules and migration checks.
 
-Use a new lab data directory and wallet. Issue fresh `xsel` addresses
-and update readers to recognize the `SLD1` marker. The new
-`getseldonstate` RPC reports the protocol name, version and verifier
-fingerprint. Wallet payment commands retain their existing names.
+Mainnet ties Seldon to Positronic. Testnet has a separate, unscheduled
+height to preserve existing history. Compiling either public height
+requires the public verifier. The lab remains a distinct build with
+separate network magic, addresses, verifier and data directory.
+
+The first activated block binds the index to its schedule and verifier.
+Before that point, a pre-activation reindex permits a schedule change.
+Only the isolated lab reserves the nine retired experimental prefixes.
+Public networks apply Seldon rules to the `SLD1` marker.
+
+Check `getblockchaininfo.positronic.heights.seldon_v1` and, on a
+scheduled network, `getseldonstate`. Enable wallet RPCs with
+`-seldonwallet=1`. Issue new Seldon addresses on the intended network and update readers to
+preserve the `SLD1` version and option byte in transaction IDs.
 
 The previous pool clients, history index, RPCs and Qt page have been
 removed. Keep their software and backups separately for access to older

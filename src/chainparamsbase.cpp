@@ -46,7 +46,7 @@ class CBaseTestNetParams : public CBaseChainParams
 public:
     CBaseTestNetParams()
     {
-#ifdef ENABLE_SELDON
+#ifdef ENABLE_SELDON_LAB
         nRPCPort = 29205;
         strDataDir = "testnet-seldon-v1-lab";
 #else

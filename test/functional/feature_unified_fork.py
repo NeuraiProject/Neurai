@@ -133,7 +133,9 @@ class UnifiedForkTest(NeuraiTestFramework):
         status = self.nodes[0].getblockchaininfo()["positronic"]
         assert status["unified"] is True
         assert_equal(status["activation_height"], H)
-        assert_equal(len(status["heights"]), 19)
+        has_seldon = any(line.startswith("getseldonstate ") for line in self.nodes[0].help().splitlines())
+        assert_equal("seldon_v1" in status["heights"], has_seldon)
+        assert_equal(len(status["heights"]), 20 if has_seldon else 19)
         assert_equal(set(status["heights"].values()), {H})
         assert status["active_at_tip"] is at_tip
         assert status["active_for_next_block"] is next_block

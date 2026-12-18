@@ -61,8 +61,8 @@ struct Totals {
     }
 };
 
-// Admission can reserve up to two blocks. Only the lab's higher wallet
-// quote can enter the second block of pending work. Block rules never read it.
+// Admission can reserve up to two blocks. Only payments at the second
+// quote or above can enter the second block of pending work. Block rules never read it.
 static constexpr size_t PENDING_UNITS = MAX_UNITS * 2;
 static constexpr size_t PENDING_ACTIONS = MAX_ACTIONS * 2;
 static constexpr CAmount SECOND_QUOTE = 20000000;

@@ -1,0 +1,59 @@
+# Seldon v1 activation and migration
+
+**Release status** — Both public heights are unscheduled. This branch is a candidate for testing. A release needs independent review of the public profile and a coordinated testnet rehearsal.
+
+## Build and identity
+
+Use the [public build instructions](../contrib/privacypool/seldon/README.md#build-for-public-network-parameters). Build one archive for each target triple. Use the locked dependencies and the portable profile by default. For compatible x86-64 hosts, test `--features public-network,asm` against the portable build. Both must produce the same verifier fingerprint.
+
+The configure option `--with-seldon=/absolute/path/to/libneurai_seldon.a` selects the public verifier. Automated builds may export `SELDON_ARCHIVE` with that path before running the normal configure stage. With Cargo `--target`, the target triple appears between the target directory and `release`. Rebuild from clean sources when changing profiles. Check the target architecture and archive digest before publishing.
+
+A public activation requires a linked verifier even for mining nodes, Qt and builds without wallet support. The isolated makefile uses a different Rust symbol, chain magic and storage scope. Keep its databases, addresses and keys separate. Public binaries reject laboratory profile and activation overrides.
+
+## Network rules
+
+| Network | First eligible block | Peer behavior |
+| --- | --- | --- |
+| Mainnet | `POSITRONIC_HEIGHT` in [chainparams.cpp](../src/chainparams.cpp) | Announce 70032 once scheduled. Require 70032 from tip H. |
+| Public testnet | `SELDON_TESTNET_HEIGHT` in the same file | Keep the existing 70031 minimum before the new height. Announce 70032 once scheduled and require it from the activation tip. |
+| Regtest | Set `-forkheight=H` for a unified rehearsal. Use H greater than zero. | Exercises the mainnet peer transition. |
+| Isolated lab | Explicit lab height and matching lab profile | Loopback only, separate data directory. |
+
+The default sentinel is `Consensus::NO_ACTIVATION_HEIGHT`. On the running testnet, preserve the original block-time transition at 10 and consensus cleanup at 100000. Changing a public Seldon height requires a new build.
+
+The first connected Seldon block binds the index to the network, height and verifier, even if it contains no pool activity. Before that point, a revised schedule or an unscheduled verifier build can reuse the index. The node clears an obsolete pre-activation binding only after checking that neither checkpoints nor identifiers exist. Records on disconnected branches count too.
+
+Once records exist, use the matching build or a separate data directory. Both rebuild modes refuse a conflicting binding before resetting databases. A node that crossed the activation height with older software may lack checkpoints. On an unpruned copy with the correct schedule, use `-reindex-chainstate` to reconstruct them from the original blocks. Preserve the existing index settings.
+
+Read `getblockchaininfo` and inspect `positronic.heights.seldon_v1`. A null height means unscheduled. An absent key means the node lacks the verifier. On testnet inspect the individual heights because its schedule is split. On a scheduled network, use `getseldonstate` to check the protocol, version, fingerprint, block hash and confirmed balance. Wait for index recovery to finish if the RPC returns the warmup error.
+
+At tip H−1 the mempool and template builder evaluate the next block under the new rules. The wallet can prepare a deposit funded by a confirmed transparent output. The pool remains inactive and private balances stay unavailable until H is connected. Check H−1, H, H+1 and a rollback across H with the final binary. Peer eligibility follows the tip. Require the same chain, activation height and profile across participating nodes.
+
+## Operator migration
+
+1. Save a verified backup and record the software version, chain, tip, index flags and wallet backend. Rehearse on an offline clone with enough space for a full rebuild. Retain the previous binaries and data separately.
+2. Keep a full history for recovery. Preserve existing index options. Legacy address, spent and public key indexes with the old destination schema require a full `-reindex`. A chainstate rebuild alone leaves the old index format in place.
+3. Compare the best block, `gettxoutsetinfo` serialized hash, total amount, transaction and output counts, and asset metadata on the same tip. Wait for block connection after file import. Verify clean restart and wallet recovery before enabling payments.
+4. Keep Berkeley DB wallets on Berkeley DB. SQLite is an optional POSIX build choice, independent of activation. See [SQLite storage](wallet-sqlite.md). Wallet key encryption leaves history readable. Use the ordinary backup procedure for the selected backend.
+5. Enable private wallet operations explicitly with `-seldonwallet=1`. Use a backed-up BIP39 wallet and issue new addresses on the intended network. Earlier experimental notes and lab addresses have no automatic migration. Check receipts with `rescanprivatewallet check` and reconcile pending payments before retrying them.
+6. Run mining and proving in separate processes with separate data directories. Monitor template time, peer count, mempool delay, storage and wallet scan progress. Pause payouts if the node or an external reader disagrees on the active tip or accounting.
+
+The identifier index relies on durable LevelDB writes, checksum verification and the startup audit. Silent loss of an individual record after startup may remain undetected until a later audit. Keep verified backups and investigate storage errors before resuming. Never discard index data to bypass a profile mismatch.
+
+## Pruning and capacity
+
+Validation and mining can use pruning with `-seldonwallet=0` and compatible index settings such as `-txindex=0`. This includes nodes with an ordinary wallet. Keep that wallet synchronized before pruning. Existing restrictions on rescans and deep reorganizations still apply.
+
+Private wallet scans and payment reconciliation read historical block bodies. Use `-seldonwallet=1 -prune=0` on a node with that history. A node that already discarded blocks must recover the missing history before enabling the private wallet. Plan for a full download if a complete copy is unavailable.
+
+Pruning retains the Seldon index. Each activated block adds a checkpoint, even when no private transactions occur. Budget for index growth and startup audit time separately from the space reserved for block files.
+
+## Release checklist
+
+- [ ] Obtain independent review of the final public domain separation, circuits, monetary accounting, wallet recovery, FFI and dependencies. Record the reviewed tree and archive hashes.
+- [ ] Select a future public testnet height after checking the live tip and coordinating operators. Rehearse mixed peers, restart, reorganization, mining, restore and reindex on the public network.
+- [ ] Test each supported platform and published artifact. Record versions and checksums for the daemon, CLI, transaction tool, Qt and verifier. Check wallet-enabled and walletless nodes.
+- [ ] Exercise the deployed pool and downstream readers with the five actions. Compare raw bytes, txid, Merkle root, outputs, fees and payouts. Private spends have no transparent inputs. Their `00 04 00` bytes must remain in both txid and witness streams. An ordinary input-bearing transaction with the same numeric version remains ordinary.
+- [ ] Repeat full Mainnet replay against a recent frozen tip with the release build and compare the results with an independent reference. Test both direct upgrades and required index rebuilds.
+- [ ] Choose a future Mainnet H with adequate notice. Prefer a multiple of 14,400 blocks to avoid splitting a pre-fork subsidy period. Compute and approve the emission schedule for that exact H. The alignment is an operational recommendation.
+- [ ] Rebuild and repeat the boundary checks after assigning H. Confirm the peer version, block limits, 30-second target, subsidy, all 20 heights, eight-anchor window, fee accounting and rollback behavior. Coordinate publication and miner readiness before activation.

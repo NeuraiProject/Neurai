@@ -136,6 +136,11 @@ It is recommended to use Berkeley DB 4.8. If you want to build it yourself, we r
 
 **Note**: You only need Berkeley DB if the wallet is enabled (see the section *Disable-Wallet mode* below).
 
+Seldon v1 verifier
+------------------
+
+See the [build instructions](../contrib/privacypool/seldon/README.md#build-for-public-network-parameters) for the public archive and the [deployment checklist](seldon-deployment.md) for network settings. Use a fresh build tree for each profile. The public verifier is required once a public height is compiled in. It works with `--disable-wallet`.
+
 Optional SQLite wallet storage
 ------------------------------
 Wallet builds use Berkeley DB by default. To include a second, experimental

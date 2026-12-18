@@ -18,7 +18,7 @@ walletdb=sqlite
 wallet=personal.sqlite
 ```
 
-Confirm that `getwalletinfo` reports the expected `walletname` and `walletdb`. Select one explicit filename ending in `.sqlite` inside the network data directory. Each network uses a distinct wallet identifier. A build without SQLite rejects this selection. The [Seldon v1 lab wallet](../contrib/privacypool/seldon/README.md) has a separate SQLite application ID and its own experimental switches.
+Confirm that `getwalletinfo` reports the expected `walletname` and `walletdb`. Select one explicit filename ending in `.sqlite` inside the network data directory. Each network uses a distinct wallet identifier. A build without SQLite rejects this selection. Enabling public Seldon v1 wallet operations preserves the network identifier and the ordinary SQLite backup and encryption rules. The [Seldon v1 lab wallet](../contrib/privacypool/seldon/README.md) has a separate SQLite application ID and its own experimental switches.
 
 ## First start and interrupted creation
 

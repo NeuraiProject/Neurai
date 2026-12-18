@@ -96,14 +96,14 @@ class UnifiedForkPeersTest(NeuraiTestFramework):
         wait_until(lambda: self.versions(node0) == [FORK_VERSION] * 2, timeout=30,
                    err_msg="node0 kept an old peer")
         for version in (OLD_1_0_7, UNSCHEDULED):
-            assert self.log_count(node0, "using obsolete version %d; disconnecting post-activation per NIP-028"
+            assert self.log_count(node0, "using obsolete version %d; disconnecting post-activation below the active fork version"
                                   % version) >= 1, version
         assert_equal(node0.listbanned(), [])
 
     def test_old_handshake_refused(self):
         node0, node1, node2 = self.nodes[:3]
         self.log.info("C-03: after H node0 refuses an old node inbound and outbound")
-        refused = "disconnecting because peer isn't signalling protocol version for NIP-028"
+        refused = "disconnecting at handshake below the active fork version"
         before = self.log_count(node0, refused)
         self.addnode(node1, 0)   # inbound to node0
         self.addnode(node0, 2)   # outbound from node0

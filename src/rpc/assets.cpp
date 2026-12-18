@@ -37,7 +37,8 @@
 #include "pubkeyindex.h"
 #include "txdb.h"
 
-void CheckRestrictedAssetTransferInputs(const CWalletTx& transaction, const std::string& asset_name) {
+#ifdef ENABLE_WALLET
+static void CheckRestrictedAssetTransferInputs(const CWalletTx& transaction, const std::string& asset_name) {
     // Do a validity check before commiting the transaction
     if (IsAssetNameAnRestricted(asset_name)) {
         if (pcoinsTip && passets) {
@@ -65,7 +66,6 @@ void CheckRestrictedAssetTransferInputs(const CWalletTx& transaction, const std:
     }
 }
 
-#ifdef ENABLE_WALLET
 // Wallet-backed helpers of the DePIN RPCs, registered only with the wallet.
 namespace {
 // A tag or a restriction on a script-hash address would be recorded for the

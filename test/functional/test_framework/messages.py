@@ -548,6 +548,10 @@ class CTransaction:
             self.hash = tx.hash
             self.wit = copy.deepcopy(tx.wit)
 
+    # The version alone is valid for historical, input-bearing transactions.
+    def is_seldon_spend(self):
+        return self.nVersion == 0x31444c53 and not self.vin
+
     def deserialize(self, f):
         self.nVersion = struct.unpack("<i", f.read(4))[0]
         self.vin = deser_vector(f, CTxIn)
@@ -561,6 +565,12 @@ class CTransaction:
                 self.vout = deser_vector(f, CTxOut)
         else:
             self.vout = deser_vector(f, CTxOut)
+        # Seldon commits to 00 04 00 in both txid and witness streams.
+        if self.is_seldon_spend():
+            if flags != 4:
+                raise ValueError("Invalid Seldon v1 transaction options")
+        elif flags & 4:
+            raise ValueError("Unexpected Seldon v1 transaction option")
         self.vrefin = deser_vector(f, COutPoint) if flags & 2 else []
         if flags & 1:
             self.wit.vtxinwit = [CTxInWitness() for _ in range(len(self.vin))]
@@ -572,7 +582,11 @@ class CTransaction:
     def serialize_without_witness(self):
         r = b""
         r += struct.pack("<i", self.nVersion)
-        if self.vrefin:
+        if self.is_seldon_spend():
+            if self.vrefin or not self.wit.is_null():
+                raise ValueError("Conflicting Seldon v1 transaction options")
+            r += bytes((0, 4))
+        elif self.vrefin:
             r += ser_vector([])
             r += struct.pack("<B", 2)
         r += ser_vector(self.vin)
@@ -584,6 +598,8 @@ class CTransaction:
 
     # Only serialize with witness when explicitly called for
     def serialize_with_witness(self):
+        if self.is_seldon_spend():
+            return self.serialize_without_witness()
         flags = 0
         if not self.wit.is_null():
             flags |= 1

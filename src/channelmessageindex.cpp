@@ -8,6 +8,7 @@
 #include "base58.h"
 #include "chain.h"
 #include "chainparams.h"
+#include "coins.h"
 #include "core_io.h"
 #include "crypto/sha256.h"
 #include "dbwrapper.h"

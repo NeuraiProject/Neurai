@@ -54,7 +54,7 @@ struct HistoryRef::Deposit {
 
 bool HistoryRef::PrepareDeferred(const std::shared_ptr<CWalletDBWrapper>& database)
 {
-    if (!full || !Eligible(*full) || !IsolatedWallet() || !database || database->GetName().empty()) return false;
+    if (!full || !Eligible(*full) || !WalletEnabled() || !database || database->GetName().empty()) return false;
     deposit = std::make_shared<Deposit>(database, *full);
     full.reset();
     return true;
@@ -138,7 +138,7 @@ const CTransactionRef& HistoryRef::Pin() const
 
 void RescanRows::push_back(const CWalletTx& row)
 {
-    if (!row.hashUnset() && row.nIndex >= 0 && Eligible(*row.tx) && IsolatedWallet()) {
+    if (!row.hashUnset() && row.nIndex >= 0 && Eligible(*row.tx) && WalletEnabled()) {
         deposits.push_back({row.GetHash(), row.mapValue, row.vOrderForm, row.nTimeReceived, row.nTimeSmart,
                             row.fFromMe, row.strFromAccount, row.nOrderPos});
     } else {

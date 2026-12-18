@@ -19,22 +19,29 @@ extern "C" int32_t neurai_seldon_profile(const unsigned char*, size_t);
 
 namespace seldon {
 using Bytes = std::vector<unsigned char>;
-// This switch is defined only by the dedicated closed testnet makefile.
-// The ordinary build does not include these adapters.
+#ifdef ENABLE_SELDON_LAB
 #define SELDON_NETWORK_LABEL "isolated testnet"
-inline bool LabNetwork() { return GetParams().NetworkIDString() == CBaseChainParams::TESTNET; }
+#else
+#define SELDON_NETWORK_LABEL "network"
+#endif
+
 inline int ActivationHeight()
 {
-    int32_t height = 0;
-    return ParseInt32(gArgs.GetArg("-seldonlabheight", ""), &height) && height > 0 && height < INT_MAX
-        ? height : -1;
+    const int height = GetParams().GetConsensus().nSeldonHeight;
+    // Regtest -forkheight=0 starts with the first non-genesis block.
+    return height == Consensus::NO_ACTIVATION_HEIGHT ? -1 : std::max(1, height);
 }
 
 struct Config {
+#ifdef ENABLE_SELDON_LAB
     const std::string authKeys{gArgs.GetArg("-seldonprofile", "")};
+    const char* ProfileDomain() const { return "Neurai/Seldon/testnet-lab/wire/v1"; }
+#else
+    const std::string authKeys{seldon_ipa::PUBLIC_PROFILE};
+    const char* ProfileDomain() const { return "Neurai/Seldon/wire/v1"; }
+#endif
     const char* Marker() const { return SELDON_MARKER; }
     const char* InputDomain() const { return "Neurai/Seldon/XNA/input/v1"; }
-    const char* ProfileDomain() const { return "Neurai/Seldon/testnet-lab/wire/v1"; }
     static constexpr size_t maxRow = seldon_ipa::ROW[4], depositSize = seldon_ipa::ROW[1], withdrawalSize = seldon_ipa::ROW[3];
     const std::string& Keys() const { return authKeys; }
     bool valid() const { return authKeys.size() == 64 && IsHex(authKeys); }
@@ -47,11 +54,11 @@ inline const Config& Settings()
 }
 inline bool Configured()
 {
-    return LabNetwork() && !Settings().Keys().empty();
+    return ActivationHeight() > 0;
 }
 inline bool Enabled(int height)
 {
-    return Configured() && ActivationHeight() > 0 && height >= ActivationHeight();
+    return height > 0 && GetParams().GetConsensus().IsSeldonActive(height);
 }
 
 inline bool MatchesHash(const unsigned char* data, size_t size, const unsigned char* expected)
@@ -92,14 +99,15 @@ inline bool Row(const CTransaction& tx, Bytes& row)
         Bytes data;
         if (!script.GetOp(cursor, op, data) || data.size() < tag.size()) continue;
         if (!std::equal(tag.begin(), tag.end(), data.begin())) {
-            // Reject old lab envelopes on an authenticated chain. Otherwise
-            // an old deposit could be burned without crediting its owner.
+#ifdef ENABLE_SELDON_LAB
+            // Only the isolated lab ever issued these deposit envelopes.
             static constexpr char retired[][5] = {
                 "C8P1", "C8P2", "C8C1", "C8N5", "C8CI", "C8DK", "C8N4", "C8R3", "C8B2"
             };
             for (const auto& marker : retired) {
                 if (std::equal(data.begin(), data.begin() + 4, marker)) return false;
             }
+#endif
             continue;
         }
         if (&out != &tx.vout.front() || tx.IsCoinBase() ||

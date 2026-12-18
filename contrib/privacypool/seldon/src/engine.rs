@@ -114,6 +114,9 @@ impl Engine {
         use field14::PrimeField;
         use halo::transcript::Transcript;
         use sha2::{Digest, Sha256};
+        #[cfg(feature = "public-network")]
+        let network = b"Neurai/Seldon/IPA/v1";
+        #[cfg(not(feature = "public-network"))]
         let network = b"Neurai/Seldon/testnet-lab/IPA/v1";
         let mut hash = Sha256::new().chain_update(network);
         for op in crate::scenario::OPS {

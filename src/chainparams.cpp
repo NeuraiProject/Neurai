@@ -190,6 +190,10 @@ public:
         // this constant once the network has agreed on a height.
         static constexpr int POSITRONIC_HEIGHT = Consensus::NO_ACTIVATION_HEIGHT;
         static_assert(POSITRONIC_HEIGHT > 0);
+#ifndef ENABLE_SELDON
+        static_assert(POSITRONIC_HEIGHT == Consensus::NO_ACTIVATION_HEIGHT,
+                      "Scheduled Positronic requires --with-seldon");
+#endif
         ConfigurePositronic(consensus);
         UpdateUnifiedForkHeight(POSITRONIC_HEIGHT);
         consensus.nAssetRip5ActivationByHeightEnabled = false; // Preserve historical VersionBits deployments.
@@ -418,6 +422,15 @@ public:
         ConfigurePositronic(consensus);
         SetPositronicHeights(consensus, 10);
         consensus.nConsensusCleanupHeight = 100000;
+        // Never reinterpret the existing testnet from height 10. Only change
+        // this constant for a coordinated, future testnet deployment.
+        static constexpr int SELDON_TESTNET_HEIGHT = Consensus::NO_ACTIVATION_HEIGHT;
+        static_assert(SELDON_TESTNET_HEIGHT > 10);
+#ifndef ENABLE_SELDON
+        static_assert(SELDON_TESTNET_HEIGHT == Consensus::NO_ACTIVATION_HEIGHT,
+                      "Scheduled testnet activation requires --with-seldon");
+#endif
+        consensus.nSeldonHeight = SELDON_TESTNET_HEIGHT;
         consensus.nAssetRip5ActivationByHeightEnabled = true;
         consensus.nAssetsActiveFromGenesis = true;
         consensus.powLimit = uint256S("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
@@ -490,7 +503,7 @@ public:
         // finding #17): SHA256d in a process running as testnet (neuraid and
         // neurai-qt select it) or regtest, which is the network's hash and is
         // pinned here. Processes that build these params without selecting a
-        // block network (unit-test fixtures, neurai-tx) hash with the X16R
+        // block network (unit-test fixtures) hash with the X16R
         // family; they mine a nonce valid under their own hashing so the
         // genesis stays self-consistent there.
         if (bNetwork.fSHA256Mining) {
@@ -547,7 +560,7 @@ public:
         nExtCoinType = 1;
 
         vFixedSeeds = std::vector<SeedSpec6>(pnSeed6_test, pnSeed6_test + ARRAYLEN(pnSeed6_test));
-#ifdef ENABLE_SELDON
+#ifdef ENABLE_SELDON_LAB
         // Keep the real testnet genesis and consensus parameters. Separate
         // the isolated network's wire messages, peer discovery and block files.
         pchMessageStart[0] = 0x53;
@@ -615,9 +628,10 @@ public:
         // The mainnet fork version, required from the first handshake: it
         // separates the reset testnet from nodes of the previous one, which
         // share the "RUEN" message start and announce protocol 70030.
-        nProtocolVersion = UNIFIED_FORK_VERSION;
+        nProtocolVersion = SELDON_TESTNET_HEIGHT == Consensus::NO_ACTIVATION_HEIGHT
+            ? UNIFIED_FORK_VERSION : POSITRONIC_VERSION;
         nMinPeerProtocolVersion = UNIFIED_FORK_VERSION;
-        nForkMinPeerProtocolVersion = UNIFIED_FORK_VERSION;
+        nForkMinPeerProtocolVersion = nProtocolVersion;
 
         nAssetActivationHeight = 1; // Asset activated block height
         nMessagingActivationBlock = 1; // Messaging activated block height
@@ -658,6 +672,9 @@ public:
         // -forkheight replaces these defaults before single-rule overrides.
         ConfigurePositronic(consensus);
         SetPositronicHeights(consensus, 0);
+        // Keep ordinary regtest runs free of any pool index. -forkheight
+        // explicitly rehearses the entire upgrade, including Seldon.
+        consensus.nSeldonHeight = Consensus::NO_ACTIVATION_HEIGHT;
         consensus.nAssetMarkerNip040Height = 1;
         consensus.nDepinTransferStateHeight = 1;
         consensus.nBlockTimeReductionHeight = Consensus::NO_ACTIVATION_HEIGHT;

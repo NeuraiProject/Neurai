@@ -48,6 +48,6 @@ Bundled in the source tree (no installation needed):
 | Fiat Cryptography P-256 field and scalar arithmetic (MIT) | commit `3d2880e` ([mit-plv/fiat-crypto](https://github.com/mit-plv/fiat-crypto)) | `src/crypto/p256/fiat` |
 | QRKude (GUI QR codes) | 0.1.0 | `src/qrkude` |
 
-The [isolated Seldon v1 build](../contrib/privacypool/seldon/README.md)
+The [Seldon v1 build](../contrib/privacypool/seldon/README.md)
 uses Rust 1.97 and the dependencies pinned in its Cargo.lock file. SQLite
-3.51.3 or later is optional for that build.
+3.51.3 or later is optional on supported POSIX targets. A network with a scheduled Seldon activation requires the public verifier, including on nodes built without wallet support.

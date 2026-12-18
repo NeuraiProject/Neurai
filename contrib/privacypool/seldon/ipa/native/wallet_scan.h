@@ -3,7 +3,7 @@
 #define NEURAI_SELDON_WALLET_SCAN_H
 
 #ifndef ENABLE_SELDON
-#error "This adapter is only for isolated IPA wallet builds"
+#error "This adapter is only for IPA wallet builds"
 #endif
 
 #include <history.h>
@@ -32,7 +32,7 @@ using Bytes = std::vector<unsigned char>;
 inline Bytes Scope()
 {
     const auto& params = GetParams().GetConsensus();
-    if (!IsolatedWallet() || !seldon::Settings().valid() || seldon::ActivationHeight() < 1)
+    if (!WalletEnabled() || !seldon::Settings().valid() || seldon::ActivationHeight() < 1)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Seldon v1 " SELDON_NETWORK_LABEL " wallet is not enabled");
     Bytes result(params.hashGenesisBlock.begin(), params.hashGenesisBlock.end());
     result.resize(36);
@@ -610,12 +610,17 @@ public:
             }
         }
         int start = seldon::ActivationHeight();
+        bool firstBlockDeposit = false;
         bool reuse = false;
         Bytes parent;
         {
             LOCK(cs_main);
             tip = chainActive.Tip();
-            if (!seldon::Indexed(tip))
+            // Admission targets the next block. Only a transparent deposit
+            // can be prepared before the first confirmed pool checkpoint.
+            firstBlockDeposit = depositReads && mode == Mode::Resume && tip &&
+                                tip->nHeight == start - 1 && seldon::Enabled(start);
+            if (!seldon::Indexed(tip) && !firstBlockDeposit)
                 throw JSONRPCError(RPC_WALLET_ERROR, "Seldon v1 is inactive");
             CheckChain();
             target = tip->nHeight;
@@ -743,6 +748,9 @@ public:
             LoadReceipts();
         }
         Send(SEAL_RECEIPTS, tipBytes, target);
+        // Keep this empty parent in memory only. Payment rechecks the tip,
+        // mempool revision and funding coin before signing.
+        if (firstBlockDeposit) return NullUniValue;
         if (reuse && !changed && start <= target) {
             Send(WRITE_CURSOR, binding);
             snapshot.cursor.assign(call.output, call.output + call.length);
@@ -823,7 +831,7 @@ public:
         } else if (op == 3) {
             payout = GetScriptForDestination(DecodeDestination(destination));
             if (!payout.IsPayToPublicKeyHash())
-                throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Expected an isolated testnet P2PKH payout address");
+                throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Expected a P2PKH payout address on the selected network");
             std::array<unsigned char, 32> digest;
             CSHA256().Write(payout.data(), payout.size()).Finalize(digest.data());
             descriptor.insert(descriptor.end(), digest.begin(), digest.end());

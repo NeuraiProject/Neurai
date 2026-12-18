@@ -8,9 +8,15 @@ namespace seldon_ipa {
 #ifndef ENABLE_SELDON
 #error "Use the dedicated Seldon v1 build"
 #endif
+#ifdef ENABLE_SELDON_LAB
 extern "C" int neurai_seldon_isolated_testnet();
 // The Rust adapter's build check is independent of the public protocol version.
 constexpr int LAB_ABI = 3;
+#else
+extern "C" int neurai_seldon_public_network();
+constexpr int PUBLIC_ABI = 1;
+constexpr char PUBLIC_PROFILE[] = "f73c7cb9dd489949ec009b174446a114ef0baae13654684758b68378dbef5976";
+#endif
 constexpr int PROTOCOL_VERSION = 1;
 
 // Wire and address identifiers are stable for Seldon v1.

@@ -45,7 +45,8 @@ static int AppInitRawTx(int argc, char* argv[])
 
     // Check for -testnet or -regtest parameter (GetParams() calls are only valid after this clause)
     try {
-        SelectParams(ChainNameFromCommandLine());
+        // Use the same genesis and hash selection as neuraid and Qt.
+        SelectParams(ChainNameFromCommandLine(), true);
     } catch (const std::exception& e) {
         fprintf(stderr, "Error: %s\n", e.what());
         return EXIT_FAILURE;

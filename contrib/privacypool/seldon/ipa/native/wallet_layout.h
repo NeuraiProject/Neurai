@@ -7,11 +7,21 @@
 #include <util.h>
 
 namespace seldon_wallet {
-inline bool IsolatedWallet()
+inline bool WalletEnabled()
 {
     return gArgs.GetBoolArg("-seldonwallet", false) &&
-           GetParams().NetworkIDString() == CBaseChainParams::TESTNET &&
-           !gArgs.GetArg("-seldonprofile", "").empty();
+           GetParams().GetConsensus().nSeldonHeight != Consensus::NO_ACTIVATION_HEIGHT;
+}
+
+// Public wallets retain the standard application ID, backup, recovery
+// and encryption paths, even when Seldon RPCs are enabled.
+inline bool IsolatedWallet()
+{
+#ifdef ENABLE_SELDON_LAB
+    return WalletEnabled();
+#else
+    return false;
+#endif
 }
 } // namespace seldon_wallet
 #endif

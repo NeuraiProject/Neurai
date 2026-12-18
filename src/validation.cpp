@@ -8221,12 +8221,19 @@ bool IsBlockTimeReductionActive(int nHeight, const Consensus::Params& params)
     return params.IsBlockTimeReductionActive(nHeight);
 }
 
-bool IsBlockTimeReductionActiveOnTip()
+bool IsForkPeerFloorActive()
 {
     LOCK(cs_main);
     const CBlockIndex* tip = chainActive.Tip();
     if (!tip) return false;
-    return IsBlockTimeReductionActive(tip->nHeight, GetParams().GetConsensus());
+    const auto& chain = GetParams();
+    const auto& consensus = chain.GetConsensus();
+    // Public testnet already enforces NIP-028. Keep old peers until the
+    // separate Seldon boundary, including after a rollback below it.
+    if (chain.NetworkIDString() == CBaseChainParams::TESTNET &&
+        consensus.nSeldonHeight != Consensus::NO_ACTIVATION_HEIGHT)
+        return consensus.IsSeldonActive(tip->nHeight);
+    return IsBlockTimeReductionActive(tip->nHeight, consensus);
 }
 
 int64_t GetEffectivePowTargetSpacing(int nHeight, const Consensus::Params& params)

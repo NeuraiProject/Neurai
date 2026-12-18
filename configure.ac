@@ -121,6 +121,27 @@ AC_ARG_ENABLE([wallet],
   [enable_wallet=$enableval],
   [enable_wallet=yes])
 
+AC_ARG_VAR([SELDON_ARCHIVE], [absolute path to the target public Seldon v1 archive for release builds])
+AC_ARG_WITH([seldon],
+  [AS_HELP_STRING([--with-seldon=FILE], [link the public Seldon v1 verifier (absolute path to libneurai_seldon.a)])],
+  [], [with_seldon=${SELDON_ARCHIVE:-no}])
+SELDON_ARCHIVE=
+SELDON_LIBS=
+AS_IF([test "x$with_seldon" != xno], [
+  AS_CASE([$with_seldon], [/*], [], [AC_MSG_ERROR([--with-seldon expects an absolute archive path])])
+  AS_IF([test ! -f "$with_seldon"], [AC_MSG_ERROR([Seldon verifier archive not found])])
+  SELDON_ARCHIVE="$with_seldon"
+  SELDON_LIBS="$SELDON_ARCHIVE"
+  dnl Rust 1.97 staticlib dependencies follow the archive on the link line.
+  case $host_os in
+    mingw*) SELDON_LIBS="$SELDON_LIBS -lbcrypt -ladvapi32 -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp" ;;
+    darwin*) SELDON_LIBS="$SELDON_LIBS -liconv -lSystem -lm" ;;
+    linux*) SELDON_LIBS="$SELDON_LIBS -lm -lrt -lpthread -lutil -ldl" ;;
+  esac
+])
+AC_SUBST([SELDON_LIBS])
+AM_CONDITIONAL([USE_SELDON], [test "x$with_seldon" != xno])
+
 AC_ARG_WITH([sqlite],
   [AS_HELP_STRING([--with-sqlite], [enable optional SQLite wallet storage on POSIX (default no)])],
   [], [with_sqlite=no])

@@ -10,7 +10,7 @@ bool CWallet::SyncSQLiteDeposits(const CBlock& block, const CBlockIndex* index)
 {
     AssertLockHeld(cs_main);
     AssertLockHeld(cs_wallet);
-    if (!index || !dbw->sqlite || !seldon_wallet::IsolatedWallet() || block.vtx.size() < 2 ||
+    if (!index || !dbw->sqlite || !seldon_wallet::WalletEnabled() || block.vtx.size() < 2 ||
         !block.vtx.front()->IsCoinBase()) return false;
     for (size_t i = 1; i < block.vtx.size(); ++i) {
         if (!seldon_wallet::Eligible(*block.vtx[i])) return false;

@@ -60,12 +60,12 @@ inline bool CheckHistory(CValidationState& state, const CBlockIndex* parent, con
 
 inline bool CheckBlock(CValidationState& state, const CBlockIndex* index, const CBlock& block, const CCoinsViewCache& view, Update& update)
 {
+    if (!Enabled(index->nHeight)) return true;
     try {
         if (!ConfigMatches(*pblocktree)) return state.Error("seldon-configuration-mismatch");
     } catch (const dbwrapper_error& e) {
         return ReadError(state, e);
     }
-    if (!Enabled(index->nHeight)) return true;
     Frame candidate;
     if (!Settings().valid() || !candidate.AddBlock(block, &view))
         return state.Invalid(false, REJECT_INVALID, "bad-seldon-format");

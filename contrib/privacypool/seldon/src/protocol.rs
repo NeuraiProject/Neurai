@@ -5,6 +5,9 @@
 mod circuit {
     pub(crate) use pasta_curves::vesta::Scalar as NoteField;
     use NoteField as F;
+    #[cfg(feature = "public-network")]
+    const NOTE_DOMAIN: &[u8] = b"Neurai/Seldon/XNA/v1";
+    #[cfg(not(feature = "public-network"))]
     const NOTE_DOMAIN: &[u8] = b"Neurai/Seldon/lab/testnet/XNA/v1";
     include!("../core/src/notes.rs");
 
@@ -22,6 +25,9 @@ mod delivery {
         pub(crate) const ADDRESS_LEN: usize = PREFIX.len() + 2 * WIDTH;
         // A new address family separates Seldon from earlier lab recipients.
         // Keep this domain stable across compatible verifier updates.
+        #[cfg(feature = "public-network")]
+        const ADDRESS_DOMAIN: &[u8] = b"Neurai/Seldon/public/address/v1";
+        #[cfg(not(feature = "public-network"))]
         const ADDRESS_DOMAIN: &[u8] = b"Neurai/Seldon/address/v1";
         const WALLET_DOMAIN: &[u8] = b"Neurai/Seldon/wallet/v1";
         include!("../ipa/src/address_codec.rs");

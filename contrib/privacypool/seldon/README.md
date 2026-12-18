@@ -2,17 +2,33 @@
 
 Seldon is the Neurai privacy protocol. Version 1 combines Pasta curves, Halo2 IPA with Zakura, a shared Priority scheduler and ML-KEM-768 for note delivery. The node derives its verification keys locally and checks the configured fingerprint. ML-KEM protects note delivery. The proof system and transaction authorization have separate security assumptions.
 
-This implementation is experimental and awaits independent review. Use disposable funds and a fresh data directory. The ordinary Neurai build excludes Seldon. Public testnet and mainnet activation schedules are unchanged. The isolated build provides RPC access only.
+This implementation is experimental and awaits independent review. Public testnet and mainnet have no scheduled Seldon height. Use disposable funds for rehearsals. See the [activation and upgrade guide](../../../doc/seldon-deployment.md).
 
 ## Protocol identity
 
-Positronic schedules the network upgrade. Seldon has its own protocol version. Run `neurai-cli -testnet -datadir="$DATADIR" getseldonstate` against the isolated node. Check `protocol` (`Seldon`), `version` (`1`) and `profile` before using a wallet or reader. The version describes the protocol independently of the Cargo package release and the verifier fingerprint.
+Positronic schedules the network upgrade. Seldon has its own protocol version. Run `neurai-cli -testnet -datadir="$DATADIR" getseldonstate` against a configured testnet node. Check `protocol` (`Seldon`), `version` (`1`) and `profile` before using a wallet or reader. The version describes the protocol independently of the Cargo package release and the verifier fingerprint.
 
 | Version | Carrier | Address prefix and family | State | Lab network magic |
 |---|---|---|---|---|
 | 1 | `SLD1` | `xsel` and `SLA1` | `SLS1` | `53 4c 44 81` |
 
 Start with a fresh lab directory and wallet. Issue new private addresses. Previous pool addresses, proofs, index entries and wallet records are incompatible. Keep old software and backups separately. A rescan cannot convert old notes. The activation height and ordinary transparent history are independent of this naming change.
+
+## Build for public network parameters
+
+Use a fresh build tree with the [normal dependencies](../../../doc/build-unix.md) and Rust 1.97. From the repository root, build the locked Rust library for the same target as the node. The following example uses the portable profile.
+
+```sh
+pool=contrib/privacypool/seldon
+cargo build --manifest-path "$pool/Cargo.toml" --locked --release --lib --features public-network
+./autogen.sh
+./configure --with-seldon="$PWD/$pool/target/release/libneurai_seldon.a"
+make -C src neuraid neurai-cli neurai-tx
+```
+
+The public fingerprint is `f73c7cb9dd489949ec009b174446a114ef0baae13654684758b68378dbef5976`. Public and lab builds have different verifier, note and receiving address domains. Public addresses also bind to the chain genesis. Never send between the two profiles, even on chains with the same genesis. Keep separate data directories.
+
+The verifier runs independently of the wallet. Enable wallet operations with `-seldonwallet=1` on a scheduled network. Use Berkeley DB by default or configure optional SQLite on supported POSIX targets. Public Seldon wallets retain each backend's normal storage, backup and key encryption behavior. No dedicated Qt pool page is included.
 
 ## Build the isolated node
 
@@ -27,7 +43,7 @@ Omit `--features asm` for the portable Rust build. If Cargo uses a custom target
 
 Berkeley DB is the default. Use the [ordinary SQLite build option](../../../doc/build-unix.md#optional-sqlite-wallet-storage) or append `SQLITE_SRC=/absolute/path/to/amalgamation` to the lab make command in a fresh tree. Choose one method. That directory must contain `sqlite3.c` and `sqlite3.h` from SQLite 3.51.3 or later. Run with `-walletdb=sqlite -wallet=private.sqlite` for one explicit SQLite wallet. The isolated wallet retains its own SQLite application ID (`0x534c4431`). The isolated SQLite options are `-seldonsqlitebatch`, `-seldonsqlitebackup` and `-seldonsqliteencrypt`. Each defaults to zero. Wallet key encryption leaves transaction history readable. Preserve backups and keep each wallet on its original backend. There is no automatic conversion from another database or earlier pool.
 
-## Network and activation
+## Isolated network and activation
 
 The isolated network uses the testnet genesis, distinct wire magic, the `testnet-seldon-v1-lab` directory and ports 29204 for peers and 29205 for RPC. Use a network namespace with only loopback available. Set `HEIGHT` to the agreed positive Positronic activation height and `DATADIR` to an empty directory.
 
@@ -45,7 +61,9 @@ Every Poseidon hash in the pool uses the strengthened parameters of the Neptune 
 
 ## Seldon v1 wire format
 
-The verifier fingerprint covers the circuits. Readers also need the correct wire rules and network configuration. The profile above is specific to the isolated lab.
+The verifier fingerprint covers the circuits. Readers also need the correct wire rules and network configuration. The fingerprint passed to `-seldonprofile` above applies only to the isolated lab.
+
+The public protocol reserves the `SLD1` marker at activation. The isolated lab also rejects nine retired deposit markers. On public networks those older prefixes follow the ordinary `OP_RETURN` rules and never credit the pool. Use the private wallet RPCs to create deposits.
 
 Block readers must preserve all input-bearing versions including `0x31444c53`. A private spend uses the following wire layout.
 
@@ -65,9 +83,11 @@ Include the prefix and empty input count in both transaction hashes. Option 4 ca
 
 Each deposit has its own confirmed funding outpoint. Block validation checks the parent state, identifiers, proofs and monetary totals. The work budget is 256 units per block. A deposit costs one unit, a transfer, split or withdrawal costs five, and a join costs nine. The scheduler shares up to four workers between block processing and one local proof at a time.
 
-A Seldon v1 address contains the `xsel` prefix followed by 2,592 lowercase hexadecimal characters. The `SLA1` address family depends on genesis, wallet seed and account. A compatible change of height or verifier preserves addresses. Keep the original passphrase, issued count, chain history and profile metadata with the backup. On a fresh wallet, `restoreprivateaccounts [issued_count]` restores the exact trusted count or reserves all 64 addresses if the count is unknown. Exhaustion leaves no address available for new issuance.
+A Seldon v1 address contains the `xsel` prefix followed by 2,592 lowercase hexadecimal characters. The `SLA1` address family depends on the address domain, genesis, wallet seed and account. A compatible change of height or verifier preserves addresses. Keep the original passphrase, issued count, chain history and profile metadata with the backup. On a fresh wallet, `restoreprivateaccounts [issued_count]` restores the exact trusted count or reserves all 64 addresses if the count is unknown. Exhaustion leaves no address available for new issuance.
 
-The isolated node requires unpruned blocks and rejects positive values of `-prune`. The wallet supports up to 150,000 receipts including spent notes. The incremental journal and encrypted witness segments allow recovery from verified checkpoints. Use `rescanprivatewallet check` to check saved receipts and witnesses, `start` for a full scan or `resume` to reuse verified progress. Retry a scan after a tip change. Old experimental storage and queue options are rejected. The wallet now uses paged receipts, segmented witnesses, indexed paths and a five-second queue wait.
+The index becomes bound to the activation height and verifier with the first checkpoint. Reindexing before activation leaves the schedule changeable while no records exist. A rollback preserves the binding. See the [migration guide](../../../doc/seldon-deployment.md) for recovery.
+
+Validators can prune blocks with `-seldonwallet=0`. Private wallet operations require `-prune=0` and complete block history. The wallet supports up to 150,000 receipts including spent notes. The incremental journal and encrypted witness segments allow recovery from verified checkpoints. Use `rescanprivatewallet check` to check saved receipts and witnesses, `start` for a full scan or `resume` to reuse verified progress. Retry a scan after a tip change. Old experimental storage and queue options are rejected. The wallet now uses paged receipts, segmented witnesses, indexed paths and a five-second queue wait.
 
 Before upgrading, keep an offline backup. Some older wallets lack witness metadata or parity. If `rescanprivatewallet check` reports an incomplete check without damaged pages, run `rescanprivatewallet start` with the full block history, then repeat `check`. Stop if it still fails, the balance differs or the wallet reports damage. Never treat a successful balance read as a completed integrity check.
 

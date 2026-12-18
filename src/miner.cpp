@@ -329,9 +329,14 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
     const uint64_t nMaxAssetAuthWork = GetMaxBlockAssetAuthWork(nHeight, chainparams.GetConsensus());
     for (const CTxMemPool::txiter it : package) {
 #ifdef ENABLE_SELDON
-        seldon::Bytes row;
-        if (!seldon::Row(it->GetTx(), row)) return false;
-        if (!row.empty() && (seldon::RecheckIncomplete() || !seldon::Enabled(nHeight) || !privacy.Add(row, true, true))) return false;
+        // An unscheduled network has no reserved OP_RETURN prefix. After a
+        // rollback, keep pending deposits out of pre-activation templates.
+        if (seldon::Configured()) {
+            seldon::Bytes row;
+            if (!seldon::Row(it->GetTx(), row)) return false;
+            if (!row.empty() && (!seldon::Enabled(nHeight) || seldon::RecheckIncomplete() || !privacy.Add(row, true, true)))
+                return false;
+        }
 #endif
         if (chainparams.GetConsensus().IsPoseidonWorkActive(nHeight)) {
             if (it->GetPoseidonWork() > nMaxPoseidonWork - poseidonWork) return false;
@@ -379,7 +384,7 @@ void BlockAssembler::AddToBlock(CTxMemPool::txiter iter)
     nBlockAssetAuthWork += iter->GetAssetAuthWork();
 #ifdef ENABLE_SELDON
     seldon::Bytes row;
-    if (seldon::Row(iter->GetTx(), row) && !row.empty())
+    if (seldon::Enabled(nHeight) && seldon::Row(iter->GetTx(), row) && !row.empty())
         nBlockSeldonWork += seldon::UNITS[row.front()];
 #endif
     nFees += iter->GetFee();
@@ -470,7 +475,7 @@ void BlockAssembler::addPackageTxs(int &nPackagesSelected, int &nDescendantsUpda
     CTxMemPool::setEntries failedTx;
 
 #ifdef ENABLE_SELDON
-    // Use local entry height only for mining on the isolated network.
+    // Entry age is local mining policy, independent of consensus.
     // The existing fee floor, ancestor checks and block validation still apply.
     const bool useAge = gArgs.GetBoolArg("-seldonminingage", false);
     std::vector<CTxMemPool::txiter> waiting;

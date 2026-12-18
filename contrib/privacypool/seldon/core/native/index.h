@@ -91,8 +91,8 @@ struct Exact {
 
 inline bool ConfigMatches(const CBlockTreeDB& db)
 {
-    if (!LabNetwork()) return true;
-    if (Configured() && !Settings().valid()) return false;
+    if (!Configured()) return !db.Exists(CONFIG);
+    if (!Settings().valid()) return false;
     if (!db.Exists(CONFIG)) return true;
     Exact<uint256> stored;
     return Settings().valid() && db.Read(CONFIG, stored) && stored.value == Fingerprint();
@@ -366,7 +366,7 @@ inline bool CheckTip(const CBlockIndex* tip) try
 {
     LOCK(cs_main);
     if (!ConfigMatches(*pblocktree)) return error("Seldon v1 configuration does not match the indexed chain");
-    if (!LabNetwork()) return true;
+    if (!Configured()) return true;
     // Restoration runs with cs_main held. Discard the old lookup first so
     // rebuilding never keeps two full lookup structures resident together.
     Verified() = VerifiedIndex();

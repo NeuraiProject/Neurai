@@ -69,8 +69,8 @@ std::string GetWalletHelpString(bool showDebug)
         strUsage += HelpMessageGroup(_("Wallet debugging/testing options:"));
 
 #ifdef ENABLE_SELDON
-        strUsage += HelpMessageOpt("-seldonwallet=<n>", "Enable the isolated Seldon v1 wallet (default 0).");
-#ifdef ENABLE_WALLET_SQLITE
+        strUsage += HelpMessageOpt("-seldonwallet=<n>", "Enable Seldon v1 wallet operations (default 0).");
+#if defined(ENABLE_WALLET_SQLITE) && defined(ENABLE_SELDON_LAB)
         strUsage += HelpMessageOpt("-seldonsqlitebatch=<n>", "Group eligible Seldon v1 deposit writes in one SQLite transaction per block (isolated network only, 0 or 1, default: 0)");
         strUsage += HelpMessageOpt("-seldonsqlitebackup=<n>", "Allow isolated network SQLite backup from a pinned snapshot (0 or 1, default: 0)");
         strUsage += HelpMessageOpt("-seldonsqliteencrypt=<n>", "Allow experimental isolated network SQLite BIP44 key encryption (0 or 1, default: 0)");

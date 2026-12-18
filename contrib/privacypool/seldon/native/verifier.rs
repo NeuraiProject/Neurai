@@ -1,5 +1,5 @@
 // Copyright (c) 2026 The Neurai developers. Distributed under the MIT license.
-// Only linked in the dedicated, isolated Seldon v1 node builds.
+// Public and isolated adapters have distinct link symbols and verifier domains.
 include!("../src/protocol.rs");
 
 #[path = "../src/priority.rs"]
@@ -14,6 +14,13 @@ const MAX_NOTES: usize = 150_000;
 const MAX_PATH_LEAVES: u64 = 1_000_000;
 const LEGACY_PATH_LEAVES: u64 = 200_000;
 
+#[cfg(feature = "public-network")]
+#[no_mangle]
+pub extern "C" fn neurai_seldon_public_network() -> i32 {
+    1
+}
+
+#[cfg(not(feature = "public-network"))]
 #[no_mangle]
 pub extern "C" fn neurai_seldon_isolated_testnet() -> i32 {
     3

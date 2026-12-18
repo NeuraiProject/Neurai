@@ -809,9 +809,9 @@ bool IsRestrictedActive(unsigned int nBlockNumber);
  *  not opt in (mainnet, regtest by default). */
 bool IsBlockTimeReductionActive(int nHeight, const Consensus::Params& params);
 
-/** NIP-028: same, but read from the current chainActive tip. Takes
- *  cs_main. Used by the per-peer SendMessages runtime gate. */
-bool IsBlockTimeReductionActiveOnTip();
+/** Check the network-specific peer upgrade boundary at the active tip.
+ *  Takes cs_main. Used at handshake and by SendMessages. */
+bool IsForkPeerFloorActive();
 
 /** NIP-028: effective PoW target spacing at nHeight on the given
  *  chain. Returns nPowTargetSpacingPost at and after activation,

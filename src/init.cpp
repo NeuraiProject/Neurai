@@ -687,10 +687,12 @@ std::string HelpMessage(HelpMessageMode mode)
         strUsage += HelpMessageOpt("-signatureopcodesheight=<n>", "Override CSFS/Ed25519/CHECKSIGADD/P-256 activation height (regtest-only)");
         strUsage += HelpMessageOpt("-optinfeaturesheight=<n>", "Override the activation height of the opt-in feature switches (regtest-only)");
 #ifdef ENABLE_SELDON
+#ifdef ENABLE_SELDON_LAB
         strUsage += HelpMessageOpt("-seldonlabheight=<n>", "Activate Positronic and Seldon v1 at this positive height on the isolated testnet.");
         strUsage += HelpMessageOpt("-seldonprofile=<hex>", "Require the Seldon v1 verifier fingerprint for this isolated network.");
+#endif
         strUsage += HelpMessageOpt("-seldonindexlimit=<n>", "Optional local Seldon v1 identifier cap (default: unlimited).");
-        strUsage += HelpMessageOpt("-seldonminingage=<n>", "Prefer eligible Seldon v1 payments waiting since a previous block when mining on the isolated network (0 or 1, default 0).");
+        strUsage += HelpMessageOpt("-seldonminingage=<n>", "Prefer eligible Seldon v1 payments waiting since a previous block when mining (0 or 1, default 0).");
         strUsage += HelpMessageOpt("-seldonrecheck=<n>", "Recheck pending Seldon v1 deposits on tip changes (0 full, 1 reuse exact proofs, 2 compare both, default 0).");
 #endif
         strUsage += HelpMessageOpt("-blocktimereductionheight=<n>", "Schedule the NIP-028 block-time reduction (60s -> 30s, halved subsidy) at this height (regtest-only)");
@@ -1206,23 +1208,29 @@ bool AppInitParameterInteraction()
         if (gArgs.IsArgSet(flag))
             return InitError(std::string("Retired pool option, remove ") + flag);
     }
-    if (!seldon::LabNetwork() || !seldon::Configured() || !seldon::Settings().valid() || seldon::ActivationHeight() < 1 ||
+#ifdef ENABLE_SELDON_LAB
+    int32_t labHeight = 0;
+    if (chainparams.NetworkIDString() != CBaseChainParams::TESTNET ||
+        !ParseInt32(gArgs.GetArg("-seldonlabheight", ""), &labHeight) ||
+        labHeight < 1 || labHeight == Consensus::NO_ACTIVATION_HEIGHT || !seldon::Settings().valid() ||
         gArgs.GetArgs("-connect") != std::vector<std::string>{"0"} ||
         gArgs.GetBoolArg("-dnsseed", true) || gArgs.GetBoolArg("-discover", true) ||
         gArgs.IsArgSet("-addnode") || gArgs.IsArgSet("-seednode") || gArgs.IsArgSet("-whitebind") ||
         (gArgs.GetBoolArg("-listen", true) && gArgs.GetArgs("-bind") != std::vector<std::string>{"127.0.0.1"}))
         return InitError("Seldon v1 isolated testnet requires -testnet, an explicit -seldonlabheight and -seldonprofile, "
                          "-connect=0 -dnsseed=0 -discover=0 and loopback binding or -listen=0");
-    if (gArgs.GetArg("-prune", 0) > 0)
-        return InitError("Seldon v1 requires unpruned block history for payment reconciliation. Use -prune=0");
+    if (seldon_ipa::neurai_seldon_isolated_testnet() != seldon_ipa::LAB_ABI)
+        return InitError("Seldon v1 testnet lab requires a matching Rust build");
+    UpdateUnifiedForkHeight(labHeight);
+#else
+    if (gArgs.IsArgSet("-seldonlabheight") || gArgs.IsArgSet("-seldonheight") || gArgs.IsArgSet("-seldonprofile"))
+        return InitError("Seldon activation and verifier are fixed by the network. Remove laboratory overrides.");
+    if (seldon_ipa::neurai_seldon_public_network() != seldon_ipa::PUBLIC_ABI)
+        return InitError("Seldon v1 requires a matching public verifier");
+#endif
     const auto miningAge = gArgs.GetArg("-seldonminingage", "0");
     if (miningAge != "0" && miningAge != "1")
         return InitError("-seldonminingage must be 0 or 1");
-    // The closed Seldon v1 chain rehearses all Positronic rules at one height.
-    // Never override the public testnet or Mainnet schedules.
-    if (seldon_ipa::neurai_seldon_isolated_testnet() != seldon_ipa::LAB_ABI)
-        return InitError("Seldon v1 testnet lab requires a matching Rust build");
-    UpdateUnifiedForkHeight(seldon::ActivationHeight());
 #endif
     // ********************************************************* Step 2: parameter interactions
 
@@ -1641,8 +1649,16 @@ bool AppInitParameterInteraction()
     const auto recheck = gArgs.GetArg("-seldonrecheck", "0");
     if (recheck != "0" && recheck != "1" && recheck != "2")
         return InitError("Invalid -seldonrecheck value, expected 0, 1 or 2");
-    if (GetParams().GetConsensus().nOptInFeaturesHeight != seldon::ActivationHeight())
+    // Validation uses the block index. Wallet scans and payment recovery
+    // also need the historical block bodies.
+    if (fPruneMode && gArgs.GetBoolArg("-seldonwallet", false))
+        return InitError("The Seldon v1 wallet requires unpruned block history. Use -prune=0 or -seldonwallet=0.");
+    if (gArgs.GetBoolArg("-seldonwallet", false) && !seldon::Configured())
+        return InitError("Seldon v1 has no activation height on this network");
+#ifdef ENABLE_SELDON_LAB
+    if (GetParams().GetConsensus().nOptInFeaturesHeight != labHeight || seldon::ActivationHeight() != labHeight)
         return InitError("Seldon v1 lab height must match Positronic");
+#endif
 #endif
 
     if (gArgs.IsArgSet("-blocktimereductionheight")) {
@@ -2044,6 +2060,7 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
         // (below). An explicit flag, not an empty error string, so an unrelated future
         // break is never silently treated as a retry.
         bool fRebuildChainState = false;
+        bool fullReindexRequired = false;
         std::string strLoadError;
 
         uiInterface.InitMessage(_("Loading block index..."));
@@ -2052,8 +2069,10 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
         do {
             try {
 #ifdef ENABLE_SELDON
-                if (fWipeDerivedState && !seldon::CheckBeforeRebuild(nBlockTreeDBCache, dbMaxFileSize))
-                    return InitError(_("Error initializing block database"));
+                if (fWipeDerivedState) {
+                    const auto profileError = seldon::CheckBeforeRebuild(nBlockTreeDBCache, dbMaxFileSize);
+                    if (!profileError.empty()) return InitError(profileError);
+                }
 #endif
                 UnloadBlockIndex();
                 delete pcoinsTip;
@@ -2180,45 +2199,47 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     strLoadError = _("Error loading block database");
                     break;
                 }
-#ifdef ENABLE_SELDON
-                // An empty coins database can skip LoadChainTip during recovery.
-                if (!seldon::CheckImportProfile()) {
-                    strLoadError = _("Error initializing block database");
-                    break;
-                }
-#endif
-
                 // If the loaded chain has a wrong genesis, bail out immediately
                 // (we're likely using a testnet datadir, or the other way around).
                 if (!mapBlockIndex.empty() && mapBlockIndex.count(chainparams.GetConsensus().hashGenesisBlock) == 0)
                     return InitError(_("Incorrect or no genesis block found. Wrong datadir for network?"));
+#ifdef ENABLE_SELDON
+                // A profile mismatch must never trigger the generic rebuild prompt.
+                const auto profileError = seldon::CheckImportProfile();
+                if (!profileError.empty()) return InitError(profileError);
+#endif
 
                 // Check for changed -txindex state
                 if (fTxIndex != gArgs.GetBoolArg("-txindex", DEFAULT_TXINDEX)) {
+                    fullReindexRequired = true;
                     strLoadError = _("You need to rebuild the database using -reindex to change -txindex");
                     break;
                 }
 
                 // Check for changed -addressindex state
                 if (fAddressIndex != gArgs.GetBoolArg("-addressindex", DEFAULT_ADDRESSINDEX)) {
+                    fullReindexRequired = true;
                     strLoadError = _("You need to rebuild the database using -reindex to change -addressindex");
                     break;
                 }
 
                 // Check for changed -spentindex state
                 if (fSpentIndex != gArgs.GetBoolArg("-spentindex", DEFAULT_SPENTINDEX)) {
+                    fullReindexRequired = true;
                     strLoadError = _("You need to rebuild the database using -reindex to change -spentindex");
                     break;
                 }
 
                 // Check for changed -timestampindex state
                 if (fTimestampIndex != gArgs.GetBoolArg("-timestampindex", DEFAULT_TIMESTAMPINDEX)) {
+                    fullReindexRequired = true;
                     strLoadError = _("You need to rebuild the database using -reindex to change -timestampindex");
                     break;
                 }
 
                 // Check for changed -pubkeyindex state
                 if (fPubKeyIndex != gArgs.GetBoolArg("-pubkeyindex", DEFAULT_PUBKEYINDEX)) {
+                    fullReindexRequired = true;
                     strLoadError = _("You need to rebuild the database using -reindex to change -pubkeyindex");
                     break;
                 }
@@ -2227,7 +2248,8 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     int destinationIndexSchemaVersion = 0;
                     if (!pblocktree->ReadIntFlag(DESTINATION_INDEX_SCHEMA_FLAG, destinationIndexSchemaVersion) ||
                         destinationIndexSchemaVersion != DESTINATION_INDEX_SCHEMA_VERSION) {
-                        strLoadError = _("This testnet build changes the internal address, spent, and pubkey index format for full PQ support. Rebuild the indexes using -reindex.");
+                        fullReindexRequired = true;
+                        strLoadError = _("The address, spent and public key indexes use a new format for post-quantum destinations. Rebuild the indexes using -reindex");
                         break;
                     }
                 }
@@ -2254,6 +2276,7 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                 // Check for changed -prune state.  What we are concerned about is a user who has pruned blocks
                 // in the past, but is now trying to run unpruned.
                 if (fHavePruned && !fPruneMode) {
+                    fullReindexRequired = true;
                     strLoadError = _("You need to rebuild the database using -reindex to go back to unpruned mode.  This will redownload the entire blockchain");
                     break;
                 }
@@ -2418,7 +2441,8 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
             if (!fReset) {
                 bool fRet = uiInterface.ThreadSafeQuestion(
                     strLoadError + ".\n\n" + _("Do you want to rebuild the block database now?"),
-                    strLoadError + ".\nPlease restart with -reindex or -reindex-chainstate to recover.",
+                    fullReindexRequired ? strLoadError + "." :
+                        strLoadError + ".\nPlease restart with -reindex or -reindex-chainstate to recover.",
                     "", CClientUIInterface::MSG_ERROR | CClientUIInterface::BTN_ABORT);
                 if (fRet) {
                     fReindex = true;

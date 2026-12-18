@@ -2235,12 +2235,9 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
             return false;
         }
 
-        // NIP-028: once the local tip has reached the block-time-reduction
-        // activation height (the fork height on mainnet, block 10 on the
-        // reset testnet), peers below the fork version are dropped at
-        // handshake. Inert before the activation height.
-        if (IsBlockTimeReductionActiveOnTip() && nVersion < chainparams.ForkMinPeerProtocolVersion()) {
-            LogPrintf("peer=%d using obsolete version %i; disconnecting because peer isn't signalling protocol version for NIP-028 (block-time reduction)\n", pfrom->GetId(), nVersion);
+        // Public testnet schedules Seldon later than its block-time change.
+        if (IsForkPeerFloorActive() && nVersion < chainparams.ForkMinPeerProtocolVersion()) {
+            LogPrintf("peer=%d using obsolete version %i; disconnecting at handshake below the active fork version\n", pfrom->GetId(), nVersion);
             connman->PushMessage(pfrom, CNetMsgMaker(INIT_PROTO_VERSION).Make(NetMsgType::REJECT, strCommand, REJECT_OBSOLETE,
                                                                               strprintf("Version must be %d or greater", chainparams.ForkMinPeerProtocolVersion())));
             pfrom->fDisconnect = true;
@@ -3743,17 +3740,11 @@ bool PeerLogicValidation::SendMessages(CNode* pto, std::atomic<bool>& interruptM
         if (!pto->fSuccessfullyConnected || pto->fDisconnect)
             return true;
 
-        // NIP-028 v5: once the local tip has reached the block-time-reduction
-        // activation height, evict any peer that connected before activation
-        // (and is therefore signalling a pre-NIP-028 protocol version). This
-        // complements the handshake-time gate added in ProcessMessage(VERSION),
-        // which only catches new connections.
-        // Cost: one short cs_main acquisition + integer compare per peer per
-        // tick. Inert before the activation height.
-        if (IsBlockTimeReductionActiveOnTip() &&
+        // Apply the same tip-dependent floor to already connected peers.
+        if (IsForkPeerFloorActive() &&
             pto->nVersion != 0 &&
             pto->nVersion < GetParams().ForkMinPeerProtocolVersion()) {
-            LogPrintf("peer=%d using obsolete version %i; disconnecting post-activation per NIP-028\n",
+            LogPrintf("peer=%d using obsolete version %i; disconnecting post-activation below the active fork version\n",
                       pto->GetId(), pto->nVersion.load());
             pto->fDisconnect = true;
             return true;
