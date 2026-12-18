@@ -4883,10 +4883,8 @@ static bool ActivateBestChainStep(CValidationState& state, const CChainParams& c
                     fContinue = false;
                     break;
                 } else {
-                    // A system error occurred (disk space, database error, ...).
-                    // Make the mempool consistent with the current tip, just in case
-                    // any observers try to use it before shutdown.
-                    UpdateMempoolForReorg(disconnectpool, false);
+                    // Without an active tip there is no mempool state to reconcile.
+                    if (chainActive.Tip()) UpdateMempoolForReorg(disconnectpool, false);
                     return false;
                 }
             } else {

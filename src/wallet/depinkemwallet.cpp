@@ -11,6 +11,7 @@
 #include "depinecies.h"
 #include "depinkem.h"
 #include "depinkemindex.h"
+#include "depinmsgpool.h"
 #include "net.h"
 #include "policy/feerate.h"
 #include "policy/fees.h"
@@ -44,8 +45,10 @@ DepinRecipient Owner(const std::string& address)
 
 void RequireIndex()
 {
+    if (!fPubKeyIndex)
+        throw JSONRPCError(RPC_MISC_ERROR, DepinMissingPubKeyIndexMessage("KEM index not ready."));
     if (!depinkem::IsReady())
-        throw JSONRPCError(RPC_MISC_ERROR, "KEM index not ready (the node needs -pubkeyindex)");
+        throw JSONRPCError(RPC_MISC_ERROR, "KEM index not ready");
 }
 
 /** The state of the address in the wallet and on chain (cs_main and cs_wallet held, unlocked) */

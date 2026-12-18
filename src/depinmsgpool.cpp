@@ -189,6 +189,14 @@ bool IsValidDepinMessagingToken(const std::string& token, std::string& error)
     return true;
 }
 
+std::string DepinMissingPubKeyIndexMessage(std::string message)
+{
+    // Keep each RPC's existing error prefix and share the recovery instructions.
+    message += " Restart with -pubkeyindex and -reindex.";
+    if (fPruneMode) message += " This may require downloading the entire blockchain.";
+    return message;
+}
+
 bool CDepinMsgPool::Initialize(const std::string& token, unsigned int maxRecipients,
                                unsigned int maxMessageSize, unsigned int messageExpiryHours, unsigned int maxPoolSizeMB) {
     LOCK(cs_depinmsgpool);
@@ -202,8 +210,7 @@ bool CDepinMsgPool::Initialize(const std::string& token, unsigned int maxRecipie
 
     // Verify that -pubkeyindex is enabled (REQUIRED for encryption)
     if (!fPubKeyIndex) {
-        LogPrintf("ERROR: DePIN messaging requires -pubkeyindex to be enabled. "
-                  "Please restart with -pubkeyindex and -reindex-chainstate\n");
+        LogPrintf("ERROR: DePIN messaging: %s\n", DepinMissingPubKeyIndexMessage());
         return false;
     }
 
@@ -972,7 +979,7 @@ bool CDepinMsgPool::GetSections(std::vector<std::string>& sections, std::string&
  */
 bool CheckAddressHasPublicKey(const std::string& address, CPubKey& pubkey, std::string& error) {
     if (!fPubKeyIndex) {
-        error = "Public key index is required but not enabled. Use -pubkeyindex";
+        error = DepinMissingPubKeyIndexMessage();
         return false;
     }
 
@@ -1242,7 +1249,7 @@ std::vector<std::string> GetTokenHolders(const std::string& token, unsigned int 
 
     // REQUIRES -pubkeyindex for encryption
     if (!fPubKeyIndex) {
-        error = "Public key index is required but not enabled. Use -pubkeyindex";
+        error = DepinMissingPubKeyIndexMessage();
         return std::vector<std::string>();
     }
 
@@ -1415,7 +1422,7 @@ bool GetDepinAncestorRecipients(const std::string& token,
         return false;
     }
     if (!fPubKeyIndex) {
-        error = "Public key index is required but not enabled. Restart with -pubkeyindex and -reindex-chainstate";
+        error = DepinMissingPubKeyIndexMessage();
         return false;
     }
     if (!passetsdb) {

@@ -22,6 +22,7 @@
 #include "txdb.h"
 #include "pubkeyindex.h"
 #include "depinkemindex.h"
+#include "depinmsgpool.h"
 #ifdef ENABLE_WALLET
 #include "wallet/rpcwallet.h"
 #include "wallet/wallet.h"
@@ -1398,7 +1399,7 @@ UniValue getpubkey(const JSONRPCRequest& request)
         );
 
     if (!fPubKeyIndex) {
-        throw JSONRPCError(RPC_MISC_ERROR, "Pubkey index not enabled. Run with -pubkeyindex");
+        throw JSONRPCError(RPC_MISC_ERROR, DepinMissingPubKeyIndexMessage("Pubkey index not enabled."));
     }
 
     std::string strAddress = request.params[0].get_str();

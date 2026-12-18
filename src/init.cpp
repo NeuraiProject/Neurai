@@ -2598,6 +2598,7 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
 #ifndef ENABLE_WALLET
         return std::string(_("DePIN service requires a wallet-enabled build"));
 #else
+        if (!fPubKeyIndex) return DepinMissingPubKeyIndexMessage();
         {
             std::string poolKeyError;
             CWallet* serviceWallet = SelectDepinServiceWallet(gArgs.GetArg("-depinwallet", ""), poolKeyError);
@@ -2606,7 +2607,7 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
             }
             if (IsDepinPQMode()) {
                 if (!depinkem::IsReady()) {
-                    return std::string(_("DePIN service: the PQ mode needs the index of reception keys (-pubkeyindex)"));
+                    return std::string(_("DePIN service: the KEM index is not ready"));
                 }
                 if (!LoadDepinPoolIdentityPQ(serviceWallet, uint32_t(gArgs.GetArg("-depinidentityslot", 0)), poolKeyError)) {
                     return std::string(strprintf(_("DePIN service: %s"), poolKeyError));

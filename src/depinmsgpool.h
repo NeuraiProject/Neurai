@@ -472,6 +472,7 @@ std::string GetDepinServiceFailure();
 void SetDepinServiceFailure(const std::string& strReason);
 /** "... is not enabled", or what failed when the service was asked for and did not start. */
 std::string DepinServiceDisabledMessage();
+std::string DepinMissingPubKeyIndexMessage(std::string message = "Public key index is required but not enabled.");
 
 bool VerifyDepinMessageSignature(const CDepinMessage& message, CPubKey* verifiedKey = nullptr);
 /** Format 4: the message signature of the sender address over

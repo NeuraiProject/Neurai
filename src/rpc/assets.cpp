@@ -35,6 +35,7 @@
 #include "wallet/wallet.h"
 #include "wallet/walletdb.h"
 #include "pubkeyindex.h"
+#include "depinmsgpool.h"
 #include "txdb.h"
 
 #ifdef ENABLE_WALLET
@@ -1385,7 +1386,7 @@ UniValue listdepinaddresses(const JSONRPCRequest &request)
     }
 
     if (!fPubKeyIndex) {
-        return "_This rpc call is not functional unless -pubkeyindex is enabled. To enable, please run the wallet with -pubkeyindex, this will require a reindex to occur";
+        return DepinMissingPubKeyIndexMessage("_This rpc call is not functional unless -pubkeyindex is enabled.");
     }
 
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() > 3 || request.params.size() < 1)

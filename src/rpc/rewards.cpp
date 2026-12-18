@@ -1731,7 +1731,7 @@ UniValue getsnapshotrecipients(const JSONRPCRequest& request) {
         );
 
     if (!fPubKeyIndex)
-        throw JSONRPCError(RPC_MISC_ERROR, "getsnapshotrecipients needs -pubkeyindex");
+        throw JSONRPCError(RPC_MISC_ERROR, DepinMissingPubKeyIndexMessage("getsnapshotrecipients needs -pubkeyindex."));
     if (!pAssetSnapshotDb)
         throw JSONRPCError(RPC_DATABASE_ERROR, REWARDS_INACTIVE_ERROR);
     const std::string asset_name = request.params[0].get_str();
