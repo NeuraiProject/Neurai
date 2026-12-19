@@ -4,6 +4,9 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "walletview.h"
+#ifdef ENABLE_SELDON
+#include "seldonpage.h"
+#endif
 
 #include "addressbookpage.h"
 #include "askpassphrasedialog.h"
@@ -322,6 +325,18 @@ void WalletView::gotoOverviewPage()
     showPage(overviewPage);
     Q_EMIT checkAssets();
 }
+
+#ifdef ENABLE_SELDON
+void WalletView::gotoSeldonPage()
+{
+    if (!walletModel || !clientModel) return;
+    if (!seldonPage) {
+        seldonPage = new SeldonPage(*walletModel, *clientModel);
+        addPage(seldonPage);
+    }
+    showPage(seldonPage);
+}
+#endif
 
 void WalletView::gotoHistoryPage()
 {

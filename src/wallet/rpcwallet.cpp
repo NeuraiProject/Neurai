@@ -140,22 +140,36 @@ static UniValue getnewprivateaddress(const JSONRPCRequest& request)
             "Returns a lowercase " SELDON_ADDRESS_PREFIX " address for testing only. Back up the wallet after issue.\n"
             "Private funds and automatic account discovery are not supported by this RPC.\n");
     }
+    return GetSeldonAddress(*wallet, std::nullopt).text;
+}
+
+SeldonAddress GetSeldonAddress(CWallet& wallet, std::optional<uint32_t> existing)
+{
     const auto scope = seldon_wallet::Scope();
     const auto& profile = seldon::Settings().Keys();
-    LOCK(wallet->cs_wallet);
-    const auto seed = seldon_wallet::Seed(*wallet);
-    uint32_t index;
+    LOCK(wallet.cs_wallet);
+    const auto seed = seldon_wallet::Seed(wallet);
+    uint32_t index, count;
     try {
-        if (!CWalletDB(wallet->GetDBHandle()).ReserveSeldonAccount(scope, index))
-            throw JSONRPCError(RPC_DATABASE_ERROR, "Seldon v1 address counter unavailable or all 64 addresses reserved");
+        CWalletDB db(wallet.GetDBHandle(), existing ? "r" : "r+");
+        if (existing) {
+            count = db.SeldonAccounts(scope);
+            index = *existing;
+            if (!count && !index) return {0, 0, {}};
+            if (index >= count) throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown Seldon v1 account");
+        } else {
+            if (!db.ReserveSeldonAccount(scope, index))
+                throw JSONRPCError(RPC_DATABASE_ERROR, "Seldon v1 address counter unavailable or all 64 addresses reserved");
+            count = index + 1;
+        }
     } catch (const std::exception&) {
-        throw JSONRPCError(RPC_DATABASE_ERROR, "Seldon v1 address counter update failed");
+        throw JSONRPCError(RPC_DATABASE_ERROR, "Seldon v1 address counter access failed");
     }
     std::array<unsigned char, seldon_ipa::ADDRESS_LEN> text;
     if (neurai_seldon_address(reinterpret_cast<const unsigned char*>(profile.data()), profile.size(),
             scope.data(), 36, seed.data(), seed.size(), index, text.data(), text.size()) != 1)
         throw JSONRPCError(RPC_WALLET_ERROR, "Seldon v1 public address derivation failed");
-    return std::string(text.begin(), text.end());
+    return {index, count, std::string(text.begin(), text.end())};
 }
 
 static uint32_t SeldonNumber(const UniValue& params, size_t index, uint32_t fallback, uint32_t maximum)

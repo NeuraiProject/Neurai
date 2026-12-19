@@ -28,7 +28,20 @@ make -C src neuraid neurai-cli neurai-tx
 
 The public fingerprint is `f73c7cb9dd489949ec009b174446a114ef0baae13654684758b68378dbef5976`. Public and lab builds have different verifier, note and receiving address domains. Public addresses also bind to the chain genesis. Never send between the two profiles, even on chains with the same genesis. Keep separate data directories.
 
-The verifier runs independently of the wallet. Enable wallet operations with `-seldonwallet=1` on a scheduled network. Use Berkeley DB by default or configure optional SQLite on supported POSIX targets. Public Seldon wallets retain each backend's normal storage, backup and key encryption behavior. No dedicated Qt pool page is included.
+The verifier runs independently of the wallet. Enable wallet operations with `-seldonwallet=1` on a scheduled network. Use Berkeley DB by default or configure optional SQLite on supported POSIX targets. Public Seldon wallets retain each backend's normal storage, backup and key encryption behavior.
+
+## Neurai-Qt wallet
+
+Configure the build above with wallet support and `--with-gui=qt6`, then run `make -C src qt/neurai-qt`. The **Seldon** tab uses the integrated node and the current wallet. It needs no separate RPC server, credentials or external proof parameters. Builds without Seldon omit the tab.
+
+On a scheduled network use a backed-up BIP39 wallet with full history and `-seldonwallet=1 -prune=0`. Wait for synchronization and for the activation block to connect. For local testing, use a fresh, disposable data directory with `-regtest -forkheight=4`. Public networks currently have no scheduled activation. Leave private wallet operations disabled there.
+
+1. Select **Refresh** to read the wallet. If restoring from seed, [recover the accounts](#validation-and-recovery) before issuing addresses. **New private address** reserves one of 64 accounts. Back up the wallet after each issue. Selecting an existing account retrieves the same address without reserving another.
+2. Use **Receive** to copy the entire private address. **Deposit** consumes a single confirmed, spendable P2PKH output and credits its value minus the selected fee. Check the funding outpoint and net credit before approving.
+3. **Private send** takes a complete Seldon address and a net XNA amount. **Withdraw** pays a public P2PKH address from an exact note. Select a recent note to calculate the payout or enter the net amount for an older note. The chosen account pays the fee. Check the account, destination and total debit before confirming.
+4. Save the transaction ID. Refresh after a block or payment to update the selected account's balances. **Receipts** shows the latest 100 receipts across all accounts, including spending transaction IDs. If a submission is interrupted, [check the saved payment](#reviewing-an-interrupted-outgoing-payment) before sending again. Qt never resubmits automatically.
+
+Scans and proofs run on a worker thread. If the wallet was locked, Qt requests an unlock for the operation and restores the lock when it finishes. **Hide details** clears the page. Leaving the tab also clears it, and encrypted wallets hide the displayed snapshot after two minutes. Text copied to the system clipboard can remain there.
 
 ## Build the isolated node
 

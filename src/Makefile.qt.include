@@ -259,6 +259,7 @@ NEURAI_QT_H = \
   qt/restrictedfreezeaddress.h \
   qt/rpcconsole.h \
   qt/sendassetsentry.h \
+  qt/seldonpage.h \
   qt/sendcoinsdialog.h \
   qt/sendcoinsentry.h \
   qt/signverifymessagedialog.h \
@@ -440,6 +441,7 @@ NEURAI_QT_WALLET_CPP = \
   qt/restrictedassignqualifier.cpp \
   qt/restrictedfreezeaddress.cpp \
   qt/sendassetsentry.cpp \
+  qt/seldonpage.cpp \
   qt/sendcoinsdialog.cpp \
   qt/sendcoinsentry.cpp \
   qt/signverifymessagedialog.cpp \

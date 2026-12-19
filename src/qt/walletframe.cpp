@@ -242,6 +242,13 @@ void WalletFrame::gotoRestrictedAssetsPage()
         i.value()->gotoRestrictedAssetsPage();
 }
 
+#ifdef ENABLE_SELDON
+void WalletFrame::gotoSeldonPage()
+{
+    if (auto* view = currentWalletView()) view->gotoSeldonPage();
+}
+#endif
+
 void WalletFrame::gotoDepinAssetsPage()
 {
     QMap<QString, WalletView*>::const_iterator i;

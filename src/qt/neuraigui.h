@@ -146,6 +146,9 @@ private:
     QAction *votingAction = nullptr;
     QAction *restrictedAssetAction = nullptr;
     QAction *depinAssetAction = nullptr;
+#if defined(ENABLE_WALLET) && defined(ENABLE_SELDON)
+    QAction *seldonAction = nullptr;
+#endif
     QAction *assetsMenuAction = nullptr;
     QFrame *headerWidget = nullptr;
     QToolButton *headerSyncButton = nullptr;

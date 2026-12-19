@@ -387,6 +387,17 @@ void NeuraiGUI::createActions()
     depinAssetAction->setShortcut(QKeySequence(Qt::ALT | Qt::Key_9));
     tabGroup->addAction(depinAssetAction);
 
+#if defined(ENABLE_WALLET) && defined(ENABLE_SELDON)
+    seldonAction = new QAction(platformStyle->NavigationIcon(":/icons/status_lock"), tr("Seldon"), this);
+    seldonAction->setObjectName("seldonAction");
+    seldonAction->setStatusTip(tr("Receive, deposit, send and withdraw private XNA"));
+    seldonAction->setToolTip(seldonAction->statusTip());
+    seldonAction->setCheckable(true);
+    tabGroup->addAction(seldonAction);
+    connect(seldonAction, &QAction::triggered, this, [this] {
+        if (walletFrame) walletFrame->gotoSeldonPage();
+    });
+#endif
 
     // Asset pages share a single navigation entry with a drop-down menu.
     // The menu holds plain proxies so that it shows no radio indicators.
@@ -696,6 +707,9 @@ void NeuraiGUI::createToolBars()
         m_toolbar->addAction(sendCoinsAction);
         m_toolbar->addAction(receiveCoinsAction);
         m_toolbar->addAction(historyAction);
+#if defined(ENABLE_WALLET) && defined(ENABLE_SELDON)
+        m_toolbar->addAction(seldonAction);
+#endif
         m_toolbar->addAction(assetsMenuAction);
         if (QToolButton *assetsButton = qobject_cast<QToolButton*>(m_toolbar->widgetForAction(assetsMenuAction)))
             assetsButton->setPopupMode(QToolButton::InstantPopup);
@@ -1191,6 +1205,9 @@ void NeuraiGUI::setWalletActionsEnabled(bool enabled)
     receiveCoinsAction->setEnabled(enabled);
     receiveCoinsMenuAction->setEnabled(enabled);
     historyAction->setEnabled(enabled);
+#if defined(ENABLE_WALLET) && defined(ENABLE_SELDON)
+    seldonAction->setEnabled(enabled);
+#endif
     encryptWalletAction->setEnabled(enabled);
     backupWalletAction->setEnabled(enabled);
     changePassphraseAction->setEnabled(enabled);

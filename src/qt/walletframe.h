@@ -45,6 +45,9 @@ public:
     bool handlePaymentRequest(const SendCoinsRecipient& recipient);
 
     void showOutOfSyncWarning(bool fShow);
+#ifdef ENABLE_SELDON
+    void gotoSeldonPage();
+#endif
 
 Q_SIGNALS:
     /** Notify that the user has requested more information about the out-of-sync warning */

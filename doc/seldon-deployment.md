@@ -36,6 +36,8 @@ At tip H−1 the mempool and template builder evaluate the next block under the 
 
 ## Operator migration
 
+Upgrade before the node connects block H. With compatible 1.0.7 indexes and unchanged settings, start normally and let the node cross H. Activation itself requires no rebuild.
+
 1. Save a verified backup and record the software version, chain, tip, index flags and wallet backend. Rehearse on an offline clone with enough space for a full rebuild. Retain the previous binaries and data separately.
 2. Preserve the existing index options. A Mainnet 1.0.7 node with a verifiable pre-activation chainstate can retain its address and spent indexes, including on a pruned validator. Schema 1 and unversioned DePIN beta indexes require a full `-reindex`. Keep access to complete block history for recovery.
 3. Compare the best block, `gettxoutsetinfo` serialized hash, total amount, transaction and output counts, and asset metadata on the same tip. Wait for block connection after file import. Verify clean restart and wallet recovery before enabling payments.
@@ -47,11 +49,19 @@ The destination indexes classify each output at its creation height. Earlier out
 
 The identifier index relies on durable LevelDB writes, checksum verification and the startup audit. Silent loss of an individual record after startup may remain undetected until a later audit. Keep verified backups and investigate storage errors before resuming. Never discard index data to bypass a profile mismatch.
 
+### Late Mainnet upgrades
+
+If 1.0.7 connected H or later, follow the [recovery rules](#network-rules) for the existing indexes and pruning mode. A node can share H with the upgraded network and diverge at H+1. Each Seldon checkpoint covers one specific block hash. A chainstate rebuild reuses the stored block index.
+
+Obtain any missing blocks from upgraded peers. Compare `getblockhash` at H and a common height above H with an independently synchronized upgraded node. At the same tip, check that `getseldonstate` reports the expected block hash and balance. Repeat these checks after a normal restart. If the branches still disagree, keep payments paused and investigate before restoring a verified backup or running a full `-reindex`.
+
 ## Pruning and capacity
 
 Validation and mining can use pruning with `-seldonwallet=0` and compatible index settings such as `-txindex=0`. This includes nodes with an ordinary wallet. Keep that wallet synchronized before pruning. Existing restrictions on rescans and deep reorganizations still apply.
 
 Private wallet scans and payment reconciliation read historical block bodies. Use `-seldonwallet=1 -prune=0` on a node with that history. A node that already discarded blocks must recover the missing history before enabling the private wallet. Plan for a full download if a complete copy is unavailable.
+
+The [Neurai-Qt Seldon tab](../contrib/privacypool/seldon/README.md#neurai-qt-wallet) uses the integrated node. It keeps wallet operations unavailable until the activation block has connected and initial synchronization has completed. Wallet operations remain opt-in. The tab requires a wallet build linked with the Seldon verifier.
 
 Pruning retains the Seldon index. Each activated block adds a checkpoint, even when no private transactions occur. Budget for index growth and startup audit time separately from the space reserved for block files.
 

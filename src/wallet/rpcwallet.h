@@ -8,6 +8,10 @@
 #define NEURAI_WALLET_RPCWALLET_H
 
 #include <string>
+#ifdef ENABLE_SELDON
+#include <cstdint>
+#include <optional>
+#endif
 
 class CRPCTable;
 class CWallet;
@@ -27,5 +31,16 @@ CWallet *GetWalletForJSONRPCRequest(const JSONRPCRequest& request);
 std::string HelpRequiringPassphrase(CWallet *);
 void EnsureWalletIsUnlocked(CWallet *);
 bool EnsureWalletIsAvailable(CWallet *, bool avoidException);
+
+#ifdef ENABLE_SELDON
+struct SeldonAddress {
+    uint32_t index;
+    uint32_t count;
+    std::string text;
+};
+
+// Only an explicit request with no index reserves a new receiving account.
+SeldonAddress GetSeldonAddress(CWallet& wallet, std::optional<uint32_t> existing);
+#endif
 
 #endif //NEURAI_WALLET_RPCWALLET_H

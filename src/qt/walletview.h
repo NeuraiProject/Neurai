@@ -58,6 +58,9 @@ public:
     bool handlePaymentRequest(const SendCoinsRecipient& recipient);
 
     void showOutOfSyncWarning(bool fShow);
+#ifdef ENABLE_SELDON
+    void gotoSeldonPage();
+#endif
 
 private:
     ClientModel *clientModel;
@@ -65,6 +68,9 @@ private:
 
     OverviewPage *overviewPage;
     QWidget *transactionsPage;
+#ifdef ENABLE_SELDON
+    QWidget *seldonPage = nullptr;
+#endif
     ReceiveCoinsDialog *receiveCoinsPage;
     SendCoinsDialog *sendCoinsPage;
     AddressBookPage *usedSendingAddressesPage;
