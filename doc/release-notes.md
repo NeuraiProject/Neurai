@@ -54,22 +54,38 @@ Remove that option to restart normally. If an earlier build left a pruned
 node with an empty chainstate, restore a verified complete backup or use
 `-reindex` and plan for a full blockchain download.
 
-Indexes that need a reindex
----------------------------
+Index compatibility and rebuilds
+--------------------------------
 
-- **`-addressindex`, `-spentindex`, `-pubkeyindex`.** The internal format of
-  these indexes changed (destination index schema version 1, needed for
-  post-quantum and AuthScript destinations). A node started with any of them
-  on a data directory built by an earlier version refuses to start and asks
-  to rebuild the indexes with `-reindex`. Restart once with `-reindex`. One
-  full mainnet reindex measurement is in
-  [reindex-validation.md](reindex-validation.md).
-- **Enabling `-pubkeyindex`** (new, required by DePIN messaging and
-  `getpubkey`) on an existing data directory also requires `-reindex`: the
-  index flags are only recorded when the block index is created. The startup
-  errors for `-addressindex`, `-spentindex`, `-timestampindex` and
-  `-pubkeyindex` now ask for `-reindex`; they used to name
-  `-reindex-chainstate`, which does not change them.
+- **Mainnet 1.0.7 with unchanged settings.** Upgrade before the activation
+  block. Existing `-addressindex` and `-spentindex` records keep their byte
+  layout. The node records schema 2 and the activation height together, with
+  no conversion or replay. It checks the stored coins tip or both ends of an
+  interrupted flush. A higher header alone does not trigger a rebuild.
+- **Interruption before the first coins flush.** Restart normally with the
+  same index settings and schedule. With schema 2 and an unchanged height,
+  the node can resume from an empty coins database, including one containing
+  only its obfuscation key. Adopting older indexes or changing the height
+  still requires a verifiable chainstate.
+- **Historical asset scripts.** `getaddressutxos` reports the asset recorded
+  when the output was indexed. Wallets can reload historical transactions
+  with a legacy asset prefix. An index entry does not guarantee spendability.
+  In regtest, a nonstandard 25-byte prefix accepted before activation could
+  be spent before activation but failed asset accounting at the fork. This
+  compatibility issue needs review before scheduling Mainnet.
+- **Late upgrades.** An unversioned destination index at or beyond activation,
+  or without a reliable chainstate tip, requires a full `-reindex`. So does a
+  missing or invalid Mainnet Seldon checkpoint anywhere from activation to
+  the tip with destination indexes enabled. Keep the matching Seldon profile.
+  See [recovery instructions](seldon-deployment.md) and
+  [reindex measurements](reindex-validation.md).
+- **Development databases.** Schema 1 uses length-prefixed destinations.
+  Rebuild once with `-reindex` on any network, including testnet and regtest.
+  This includes DePIN nodes using only `-pubkeyindex`, which shares the marker.
+  The unversioned DePIN beta is also incompatible.
+- **Changing settings.** Enabling `-pubkeyindex` for DePIN messaging or
+  `getpubkey` on an existing directory requires `-reindex`. Preserve the other
+  index flags too. A chainstate rebuild leaves block indexes in place.
 - **`-silentpaymentindex`** (new) does not need a reindex on an unpruned node:
   it is built at startup from block and undo data. A pruned node needs
   `-reindex` to enable it.
@@ -78,9 +94,9 @@ Indexes that need a reindex
   kept that address with a zero balance (`listaddressesbyasset`). Reward
   snapshots counted it, so `getdistributionplan` refused the snapshot ("Holdings
   must be positive") and its `snapshot_hash` differed from `replaysnapshot`.
-  Undoing now erases the entry, and snapshots skip zero balances already in
-  the index. `-reindex` removes the existing empty entries; it is not needed
-  for rewards.
+  Undoing now erases the entry. Snapshots skip existing zero balances.
+  `listaddressesbyasset` and `listassetbalancesbyaddress` also exclude them
+  from results, counts and pagination. No rebuild is needed for either fix.
 
 Wallets
 -------

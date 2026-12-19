@@ -199,6 +199,21 @@ CScript GetStrictAuthScriptTemplate();
  */
 bool GetStrictAuthScriptDestinationForPubKey(const CPubKey& pubkey, WitnessStrictAuthScript& dest);
 
+inline constexpr size_t DestinationIndexPayloadSize(int type)
+{
+    switch (type) {
+    case DEST_INDEX_KEY:
+    case DEST_INDEX_SCRIPT:
+        return 20;
+    case DEST_INDEX_WITNESS_V1_AUTHSCRIPT:
+    case DEST_INDEX_WITNESS_V2_STRICT_PQ:
+    case DEST_INDEX_WITNESS_V3_STRICT_ECDSA:
+        return 32;
+    default:
+        return 0;
+    }
+}
+
 struct CDestinationIndexData
 {
     int type;

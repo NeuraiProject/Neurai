@@ -6,9 +6,7 @@
 #ifndef NEURAI_SPENTINDEX_H
 #define NEURAI_SPENTINDEX_H
 
-#include "uint256.h"
-#include "amount.h"
-#include "script/standard.h"
+#include "addressindex.h"
 
 struct CSpentIndexKey {
     uint256 txid;
@@ -55,7 +53,18 @@ struct CSpentIndexValue {
         READWRITE(blockHeight);
         READWRITE(satoshis);
         READWRITE(addressType);
-        READWRITE(addressHash);
+        if (addressType == DEST_INDEX_NONE) {
+            // 1.0.7 stored a null uint160 for unclassified outputs.
+            uint160 zero;
+            READWRITE(zero);
+            if (!zero.IsNull() || (!ser_action.ForRead() && !addressHash.empty()))
+                throw std::ios_base::failure("Invalid unclassified spent destination");
+            if (ser_action.ForRead()) addressHash.clear();
+        } else if constexpr (ser_action.ForRead()) {
+            ReadIndexPayload(s, addressType, addressHash);
+        } else {
+            WriteIndexPayload(s, addressType, addressHash);
+        }
     }
 
     CSpentIndexValue(uint256 t, unsigned int i, int h, CAmount s, const CDestinationIndexData& addressData) {

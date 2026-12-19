@@ -586,6 +586,8 @@ void UpdateMempoolForReorg(DisconnectedBlockTransactions &disconnectpool, bool f
     if (g_fScriptRuleTransitionPending) {
         g_fScriptRuleTransitionPending = false;
         MempoolEvictScriptRuleEntries(mempool);
+        // Disconnected parents are available again only after re-admission.
+        mempool.refreshDestinationIndexes(*pcoinsTip, chainActive.Height() + 1);
     }
     // DEPIN: a disconnected OPEN turns pending holder transfers unminable and
     // a disconnected state operation can turn a pending one into an invalid
@@ -1286,12 +1288,12 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
 
         // Add memory address index
         if (fAddressIndex) {
-            pool.addAddressIndex(entry, view);
+            pool.addAddressIndex(entry, view, chainActive.Height() + 1);
         }
 
         // Add memory spent index
         if (fSpentIndex) {
-            pool.addSpentIndex(entry, view);
+            pool.addSpentIndex(entry, view, chainActive.Height() + 1);
         }
 
         // trim mempool and check if tx was trimmed
@@ -2127,6 +2129,9 @@ static void MempoolCheckScriptRuleTransition(CTxMemPool& pool,
         g_fScriptRuleTransitionPending = true;
     }
     MempoolEvictScriptRuleEntries(pool);
+    if (nNewCandidateHeight > nOldCandidateHeight &&
+        params.IsStrictAuthScriptActive(nOldCandidateHeight) != params.IsStrictAuthScriptActive(nNewCandidateHeight))
+        pool.refreshDestinationIndexes(*pcoinsTip, nNewCandidateHeight);
 }
 
 static void MempoolEvictScriptRuleEntries(CTxMemPool& pool)
@@ -2679,6 +2684,82 @@ static void GetDepinRestrictionPairs(const CTransaction& tx, std::set<std::pair<
     }
 }
 
+// Index-only compatibility with the destination rules of 1.0.7. Keep this
+// selection independent of the block that later spends or restores the coin.
+static bool LegacyIndexAsset(const CScript& script, std::string& name, CAmount& amount)
+{
+    CStrictAuthScriptContext legacy(false);
+    int type = 0;
+    bool owner = false;
+    if (!script.IsAssetScript(type, owner)) return false;
+
+    std::string ignored;
+    if (type == TX_NEW_ASSET) {
+        if (owner) {
+            if (!OwnerAssetFromScript(script, name, ignored)) return false;
+            amount = OWNER_ASSET_AMOUNT;
+        } else {
+            CNewAsset asset;
+            if (!AssetFromScript(script, asset, ignored)) return false;
+            name = asset.strName;
+            amount = asset.nAmount;
+        }
+    } else if (type == TX_TRANSFER_ASSET) {
+        CAssetTransfer transfer;
+        if (!TransferAssetFromScript(script, transfer, ignored)) return false;
+        name = transfer.strName;
+        amount = transfer.nAmount;
+    } else if (type == TX_REISSUE_ASSET) {
+        CReissueAsset reissue;
+        if (!ReissueAssetFromScript(script, reissue, ignored)) return false;
+        name = reissue.strName;
+        amount = reissue.nAmount;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static CDestinationIndexData LegacyIndexDestination(const CScript& script, bool assets,
+                                                    std::string& name, CAmount& amount)
+{
+    if (script.IsPayToScriptHash())
+        return {DEST_INDEX_SCRIPT, {script.begin() + 2, script.begin() + 22}};
+    if (script.IsPayToPublicKeyHash())
+        return {DEST_INDEX_KEY, {script.begin() + 3, script.begin() + 23}};
+    if (script.IsPayToPublicKey()) {
+        const auto id = Hash160(script.begin() + 1, script.end() - 1);
+        return {DEST_INDEX_KEY, {id.begin(), id.end()}};
+    }
+    // Historical asset outputs used fixed offsets even for non-P2PKH prefixes.
+    if (assets && script.size() >= 23 && LegacyIndexAsset(script, name, amount))
+        return {DEST_INDEX_KEY, {script.begin() + 3, script.begin() + 23}};
+    return {};
+}
+
+CIndexedOutput::CIndexedOutput(const CTxOut& out, int creationHeight) : amount(out.nValue)
+{
+    const CScript& script = out.scriptPubKey;
+    std::string name;
+    CAmount quantity = 0;
+    const bool assets = AreAssetsDeployed();
+    if (!GetParams().GetConsensus().IsStrictAuthScriptActive(creationHeight)) {
+        destination = LegacyIndexDestination(script, assets, name, quantity);
+        if (destination.IsNull() || name.empty()) return;
+    } else {
+        CStrictAuthScriptContext strict(true);
+        if (!GetScriptDestinationIndexData(script, destination)) {
+            CTxDestination dest;
+            if (!assets || !ExtractAssetDestination(script, dest) || !GetDestinationIndexData(dest, destination))
+                return;
+        }
+        uint160 unused;
+        if (!assets || !ParseAssetScript(script, unused, name, quantity)) return;
+    }
+    asset = std::move(name);
+    amount = quantity;
+}
+
 static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* pindex, CCoinsViewCache& view, CAssetsCache* assetsCache = nullptr, bool ignoreAddressIndex = false, bool databaseMessaging = true, bool updateSpentIndex = false)
 {
     // Undo the block under the activation context it was connected with, so
@@ -2758,37 +2839,12 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
         if (fAddressIndex) {
             for (unsigned int k = tx.vout.size(); k-- > 0;) {
                 const CTxOut &out = tx.vout[k];
-                CDestinationIndexData addressData;
-                if (!GetScriptDestinationIndexData(out.scriptPubKey, addressData)) {
-                    /** XNA START */
-                    if (!AreAssetsDeployed()) {
-                        continue;
-                    }
-                    CTxDestination assetDest;
-                    if (!ExtractAssetDestination(out.scriptPubKey, assetDest) ||
-                        !GetDestinationIndexData(assetDest, addressData)) {
-                        continue;
-                    }
-                    /** XNA END */
-                }
-
-                /** XNA START */
-                std::string assetName;
-                CAmount assetAmount = 0;
-                uint160 legacyHashBytes;
-                const bool isAsset = AreAssetsDeployed() && ParseAssetScript(out.scriptPubKey, legacyHashBytes, assetName, assetAmount);
-                if (isAsset) {
-                    addressIndex.push_back(std::make_pair(
-                            CAddressIndexKey(addressData, assetName, pindex->nHeight, i, hash, k, false),
-                            assetAmount));
-                    addressUnspentIndex.push_back(
-                            std::make_pair(CAddressUnspentKey(addressData, assetName, hash, k),
-                                           CAddressUnspentValue()));
-                } else {
-                    addressIndex.push_back(std::make_pair(CAddressIndexKey(addressData, pindex->nHeight, i, hash, k, false), out.nValue));
-                    addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(addressData, hash, k), CAddressUnspentValue()));
-                }
-                /** XNA END */
+                const CIndexedOutput indexed(out, pindex->nHeight);
+                if (indexed.destination.IsNull()) continue;
+                addressIndex.emplace_back(CAddressIndexKey(indexed.destination, indexed.asset, pindex->nHeight, i, hash, k, false),
+                                          indexed.amount);
+                addressUnspentIndex.emplace_back(CAddressUnspentKey(indexed.destination, indexed.asset, hash, k),
+                                                 CAddressUnspentValue());
             }
         }
 
@@ -3084,38 +3140,14 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                 }
 
                 if (fAddressIndex) {
-                    const CTxOut &prevout = view.AccessCoin(tx.vin[j].prevout).out;
-                    CDestinationIndexData addressData;
-                    if (!GetScriptDestinationIndexData(prevout.scriptPubKey, addressData)) {
-                        /** XNA START */
-                        if (!AreAssetsDeployed()) {
-                            continue;
-                        }
-                        CTxDestination assetDest;
-                        if (!ExtractAssetDestination(prevout.scriptPubKey, assetDest) ||
-                            !GetDestinationIndexData(assetDest, addressData)) {
-                            continue;
-                        }
-                        /** XNA END */
-                    }
-
-                    /** XNA START */
-                    std::string assetName;
-                    CAmount assetAmount = 0;
-                    uint160 legacyHashBytes;
-                    const bool isAsset = AreAssetsDeployed() && ParseAssetScript(prevout.scriptPubKey, legacyHashBytes, assetName, assetAmount);
-                    if (isAsset) {
-                        addressIndex.push_back(std::make_pair(
-                                CAddressIndexKey(addressData, assetName, pindex->nHeight, i, hash, j, true),
-                                assetAmount * -1));
-                        addressUnspentIndex.push_back(std::make_pair(
-                                CAddressUnspentKey(addressData, assetName, input.prevout.hash, input.prevout.n),
-                                CAddressUnspentValue(assetAmount, prevout.scriptPubKey, undo.nHeight)));
-                    } else {
-                        addressIndex.push_back(std::make_pair(CAddressIndexKey(addressData, pindex->nHeight, i, hash, j, true), prevout.nValue * -1));
-                        addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(addressData, input.prevout.hash, input.prevout.n), CAddressUnspentValue(prevout.nValue, prevout.scriptPubKey, undo.nHeight)));
-                    }
-                    /** XNA END */
+                    // ApplyTxInUndo can recover a missing creation height. Use the restored coin.
+                    const Coin& restored = view.AccessCoin(out);
+                    const CIndexedOutput indexed(restored.out, restored.nHeight);
+                    if (indexed.destination.IsNull()) continue;
+                    addressIndex.emplace_back(CAddressIndexKey(indexed.destination, indexed.asset, pindex->nHeight, i, hash, j, true),
+                                              -indexed.amount);
+                    addressUnspentIndex.emplace_back(CAddressUnspentKey(indexed.destination, indexed.asset, out.hash, out.n),
+                                                     CAddressUnspentValue(indexed.amount, restored.out.scriptPubKey, restored.nHeight));
                 }
             }
             // At this point, all of txundo.vprevout should have been moved out.
@@ -3665,53 +3697,25 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
             if (fAddressIndex || fSpentIndex || fPubKeyIndex)
             {
                 for (size_t j = 0; j < tx.vin.size(); j++) {
-
-                    const CTxIn input = tx.vin[j];
-                    const CTxOut &prevout = view.AccessCoin(tx.vin[j].prevout).out;
-                    CDestinationIndexData addressData;
-                    bool isAsset = false;
-                    std::string assetName;
-                    CAmount assetAmount;
-
-                    GetScriptDestinationIndexData(prevout.scriptPubKey, addressData);
-
-                    /** XNA START */
-                    uint160 legacyHashBytes;
-                    if (AreAssetsDeployed() && ParseAssetScript(prevout.scriptPubKey, legacyHashBytes, assetName, assetAmount)) {
-                        isAsset = true;
-                    }
-                    /** XNA END */
-
-                    if (fAddressIndex && addressData.type > 0) {
-                        /** XNA START */
-                        if (isAsset) {
-//                            std::cout << "ConnectBlock(): pushing assets onto addressIndex: " << "1" << ", " << hashBytes.GetHex() << ", " << assetName << ", " << pindex->nHeight
-//                                      << ", " << i << ", " << txhash.GetHex() << ", " << j << ", " << "true" << ", " << assetAmount * -1 << std::endl;
-
-                            // record spending activity
-                            addressIndex.push_back(std::make_pair(CAddressIndexKey(addressData, assetName, pindex->nHeight, i, txhash, j, true), assetAmount * -1));
-
-                            // remove address from unspent index
-                            addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(addressData, assetName, input.prevout.hash, input.prevout.n), CAddressUnspentValue()));
-                        /** XNA END */
-                        } else {
-                            // record spending activity
-                            addressIndex.push_back(std::make_pair(CAddressIndexKey(addressData, pindex->nHeight, i, txhash, j, true), prevout.nValue * -1));
-
-                            // remove address from unspent index
-                            addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(addressData, input.prevout.hash, input.prevout.n), CAddressUnspentValue()));
+                    const CTxIn& input = tx.vin[j];
+                    const Coin& coin = view.AccessCoin(input.prevout);
+                    if (fAddressIndex || fSpentIndex) {
+                        const CIndexedOutput indexed(coin.out, coin.nHeight);
+                        if (fAddressIndex && !indexed.destination.IsNull()) {
+                            addressIndex.emplace_back(CAddressIndexKey(indexed.destination, indexed.asset, pindex->nHeight, i, txhash, j, true),
+                                                      -indexed.amount);
+                            addressUnspentIndex.emplace_back(CAddressUnspentKey(indexed.destination, indexed.asset, input.prevout.hash, input.prevout.n),
+                                                             CAddressUnspentValue());
+                        }
+                        if (fSpentIndex) {
+                            spentIndex.emplace_back(CSpentIndexKey(input.prevout.hash, input.prevout.n),
+                                                    CSpentIndexValue(txhash, j, pindex->nHeight, coin.out.nValue, indexed.destination));
                         }
                     }
-                    /** XNA END */
 
-                    if (fSpentIndex) {
-                        // add the spent index to determine the txid and input that spent an output
-                        // and to find the amount and address from an input
-                        spentIndex.push_back(std::make_pair(CSpentIndexKey(input.prevout.hash, input.prevout.n), CSpentIndexValue(txhash, j, pindex->nHeight, prevout.nValue, addressData)));
-                    }
-
-                    // Extract revealed public keys for pubkey index from scriptSig or witness.
-                    if (fPubKeyIndex &&
+                    // Public key discovery uses the spending context as before.
+                    CDestinationIndexData addressData;
+                    if (fPubKeyIndex && GetScriptDestinationIndexData(coin.out.scriptPubKey, addressData) &&
                         (addressData.type == DEST_INDEX_KEY || addressData.type == DEST_INDEX_WITNESS_V1_AUTHSCRIPT ||
                          addressData.type == DEST_INDEX_WITNESS_V2_STRICT_PQ || addressData.type == DEST_INDEX_WITNESS_V3_STRICT_ECDSA) &&
                         !addressData.payload.empty()) {
@@ -3809,41 +3813,12 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         if (fAddressIndex) {
             for (unsigned int k = 0; k < tx.vout.size(); k++) {
                 const CTxOut &out = tx.vout[k];
-
-                CDestinationIndexData addressData;
-                if (!GetScriptDestinationIndexData(out.scriptPubKey, addressData)) {
-                    /** XNA START */
-                    if (!AreAssetsDeployed()) {
-                        continue;
-                    }
-
-                    CTxDestination assetDest;
-                    if (!ExtractAssetDestination(out.scriptPubKey, assetDest) ||
-                        !GetDestinationIndexData(assetDest, addressData)) {
-                        continue;
-                    }
-                    /** XNA END */
-                }
-
-                /** XNA START */
-                std::string assetName;
-                CAmount assetAmount = 0;
-                uint160 legacyHashBytes;
-                const bool isAsset = AreAssetsDeployed() && ParseAssetScript(out.scriptPubKey, legacyHashBytes, assetName, assetAmount);
-                if (isAsset) {
-                    addressIndex.push_back(std::make_pair(
-                            CAddressIndexKey(addressData, assetName, pindex->nHeight, i, txhash, k, false),
-                            assetAmount));
-
-                    addressUnspentIndex.push_back(
-                            std::make_pair(CAddressUnspentKey(addressData, assetName, txhash, k),
-                                           CAddressUnspentValue(assetAmount, out.scriptPubKey,
-                                                                pindex->nHeight)));
-                } else {
-                    addressIndex.push_back(std::make_pair(CAddressIndexKey(addressData, pindex->nHeight, i, txhash, k, false), out.nValue));
-                    addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(addressData, txhash, k), CAddressUnspentValue(out.nValue, out.scriptPubKey, pindex->nHeight)));
-                }
-                /** XNA END */
+                const CIndexedOutput indexed(out, pindex->nHeight);
+                if (indexed.destination.IsNull()) continue;
+                addressIndex.emplace_back(CAddressIndexKey(indexed.destination, indexed.asset, pindex->nHeight, i, txhash, k, false),
+                                          indexed.amount);
+                addressUnspentIndex.emplace_back(CAddressUnspentKey(indexed.destination, indexed.asset, txhash, k),
+                                                 CAddressUnspentValue(indexed.amount, out.scriptPubKey, pindex->nHeight));
             }
         }
 
@@ -6697,15 +6672,6 @@ bool static LoadBlockIndexDB(const CChainParams& chainparams)
     pblocktree->ReadFlag("pubkeyindex", fPubKeyIndex);
     LogPrintf("%s: pubkey index %s\n", __func__, fPubKeyIndex ? "enabled" : "disabled");
 
-    if (fAddressIndex || fSpentIndex || fPubKeyIndex) {
-        int destinationIndexSchemaVersion = 0;
-        if (!pblocktree->ReadIntFlag(DESTINATION_INDEX_SCHEMA_FLAG, destinationIndexSchemaVersion)) {
-            LogPrintf("%s: destination index schema version missing, indexes require rebuild\n", __func__);
-        } else if (destinationIndexSchemaVersion != DESTINATION_INDEX_SCHEMA_VERSION) {
-            LogPrintf("%s: destination index schema mismatch (disk=%d expected=%d)\n",
-                      __func__, destinationIndexSchemaVersion, DESTINATION_INDEX_SCHEMA_VERSION);
-        }
-    }
     return true;
 }
 
@@ -7554,7 +7520,8 @@ bool LoadBlockIndex(const CChainParams& chainparams, std::string* powError)
         pblocktree->WriteFlag("pubkeyindex", fPubKeyIndex);
         LogPrintf("%s: pubkey index %s\n", __func__, fPubKeyIndex ? "enabled" : "disabled");
 
-        pblocktree->WriteIntFlag(DESTINATION_INDEX_SCHEMA_FLAG, DESTINATION_INDEX_SCHEMA_VERSION);
+        if (!pblocktree->WriteDestinationIndexSchema(chainparams.GetConsensus().nStrictAuthScriptHeight))
+            return error("%s: failed to initialize destination index schema", __func__);
         LogPrintf("%s: destination index schema version %d\n", __func__, DESTINATION_INDEX_SCHEMA_VERSION);
 
         // Every block connected into this new index writes its DEPIN restriction undo record

@@ -103,10 +103,14 @@ inline bool Indexed(const CBlockIndex* index)
     return index && index->nHeight && Enabled(index->nHeight);
 }
 
+inline bool Load(const CBlockTreeDB& db, const uint256& hash, Record& record)
+{
+    return db.Read(Identifier{CHECKPOINT, hash}, record) && record.checksum == record.Seal(hash);
+}
+
 inline bool Load(const CBlockIndex* index, Record& record)
 {
-    const auto hash = index->GetBlockHash();
-    return pblocktree->Read(Identifier{CHECKPOINT, hash}, record) && record.checksum == record.Seal(hash);
+    return Load(*pblocktree, index->GetBlockHash(), record);
 }
 
 // This local resource guard must never classify a block as invalid.

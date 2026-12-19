@@ -442,7 +442,23 @@ bool CTxMemPool::addUnchecked(const uint256& hash, const CTxMemPoolEntry &entry,
     return true;
 }
 
-void CTxMemPool::addAddressIndex(const CTxMemPoolEntry &entry, const CCoinsViewCache &view)
+void CTxMemPool::refreshDestinationIndexes(CCoinsView& coins, int nextHeight)
+{
+    if (!fAddressIndex && !fSpentIndex) return;
+    LOCK(cs);
+    mapAddress.clear();
+    mapAddressInserted.clear();
+    mapSpent.clear();
+    mapSpentInserted.clear();
+    CCoinsViewMemPool overlay(&coins, *this);
+    for (const auto& entry : mapTx) {
+        CCoinsViewCache view(&overlay);
+        if (fAddressIndex) addAddressIndex(entry, view, nextHeight);
+        if (fSpentIndex) addSpentIndex(entry, view, nextHeight);
+    }
+}
+
+void CTxMemPool::addAddressIndex(const CTxMemPoolEntry &entry, const CCoinsViewCache &view, int nextHeight)
 {
     LOCK(cs);
     const CTransaction& tx = entry.GetTx();
@@ -450,63 +466,21 @@ void CTxMemPool::addAddressIndex(const CTxMemPoolEntry &entry, const CCoinsViewC
 
     uint256 txhash = tx.GetHash();
     for (unsigned int j = 0; j < tx.vin.size(); j++) {
-        const CTxIn input = tx.vin[j];
-        const CTxOut &prevout = view.AccessCoin(input.prevout).out;
-        CDestinationIndexData addressData;
-        if (!GetScriptDestinationIndexData(prevout.scriptPubKey, addressData)) {
-            /** XNA START */
-            if (!AreAssetsDeployed()) {
-                continue;
-            }
-            CTxDestination assetDest;
-            if (!ExtractAssetDestination(prevout.scriptPubKey, assetDest) ||
-                !GetDestinationIndexData(assetDest, addressData)) {
-                continue;
-            }
-            /** XNA END */
-        }
-
-        /** XNA START */
-        std::string assetName;
-        CAmount assetAmount = 0;
-        uint160 legacyHashBytes;
-        const bool isAsset = AreAssetsDeployed() && ParseAssetScript(prevout.scriptPubKey, legacyHashBytes, assetName, assetAmount);
-        const CAmount deltaAmount = isAsset ? assetAmount * -1 : prevout.nValue * -1;
-        const std::string& indexAsset = isAsset ? assetName : XNA;
-        CMempoolAddressDeltaKey key(addressData, indexAsset, txhash, j, 1);
-        CMempoolAddressDelta delta(entry.GetTime(), deltaAmount, input.prevout.hash, input.prevout.n);
-        mapAddress.insert(std::make_pair(key, delta));
+        const COutPoint& prev = tx.vin[j].prevout;
+        const Coin& coin = view.AccessCoin(prev);
+        const CIndexedOutput indexed(coin.out, coin.nHeight == MEMPOOL_HEIGHT ? nextHeight : coin.nHeight);
+        if (indexed.destination.IsNull()) continue;
+        CMempoolAddressDeltaKey key(indexed.destination, indexed.asset, txhash, j, 1);
+        mapAddress.emplace(key, CMempoolAddressDelta(entry.GetTime(), -indexed.amount, prev.hash, prev.n));
         inserted.push_back(key);
-        /** XNA END */
     }
 
     for (unsigned int k = 0; k < tx.vout.size(); k++) {
-        const CTxOut &out = tx.vout[k];
-        CDestinationIndexData addressData;
-        if (!GetScriptDestinationIndexData(out.scriptPubKey, addressData)) {
-            /** XNA START */
-            if (!AreAssetsDeployed()) {
-                continue;
-            }
-            CTxDestination assetDest;
-            if (!ExtractAssetDestination(out.scriptPubKey, assetDest) ||
-                !GetDestinationIndexData(assetDest, addressData)) {
-                continue;
-            }
-            /** XNA END */
-        }
-
-        /** XNA START */
-        std::string assetName;
-        CAmount assetAmount = 0;
-        uint160 legacyHashBytes;
-        const bool isAsset = AreAssetsDeployed() && ParseAssetScript(out.scriptPubKey, legacyHashBytes, assetName, assetAmount);
-        const CAmount deltaAmount = isAsset ? assetAmount : out.nValue;
-        const std::string& indexAsset = isAsset ? assetName : XNA;
-        CMempoolAddressDeltaKey key(addressData, indexAsset, txhash, k, 0);
-        mapAddress.insert(std::make_pair(key, CMempoolAddressDelta(entry.GetTime(), deltaAmount)));
+        const CIndexedOutput indexed(tx.vout[k], nextHeight);
+        if (indexed.destination.IsNull()) continue;
+        CMempoolAddressDeltaKey key(indexed.destination, indexed.asset, txhash, k, 0);
+        mapAddress.emplace(key, CMempoolAddressDelta(entry.GetTime(), indexed.amount));
         inserted.push_back(key);
-        /** XNA END */
     }
 
     mapAddressInserted.insert(std::make_pair(txhash, inserted));
@@ -557,7 +531,7 @@ bool CTxMemPool::removeAddressIndex(const uint256 txhash)
     return true;
 }
 
-void CTxMemPool::addSpentIndex(const CTxMemPoolEntry &entry, const CCoinsViewCache &view)
+void CTxMemPool::addSpentIndex(const CTxMemPoolEntry &entry, const CCoinsViewCache &view, int nextHeight)
 {
     LOCK(cs);
 
@@ -566,20 +540,12 @@ void CTxMemPool::addSpentIndex(const CTxMemPoolEntry &entry, const CCoinsViewCac
 
     uint256 txhash = tx.GetHash();
     for (unsigned int j = 0; j < tx.vin.size(); j++) {
-        const CTxIn input = tx.vin[j];
-        const CTxOut &prevout = view.AccessCoin(input.prevout).out;
-        CDestinationIndexData addressData;
-
-        if (!GetScriptDestinationIndexData(prevout.scriptPubKey, addressData)) {
-            addressData.SetNull();
-        }
-
-        CSpentIndexKey key = CSpentIndexKey(input.prevout.hash, input.prevout.n);
-        CSpentIndexValue value = CSpentIndexValue(txhash, j, -1, prevout.nValue, addressData);
-
-        mapSpent.insert(std::make_pair(key, value));
+        const COutPoint& prev = tx.vin[j].prevout;
+        const Coin& coin = view.AccessCoin(prev);
+        const CIndexedOutput indexed(coin.out, coin.nHeight == MEMPOOL_HEIGHT ? nextHeight : coin.nHeight);
+        CSpentIndexKey key(prev.hash, prev.n);
+        mapSpent.emplace(key, CSpentIndexValue(txhash, j, -1, coin.out.nValue, indexed.destination));
         inserted.push_back(key);
-
     }
 
     mapSpentInserted.insert(std::make_pair(txhash, inserted));

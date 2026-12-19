@@ -1829,6 +1829,61 @@ bool AppInitLockDataDirectory()
     return true;
 }
 
+// Called before a partial rebuild can wipe assets or coins. The best header
+// may be far ahead of the actual index writer. Use only durable coins heads.
+static std::string CheckDestinationIndexes(const CChainParams& params, CBlockTreeDB& db, bool& writeSchema)
+{
+    bool address = false, spent = false, pubkey = false;
+    db.ReadFlag("addressindex", address);
+    db.ReadFlag("spentindex", spent);
+    db.ReadFlag("pubkeyindex", pubkey);
+    if (!address && !spent && !pubkey) return {};
+
+    const bool mainnet = params.NetworkIDString() == CBaseChainParams::MAIN;
+    const auto& consensus = params.GetConsensus();
+    bool legacy = false;
+    int previous = Consensus::NO_ACTIVATION_HEIGHT;
+    if (!db.ReadDestinationIndexSchema(legacy, previous) || (legacy && (!mainnet || pubkey)))
+        return _("Incompatible or unreadable destination index format");
+
+    writeSchema = legacy || previous != consensus.nStrictAuthScriptHeight;
+    // Only on Mainnet does Seldon start at the destination index boundary.
+    // 1.0.7 can reopen an adopted directory without updating its marker.
+    const bool verifyCheckpoints = mainnet && consensus.nSeldonHeight != Consensus::NO_ACTIVATION_HEIGHT;
+    if (!writeSchema && !verifyCheckpoints) return {};
+
+    std::vector<uint256> heads;
+    // A restart before the first coins flush has no heads to verify. Adoption
+    // and height changes still require positive evidence of a pre-fork tip.
+    if (!CCoinsViewDB::ReadIndexHeads(heads) || (heads.empty() && writeSchema))
+        return _("Cannot determine the chainstate tip for the destination indexes");
+
+    for (const auto& head : heads) {
+        CDiskBlockIndex block;
+        if (!db.ReadIndexBlock(head, block))
+            return _("Cannot resolve a chainstate block for the destination indexes");
+        if (writeSchema && (Consensus::IsHeightActive(block.nHeight, previous) ||
+                            consensus.IsStrictAuthScriptActive(block.nHeight)))
+            return _("The destination indexes have reached their previous or requested activation height");
+#ifdef ENABLE_SELDON
+        if (!verifyCheckpoints) continue;
+        uint256 hash = head;
+        while (block.nHeight >= consensus.nSeldonHeight) {
+            if (ShutdownRequested()) return {};
+            seldon::Record record;
+            if (!seldon::Load(db, hash, record))
+                return strprintf(_("Missing or invalid Seldon checkpoint at height %d for the destination indexes"), block.nHeight);
+            if (block.nHeight == consensus.nSeldonHeight) break;
+            const int parentHeight = block.nHeight - 1;
+            hash = block.hashPrev;
+            if (!db.ReadIndexBlock(hash, block) || block.nHeight != parentHeight)
+                return _("Cannot verify the destination index history");
+        }
+#endif
+    }
+    return {};
+}
+
 bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
 {
     const CChainParams& chainparams = GetParams();
@@ -2063,6 +2118,8 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
         // break is never silently treated as a retry.
         bool fRebuildChainState = false;
         bool fullReindexRequired = false;
+        std::string pruneWarning = fPruneMode ?
+            _("Rebuilding with -reindex may require downloading the entire blockchain.") : "";
         std::string strLoadError;
 
         uiInterface.InitMessage(_("Loading block index..."));
@@ -2078,9 +2135,13 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
 #endif
                 UnloadBlockIndex();
                 delete pcoinsTip;
+                pcoinsTip = nullptr;
                 delete pcoinsdbview;
+                pcoinsdbview = nullptr;
                 delete pcoinscatcher;
+                pcoinscatcher = nullptr;
                 delete pblocktree;
+                pblocktree = nullptr;
                 pblocktree = new CBlockTreeDB(nBlockTreeDBCache, false, fReset, dbMaxFileSize);
 
                 // Disabling pruning does not restore deleted blocks. Check the
@@ -2089,6 +2150,20 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     bool pruned = false;
                     if (pblocktree->ReadFlag("prunedblockfiles", pruned) && pruned)
                         return InitError(_("Block files have been pruned. A rebuild requires -reindex and a full blockchain download."));
+                }
+
+                bool writeDestinationSchema = false;
+                if (!fReset) {
+                    const auto problem = CheckDestinationIndexes(chainparams, *pblocktree, writeDestinationSchema);
+                    if (ShutdownRequested()) break;
+                    if (!problem.empty()) {
+                        bool pruned = false;
+                        if (pblocktree->ReadFlag("prunedblockfiles", pruned) && pruned)
+                            pruneWarning = _("This requires a full blockchain download on a pruned node.");
+                        fullReindexRequired = true;
+                        strLoadError = problem + _(". Rebuild the indexes using -reindex");
+                        break;
+                    }
                 }
 
                 /** XNA START */
@@ -2254,16 +2329,6 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     break;
                 }
 
-                if (fAddressIndex || fSpentIndex || fPubKeyIndex) {
-                    int destinationIndexSchemaVersion = 0;
-                    if (!pblocktree->ReadIntFlag(DESTINATION_INDEX_SCHEMA_FLAG, destinationIndexSchemaVersion) ||
-                        destinationIndexSchemaVersion != DESTINATION_INDEX_SCHEMA_VERSION) {
-                        fullReindexRequired = true;
-                        strLoadError = _("The address, spent and public key indexes use a new format for post-quantum destinations. Rebuild the indexes using -reindex");
-                        break;
-                    }
-                }
-
                 // Blocks connected by older builds have no DEPIN restriction undo
                 // record and could not be disconnected. Rebuilding the chainstate
                 // reconnects every block. This describes what older builds wrote,
@@ -2289,6 +2354,16 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     fullReindexRequired = true;
                     strLoadError = _("You need to rebuild the database using -reindex to go back to unpruned mode.  This will redownload the entire blockchain");
                     break;
+                }
+
+                // Commit the version and height together after validating the settings,
+                // before genesis, replay or any new destination index writes.
+                if (writeDestinationSchema) {
+                    const int height = chainparams.GetConsensus().nStrictAuthScriptHeight;
+                    if (!pblocktree->WriteDestinationIndexSchema(height))
+                        return InitError(_("Failed to save the destination index format and activation height"));
+                    LogPrintf("Using existing destination indexes with schema %d and activation height %d\n",
+                              DESTINATION_INDEX_SCHEMA_VERSION, height);
                 }
 
                 // At this point blocktree args are consistent with what's on disk.
@@ -2463,15 +2538,18 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
             }
             // first suggest a reindex
             if (!fReset) {
-                const std::string pruneWarning = fPruneMode ?
-                    _("Rebuilding with -reindex may require downloading the entire blockchain.") : "";
-                const std::string recovery = fPruneMode ?
-                    _("Please restart with -reindex to recover. A full blockchain download may be required.") :
-                    _("Please restart with -reindex or -reindex-chainstate to recover.");
+                std::string recovery;
+                if (fullReindexRequired) {
+                    if (!pruneWarning.empty()) recovery = " " + pruneWarning;
+                } else {
+                    recovery = "\n" + (fPruneMode ?
+                        _("Please restart with -reindex to recover. A full blockchain download may be required.") :
+                        _("Please restart with -reindex or -reindex-chainstate to recover."));
+                }
                 bool fRet = uiInterface.ThreadSafeQuestion(
                     strLoadError + ".\n\n" + (pruneWarning.empty() ? "" : pruneWarning + "\n") +
                         _("Do you want to rebuild the block database now?"),
-                    fullReindexRequired ? strLoadError + "." : strLoadError + ".\n" + recovery,
+                    strLoadError + "." + recovery,
                     "", CClientUIInterface::MSG_ERROR | CClientUIInterface::BTN_ABORT);
                 if (fRet) {
                     fReindex = true;

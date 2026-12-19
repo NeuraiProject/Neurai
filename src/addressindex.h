@@ -13,6 +13,37 @@
 
 static const std::string XNA = "XNA";
 
+class CTxOut;
+
+/** The address, unit and amount assigned to an output when it was created. */
+struct CIndexedOutput {
+    CDestinationIndexData destination;
+    std::string asset{XNA};
+    CAmount amount;
+
+    CIndexedOutput(const CTxOut& out, int creationHeight);
+};
+
+// The type fixes the disk width. A CompactSize prefix would change legacy
+// keys, including the prefixes used for range queries.
+template <typename Stream>
+void WriteIndexPayload(Stream& s, int type, const std::vector<unsigned char>& payload)
+{
+    const size_t width = DestinationIndexPayloadSize(type);
+    if (!width || payload.size() != width)
+        throw std::ios_base::failure("Invalid destination index payload");
+    s.write(reinterpret_cast<const char*>(payload.data()), width);
+}
+
+template <typename Stream>
+void ReadIndexPayload(Stream& s, int type, std::vector<unsigned char>& payload)
+{
+    const size_t width = DestinationIndexPayloadSize(type);
+    if (!width) throw std::ios_base::failure("Unknown destination index type");
+    payload.resize(width);
+    s.read(reinterpret_cast<char*>(payload.data()), width);
+}
+
 struct CAddressUnspentKey {
     unsigned int type;
     std::vector<unsigned char> hashBytes;
@@ -21,12 +52,12 @@ struct CAddressUnspentKey {
     size_t index;
 
     size_t GetSerializeSize() const {
-        return 37 + hashBytes.size() + asset.size();
+        return ::GetSerializeSize(*this, SER_DISK, 0);
     }
     template<typename Stream>
     void Serialize(Stream& s) const {
         ser_writedata8(s, type);
-        ::Serialize(s, hashBytes);
+        WriteIndexPayload(s, type, hashBytes);
         ::Serialize(s, asset);
         txhash.Serialize(s);
         ser_writedata32(s, index);
@@ -34,7 +65,7 @@ struct CAddressUnspentKey {
     template<typename Stream>
     void Unserialize(Stream& s) {
         type = ser_readdata8(s);
-        ::Unserialize(s, hashBytes);
+        ReadIndexPayload(s, type, hashBytes);
         ::Unserialize(s, asset);
         txhash.Unserialize(s);
         index = ser_readdata32(s);
@@ -115,12 +146,12 @@ struct CAddressIndexKey {
     bool spending;
 
     size_t GetSerializeSize() const {
-        return 14 + hashBytes.size() + asset.size();
+        return ::GetSerializeSize(*this, SER_DISK, 0);
     }
     template<typename Stream>
     void Serialize(Stream& s) const {
         ser_writedata8(s, type);
-        ::Serialize(s, hashBytes);
+        WriteIndexPayload(s, type, hashBytes);
         ::Serialize(s, asset);
         // Heights are stored big-endian for key sorting in LevelDB
         ser_writedata32be(s, blockHeight);
@@ -133,13 +164,14 @@ struct CAddressIndexKey {
     template<typename Stream>
     void Unserialize(Stream& s) {
         type = ser_readdata8(s);
-        ::Unserialize(s, hashBytes);
+        ReadIndexPayload(s, type, hashBytes);
         ::Unserialize(s, asset);
         blockHeight = ser_readdata32be(s);
         txindex = ser_readdata32be(s);
         txhash.Unserialize(s);
         index = ser_readdata32(s);
-        char f = ser_readdata8(s);
+        const auto f = ser_readdata8(s);
+        if (f > 1) throw std::ios_base::failure("Invalid address index spending flag");
         spending = f;
     }
 
@@ -189,17 +221,17 @@ struct CAddressIndexIteratorKey {
     std::vector<unsigned char> hashBytes;
 
     size_t GetSerializeSize() const {
-        return 5 + hashBytes.size();
+        return ::GetSerializeSize(*this, SER_DISK, 0);
     }
     template<typename Stream>
     void Serialize(Stream& s) const {
         ser_writedata8(s, type);
-        ::Serialize(s, hashBytes);
+        WriteIndexPayload(s, type, hashBytes);
     }
     template<typename Stream>
     void Unserialize(Stream& s) {
         type = ser_readdata8(s);
-        ::Unserialize(s, hashBytes);
+        ReadIndexPayload(s, type, hashBytes);
     }
 
     explicit CAddressIndexIteratorKey(const CDestinationIndexData& destination) {
@@ -223,18 +255,18 @@ struct CAddressIndexIteratorAssetKey {
     std::string asset;
 
     size_t GetSerializeSize() const {
-        return 5 + hashBytes.size() + asset.size();
+        return ::GetSerializeSize(*this, SER_DISK, 0);
     }
     template<typename Stream>
     void Serialize(Stream& s) const {
         ser_writedata8(s, type);
-        ::Serialize(s, hashBytes);
+        WriteIndexPayload(s, type, hashBytes);
         ::Serialize(s, asset);
     }
     template<typename Stream>
     void Unserialize(Stream& s) {
         type = ser_readdata8(s);
-        ::Unserialize(s, hashBytes);
+        ReadIndexPayload(s, type, hashBytes);
         ::Unserialize(s, asset);
     }
 
@@ -268,19 +300,19 @@ struct CAddressIndexIteratorHeightKey {
     int blockHeight;
 
     size_t GetSerializeSize() const {
-        return 9 + hashBytes.size() + asset.size();
+        return ::GetSerializeSize(*this, SER_DISK, 0);
     }
     template<typename Stream>
     void Serialize(Stream& s) const {
         ser_writedata8(s, type);
-        ::Serialize(s, hashBytes);
+        WriteIndexPayload(s, type, hashBytes);
         ::Serialize(s, asset);
         ser_writedata32be(s, blockHeight);
     }
     template<typename Stream>
     void Unserialize(Stream& s) {
         type = ser_readdata8(s);
-        ::Unserialize(s, hashBytes);
+        ReadIndexPayload(s, type, hashBytes);
         ::Unserialize(s, asset);
         blockHeight = ser_readdata32be(s);
     }

@@ -423,11 +423,20 @@ bool ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
             ssValue >> wtx;
 #endif
             CValidationState state;
-            // Stored transactions may be from after activation even while the
-            // node is reindexing below it. Parse all supported asset scripts;
-            // consensus validation supplies its own activation context.
+            // The local tip may be below activation while rebuilding a wallet
+            // with newer transactions. Try the current asset rules first.
             CStrictAuthScriptContext context(true);
-            if (!(CheckTransaction(wtx, state) && (wtx.GetHash() == hash) && state.IsValid())) {
+            bool valid = CheckTransaction(wtx, state) && state.IsValid();
+            if (!valid && !wtx.hashUnset() && wtx.nIndex >= 0 &&
+                state.GetRejectReason() == "bad-txns-op-xna-asset-not-in-right-script-location") {
+                // 1.0.7 allowed other prefixes ahead of the asset marker.
+                // Check the entire recorded transaction under those rules.
+                // This only loads wallet history. Block validation is separate.
+                CStrictAuthScriptContext legacy(false);
+                CValidationState legacyState;
+                valid = CheckTransaction(wtx, legacyState) && legacyState.IsValid();
+            }
+            if (!valid || wtx.GetHash() != hash) {
                 // If a client has a wallet.dat that contains asset transactions, but we are syncing the chain.
                 // we want to make sure that we don't fail to load this wallet transaction just because it is an asset transaction
                 // before asset are active

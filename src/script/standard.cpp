@@ -578,21 +578,6 @@ bool GetDestinationIndexKey(const CTxDestination& dest, uint160& hashBytes, int&
     return false;
 }
 
-static bool IsDestinationIndexPayloadSizeValid(int type, size_t size)
-{
-    switch (type) {
-    case DEST_INDEX_KEY:
-    case DEST_INDEX_SCRIPT:
-        return size == 20;
-    case DEST_INDEX_WITNESS_V1_AUTHSCRIPT:
-    case DEST_INDEX_WITNESS_V2_STRICT_PQ:
-    case DEST_INDEX_WITNESS_V3_STRICT_ECDSA:
-        return size == 32;
-    default:
-        return false;
-    }
-}
-
 bool GetDestinationIndexData(const CTxDestination& dest, CDestinationIndexData& data)
 {
     data.SetNull();
@@ -730,7 +715,7 @@ bool GetScriptDestinationIndexData(const CScript& scriptPubKey, CDestinationInde
         return false;
     }
 
-    if (!IsDestinationIndexPayloadSizeValid(data.type, data.payload.size())) {
+    if (data.payload.empty() || data.payload.size() != DestinationIndexPayloadSize(data.type)) {
         data.SetNull();
         return false;
     }

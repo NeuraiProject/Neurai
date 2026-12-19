@@ -915,16 +915,10 @@ UniValue getaddressutxos(const JSONRPCRequest& request)
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Unknown address type");
         }
 
-        std::string assetNameOut = "XNA";
-        if (assetName != "XNA") {
-            CAmount _amount;
-            if (!GetAssetInfoFromScript(it->second.script, assetNameOut, _amount)) {
-                throw JSONRPCError(RPC_INTERNAL_ERROR, "Couldn't decode asset script");
-            }
-        }
-
         output.push_back(Pair("address", address));
-        output.push_back(Pair("assetName", assetNameOut));
+        // The key records the original attribution. Today's script rules may
+        // no longer recognize the prefix of a historical asset output.
+        output.push_back(Pair("assetName", it->first.asset));
         output.push_back(Pair("txid", it->first.txhash.GetHex()));
         output.push_back(Pair("outputIndex", (int)it->first.index));
         output.push_back(Pair("script", HexStr(it->second.script.begin(), it->second.script.end())));

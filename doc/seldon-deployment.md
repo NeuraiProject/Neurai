@@ -25,7 +25,9 @@ The first connected Seldon block binds the index to the network, height and veri
 
 Once records exist, use the matching build or a separate data directory. Both rebuild modes refuse a conflicting binding before resetting databases. A node that crossed the activation height with older software may lack checkpoints. Use the correct schedule and preserve the existing index settings.
 
-- With complete block history and `-prune=0`, use `-reindex-chainstate` to reconstruct missing checkpoints from the original blocks.
+- On Mainnet with `-addressindex`, `-spentindex` or `-pubkeyindex`, a missing or invalid checkpoint on the connected branch at **any** height from activation through the stored tip requires a full `-reindex`. Both branches of an interrupted coins flush must be covered. A prior upgrade marker cannot prove which binary connected those blocks.
+- If initial sync or a rebuild stops before the first coins flush, restart normally with the same options. Schema 2 with the same height allows an existing empty chainstate database to resume. Only its valid obfuscation key may be present. A missing database or a database with coins and no readable tip or flush pair fails the scheduled Mainnet check. Never delete the chainstate to bypass recovery.
+- Without those indexes, a node with complete block history and `-prune=0` can use `-reindex-chainstate` to reconstruct missing checkpoints from the original blocks. On testnet the destination index boundary at height 10 is independent of the Seldon schedule.
 - With manual or automatic pruning enabled, the node rejects `-reindex-chainstate` before rebuilding any database. Remove that option to restart normally. If recovery is required after pruning, restore a verified complete backup or use `-reindex` and allow for a full blockchain download. Turning off pruning does not restore deleted blocks.
 
 Read `getblockchaininfo` and inspect `positronic.heights.seldon_v1`. A null height means unscheduled. An absent key means the node lacks the verifier. On testnet inspect the individual heights because its schedule is split. On a scheduled network, use `getseldonstate` to check the protocol, version, fingerprint, block hash and confirmed balance. Wait for index recovery to finish if the RPC returns the warmup error.
@@ -35,11 +37,13 @@ At tip H−1 the mempool and template builder evaluate the next block under the 
 ## Operator migration
 
 1. Save a verified backup and record the software version, chain, tip, index flags and wallet backend. Rehearse on an offline clone with enough space for a full rebuild. Retain the previous binaries and data separately.
-2. Keep a full history for recovery. Preserve existing index options. Legacy address, spent and public key indexes with the old destination schema require a full `-reindex`. A chainstate rebuild alone leaves the old index format in place.
+2. Preserve the existing index options. A Mainnet 1.0.7 node with a verifiable pre-activation chainstate can retain its address and spent indexes, including on a pruned validator. Schema 1 and unversioned DePIN beta indexes require a full `-reindex`. Keep access to complete block history for recovery.
 3. Compare the best block, `gettxoutsetinfo` serialized hash, total amount, transaction and output counts, and asset metadata on the same tip. Wait for block connection after file import. Verify clean restart and wallet recovery before enabling payments.
 4. Keep Berkeley DB wallets on Berkeley DB. SQLite is an optional POSIX build choice, independent of activation. See [SQLite storage](wallet-sqlite.md). Wallet key encryption leaves history readable. Use the ordinary backup procedure for the selected backend.
 5. Enable private wallet operations explicitly with `-seldonwallet=1`. Use a backed-up BIP39 wallet and issue new addresses on the intended network. Earlier experimental notes and lab addresses have no automatic migration. Check receipts with `rescanprivatewallet check` and reconcile pending payments before retrying them.
 6. Run mining and proving in separate processes with separate data directories. Monitor template time, peer count, mempool delay, storage and wallet scan progress. Pause payouts if the node or an external reader disagrees on the active tip or accounting.
+
+The destination indexes classify each output at its creation height. Earlier outputs retain 1.0.7 attribution when spent or restored, even after activation. On every network the node accepts a changed strict AuthScript height only while all durable chainstate endpoints are below both the stored and proposed heights. An unscheduled height is inactive. The Seldon profile binding still applies separately. Only revert to 1.0.7 before activation with a compatible wallet and a verified backup. A build without Seldon cannot detect a downgrade from the marker alone.
 
 The identifier index relies on durable LevelDB writes, checksum verification and the startup audit. Silent loss of an individual record after startup may remain undetected until a later audit. Keep verified backups and investigate storage errors before resuming. Never discard index data to bypass a profile mismatch.
 

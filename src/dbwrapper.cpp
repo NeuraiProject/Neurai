@@ -210,11 +210,22 @@ std::vector<unsigned char> CDBWrapper::CreateObfuscateKey() const
 
 }
 
-bool CDBWrapper::IsEmpty()
+bool CDBWrapper::IsEmpty(bool ignoreObfuscationKey) const
 {
-    std::unique_ptr<CDBIterator> it(NewIterator());
+    std::unique_ptr<leveldb::Iterator> it(pdb->NewIterator(iteroptions));
     it->SeekToFirst();
-    return !(it->Valid());
+    if (ignoreObfuscationKey && it->Valid() && obfuscate_key.size() == OBFUSCATE_KEY_NUM_BYTES) {
+        // The key itself is stored unmasked. Require the exact on-disk pair
+        // so malformed metadata cannot make a database look empty.
+        CDataStream key(SER_DISK, CLIENT_VERSION), value(SER_DISK, CLIENT_VERSION);
+        key << OBFUSCATE_KEY_KEY;
+        value << obfuscate_key;
+        if (it->key() == leveldb::Slice(key.data(), key.size()) &&
+            it->value() == leveldb::Slice(value.data(), value.size()))
+            it->Next();
+    }
+    dbwrapper_private::HandleError(it->status());
+    return !it->Valid();
 }
 
 CDBIterator::~CDBIterator() { delete piter; }

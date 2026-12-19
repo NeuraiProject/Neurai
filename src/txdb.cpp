@@ -91,6 +91,28 @@ std::vector<uint256> CCoinsViewDB::GetHeadBlocks() const {
     return vhashHeadBlocks;
 }
 
+bool CCoinsViewDB::ReadIndexHeads(std::vector<uint256>& heads)
+{
+    heads.clear();
+    const fs::path path = GetDataDir() / "chainstate";
+    if (!fs::exists(path / "CURRENT")) return false;
+    // Load any existing obfuscation key without generating one during preflight.
+    CDBWrapper db(path, 1 << 20);
+    const bool best = db.Exists(DB_BEST_BLOCK);
+    const bool interrupted = db.Exists(DB_HEAD_BLOCKS);
+    if (!best && !interrupted) return db.IsEmpty(/*ignoreObfuscationKey=*/true);
+    if (best && interrupted) return false;
+    if (best) {
+        heads.resize(1);
+        return db.Read(DB_BEST_BLOCK, heads.front(), /*exact=*/true) && !heads.front().IsNull();
+    }
+    // BatchWrite records the new head first. A null old head denotes the first flush.
+    if (!db.Read(DB_HEAD_BLOCKS, heads, /*exact=*/true) || heads.size() != 2 || heads.front().IsNull())
+        return false;
+    if (heads.back().IsNull()) heads.pop_back();
+    return true;
+}
+
 bool CCoinsViewDB::BatchWrite(CCoinsMap &mapCoins, const uint256 &hashBlock) {
     CDBBatch batch(db);
     size_t count = 0;
@@ -262,7 +284,7 @@ bool CBlockTreeDB::WriteTxIndex(const std::vector<std::pair<uint256, CDiskTxPos>
 }
 
 bool CBlockTreeDB::ReadSpentIndex(CSpentIndexKey &key, CSpentIndexValue &value) {
-    return Read(std::make_pair(DB_SPENTINDEX, key), value);
+    return Read(std::make_pair(DB_SPENTINDEX, key), value, /*exact=*/true);
 }
 
 bool CBlockTreeDB::UpdateSpentIndex(const std::vector<std::pair<CSpentIndexKey, CSpentIndexValue> >&vect) {
@@ -302,6 +324,8 @@ bool CBlockTreeDB::ReadAddressUnspentIndex(const CDestinationIndexData& addressD
         if (pcursor->GetKey(key) && key.first == DB_ADDRESSUNSPENTINDEX && key.second.type == (unsigned int)addressData.type &&
                 key.second.hashBytes == addressData.payload
                 && (assetName.empty() || key.second.asset == assetName)) {
+            if (pcursor->GetKeySize() != 1 + key.second.GetSerializeSize())
+                return error("Invalid address unspent index key size");
             CAddressUnspentValue nValue;
             if (pcursor->GetValue(nValue)) {
                 unspentOutputs.push_back(std::make_pair(key.second, nValue));
@@ -329,6 +353,8 @@ bool CBlockTreeDB::ReadAddressUnspentIndex(const CDestinationIndexData& addressD
         std::pair<char,CAddressUnspentKey> key;
         if (pcursor->GetKey(key) && key.first == DB_ADDRESSUNSPENTINDEX && key.second.type == (unsigned int)addressData.type &&
                 key.second.hashBytes == addressData.payload) {
+            if (pcursor->GetKeySize() != 1 + key.second.GetSerializeSize())
+                return error("Invalid address unspent index key size");
             CAddressUnspentValue nValue;
             if (pcursor->GetValue(nValue)) {
                 if (key.second.asset != "XNA") {
@@ -381,6 +407,8 @@ bool CBlockTreeDB::ReadAddressIndex(const CDestinationIndexData& addressData, st
         if (pcursor->GetKey(key) && key.first == DB_ADDRESSINDEX && key.second.type == (unsigned int)addressData.type &&
                 key.second.hashBytes == addressData.payload
                 && (assetName.empty() || key.second.asset == assetName)) {
+            if (pcursor->GetKeySize() != 1 + key.second.GetSerializeSize())
+                return error("Invalid address index key size");
             if (end > 0 && key.second.blockHeight > end) {
                 break;
             }
@@ -469,6 +497,36 @@ bool CBlockTreeDB::ReadFlag(const std::string &name, bool &fValue) {
 
 bool CBlockTreeDB::WriteIntFlag(const std::string &name, int value) {
     return Write(std::make_pair(DB_FLAG, name), value);
+}
+
+static const auto DESTINATION_SCHEMA_KEY = std::make_pair(DB_FLAG, std::string(DESTINATION_INDEX_SCHEMA_FLAG));
+static const auto DESTINATION_HEIGHT_KEY = std::make_pair(DB_FLAG, std::string("destinationindexheight"));
+
+bool CBlockTreeDB::ReadDestinationIndexSchema(bool& legacy, int& height) const
+{
+    legacy = !Exists(DESTINATION_SCHEMA_KEY);
+    if (legacy) {
+        // 1.0.7 predates the public key index. Never adopt a torn marker or
+        // mistake an unversioned DePIN development database for 1.0.7.
+        return !Exists(DESTINATION_HEIGHT_KEY) && !Exists(std::make_pair(DB_FLAG, std::string("pubkeyindex")));
+    }
+    int version;
+    return Read(DESTINATION_SCHEMA_KEY, version, /*exact=*/true) && version == DESTINATION_INDEX_SCHEMA_VERSION &&
+           Read(DESTINATION_HEIGHT_KEY, height, /*exact=*/true) && height >= 0;
+}
+
+bool CBlockTreeDB::WriteDestinationIndexSchema(int height)
+{
+    CDBBatch batch(*this);
+    batch.Write(DESTINATION_SCHEMA_KEY, DESTINATION_INDEX_SCHEMA_VERSION);
+    batch.Write(DESTINATION_HEIGHT_KEY, height);
+    return WriteBatch(batch, /*fSync=*/true);
+}
+
+bool CBlockTreeDB::ReadIndexBlock(const uint256& hash, CDiskBlockIndex& index) const
+{
+    return Read(std::make_pair(DB_BLOCK_INDEX, hash), index, /*exact=*/true) &&
+           index.nHeight >= 0 && index.nTx != 0 && index.GetBlockHash() == hash;
 }
 
 bool CBlockTreeDB::ReadIntFlag(const std::string &name, int &value) {

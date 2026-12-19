@@ -256,7 +256,7 @@ public:
     ~CDBWrapper();
 
     template <typename K, typename V>
-    bool Read(const K& key, V& value) const
+    bool Read(const K& key, V& value, bool exact = false) const
     {
         CDataStream ssKey(SER_DISK, CLIENT_VERSION);
         ssKey.reserve(DBWRAPPER_PREALLOC_KEY_SIZE);
@@ -275,6 +275,7 @@ public:
             CDataStream ssValue(strValue.data(), strValue.data() + strValue.size(), SER_DISK, CLIENT_VERSION);
             ssValue.Xor(obfuscate_key);
             ssValue >> value;
+            if (exact && !ssValue.empty()) return false;
         } catch (const std::exception&) {
             return false;
         }
@@ -360,10 +361,8 @@ public:
         return new CDBIterator(*this, pdb->NewIterator(iteroptions));
     }
 
-    /**
-     * Return true if the database managed by this class contains no entries.
-     */
-    bool IsEmpty();
+    /** Check for an empty database, optionally ignoring a valid obfuscation key. */
+    bool IsEmpty(bool ignoreObfuscationKey = false) const;
 
     template<typename K>
     size_t EstimateSize(const K& key_begin, const K& key_end) const

@@ -14,6 +14,7 @@
 #include <boost/thread.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 
 static const char ASSET_FLAG = 'A';
@@ -302,176 +303,71 @@ bool CAssetsDB::AssetDir(std::vector<CDatabasedAssetData>& assets, const std::st
     return true;
 }
 
-bool CAssetsDB::AddressDir(std::vector<std::pair<std::string, CAmount> >& vecAssetAmount, int& totalEntries, const bool& fGetTotal, const std::string& address, const size_t count, const long start)
+// A reorganization under 1.0.7 could leave zero balances in both directions.
+// Exclude them before counting or paging so a retained index and a replay
+// return the same holders and balances without rewriting historical rows.
+static bool ReadBalanceDirectory(CAssetsDB& db, char direction, const std::string& name,
+                                 std::vector<std::pair<std::string, CAmount>>& rows,
+                                 int& totalEntries, bool getTotal, size_t count, long start)
 {
-    // Flush and open the iterator under one cs_main: no full flush can be
-    // halfway through writing these rows, and the iterator reads a fixed
-    // snapshot from then on, so the scan below needs no lock.
-    std::unique_ptr<CDBIterator> pcursor;
+    // Both passes for a negative offset must see the same flushed snapshot.
+    std::unique_ptr<CDBIterator> cursor;
     {
         LOCK(cs_main);
         FlushStateForDatabaseReads();
-        pcursor.reset(NewIterator());
+        cursor.reset(db.NewIterator());
     }
-    pcursor->Seek(std::make_pair(ADDRESS_ASSET_QUANTITY_FLAG, std::make_pair(address, std::string())));
 
-    if (fGetTotal) {
-        totalEntries = 0;
-        while (pcursor->Valid()) {
+    const auto first = std::make_pair(direction, std::make_pair(name, std::string()));
+    int64_t matches = 0;
+    size_t skip = start > 0 ? start : 0;
+    const auto scan = [&](bool countOnly) {
+        size_t loaded = 0;
+        cursor->Seek(first);
+        while (cursor->Valid() && (countOnly || loaded < std::min(count, MAX_DATABASE_RESULTS))) {
             boost::this_thread::interruption_point();
-
-            std::pair<char, std::pair<std::string, std::string> > key;
-            if (pcursor->GetKey(key) && key.first == ADDRESS_ASSET_QUANTITY_FLAG && key.second.first == address) {
-                totalEntries++;
-            } else {
-                // The address's rows are contiguous: past the last one, stop
-                // instead of walking the rest of the database.
-                break;
+            std::pair<char, std::pair<std::string, std::string>> key;
+            if (!cursor->GetKey(key) || key.first != direction || key.second.first != name) break;
+            CAmount amount;
+            if (!cursor->GetValue(amount)) return error("%s: failed to read asset balance", __func__);
+            if (amount != 0) {
+                if (countOnly) {
+                    ++matches;
+                } else if (skip) {
+                    --skip;
+                } else {
+                    rows.emplace_back(key.second.second, amount);
+                    ++loaded;
+                }
             }
-            pcursor->Next();
+            cursor->Next();
         }
+        cursor->CheckStatus();
         return true;
-    }
+    };
 
-    size_t skip = 0;
-    if (start >= 0) {
-        skip = start;
-    }
-    else {
-        // compute table size for backwards offset
-        long table_size = 0;
-        while (pcursor->Valid()) {
-            boost::this_thread::interruption_point();
-
-            std::pair<char, std::pair<std::string, std::string> > key;
-            if (pcursor->GetKey(key) && key.first == ADDRESS_ASSET_QUANTITY_FLAG && key.second.first == address) {
-                table_size += 1;
-            } else {
-                break;
-            }
-            pcursor->Next();
+    if (getTotal || start < 0) {
+        if (!scan(true)) return false;
+        if (getTotal) {
+            if (matches > std::numeric_limits<int>::max()) return error("%s: too many balances", __func__);
+            totalEntries = static_cast<int>(matches);
+            return true;
         }
-        skip = std::max<long>(table_size + start, 0);
-        // Back to the address's first row. SeekToFirst() landed on the first
-        // key of the whole database, so a negative start always returned nothing.
-        pcursor->Seek(std::make_pair(ADDRESS_ASSET_QUANTITY_FLAG, std::make_pair(address, std::string())));
+        skip = std::max<int64_t>(0, matches + start);
     }
-
-
-    size_t loaded = 0;
-    size_t offset = 0;
-
-    // Load assets
-    while (pcursor->Valid() && loaded < count && loaded < MAX_DATABASE_RESULTS) {
-        boost::this_thread::interruption_point();
-
-        std::pair<char, std::pair<std::string, std::string> > key;
-        if (pcursor->GetKey(key) && key.first == ADDRESS_ASSET_QUANTITY_FLAG && key.second.first == address) {
-                if (offset < skip) {
-                    offset += 1;
-                }
-                else {
-                    CAmount amount;
-                    if (pcursor->GetValue(amount)) {
-                        vecAssetAmount.emplace_back(std::make_pair(key.second.second, amount));
-                        loaded += 1;
-                    } else {
-                        return error("%s: failed to Address Asset Quanity", __func__);
-                    }
-                }
-            pcursor->Next();
-        } else {
-            break;
-        }
-    }
-
-    return true;
+    return scan(false);
 }
 
-// Can get to total count of addresses that belong to a certain asset_name, or get you the list of all address that belong to a certain asset_name
-bool CAssetsDB::AssetAddressDir(std::vector<std::pair<std::string, CAmount> >& vecAddressAmount, int& totalEntries, const bool& fGetTotal, const std::string& assetName, const size_t count, const long start)
+bool CAssetsDB::AddressDir(std::vector<std::pair<std::string, CAmount>>& rows, int& totalEntries,
+                           const bool& getTotal, const std::string& address, size_t count, long start)
 {
-    // Flush and open the iterator under one cs_main: no full flush can be
-    // halfway through writing these rows, and the iterator reads a fixed
-    // snapshot from then on, so the scan below needs no lock.
-    std::unique_ptr<CDBIterator> pcursor;
-    {
-        LOCK(cs_main);
-        FlushStateForDatabaseReads();
-        pcursor.reset(NewIterator());
-    }
-    pcursor->Seek(std::make_pair(ASSET_ADDRESS_QUANTITY_FLAG, std::make_pair(assetName, std::string())));
+    return ReadBalanceDirectory(*this, ADDRESS_ASSET_QUANTITY_FLAG, address, rows, totalEntries, getTotal, count, start);
+}
 
-    if (fGetTotal) {
-        totalEntries = 0;
-        while (pcursor->Valid()) {
-            boost::this_thread::interruption_point();
-
-            std::pair<char, std::pair<std::string, std::string> > key;
-            if (pcursor->GetKey(key) && key.first == ASSET_ADDRESS_QUANTITY_FLAG && key.second.first == assetName) {
-                totalEntries += 1;
-            } else {
-                // The asset's rows are contiguous: past the last one, stop
-                // instead of walking the rest of the database.
-                break;
-            }
-            pcursor->Next();
-        }
-        return true;
-    }
-
-    size_t skip = 0;
-    if (start >= 0) {
-        skip = start;
-    }
-    else {
-        // compute table size for backwards offset
-        long table_size = 0;
-        while (pcursor->Valid()) {
-            boost::this_thread::interruption_point();
-
-            std::pair<char, std::pair<std::string, std::string> > key;
-            if (pcursor->GetKey(key) && key.first == ASSET_ADDRESS_QUANTITY_FLAG && key.second.first == assetName) {
-                table_size += 1;
-            } else {
-                break;
-            }
-            pcursor->Next();
-        }
-        skip = std::max<long>(table_size + start, 0);
-        // Back to the asset's first row. SeekToFirst() landed on the first key
-        // of the whole database, so a negative start always returned nothing.
-        pcursor->Seek(std::make_pair(ASSET_ADDRESS_QUANTITY_FLAG, std::make_pair(assetName, std::string())));
-    }
-
-    size_t loaded = 0;
-    size_t offset = 0;
-
-    // Load assets
-    while (pcursor->Valid() && loaded < count && loaded < MAX_DATABASE_RESULTS) {
-        boost::this_thread::interruption_point();
-
-        std::pair<char, std::pair<std::string, std::string> > key;
-        if (pcursor->GetKey(key) && key.first == ASSET_ADDRESS_QUANTITY_FLAG && key.second.first == assetName) {
-            if (offset < skip) {
-                offset += 1;
-            }
-            else {
-                CAmount amount;
-                if (pcursor->GetValue(amount)) {
-                    vecAddressAmount.emplace_back(std::make_pair(key.second.second, amount));
-                    loaded += 1;
-                } else {
-                    return error("%s: failed to Asset Address Quanity", __func__);
-                }
-            }
-            pcursor->Next();
-        } else {
-            break;
-        }
-    }
-
-    return true;
+bool CAssetsDB::AssetAddressDir(std::vector<std::pair<std::string, CAmount>>& rows, int& totalEntries,
+                                const bool& getTotal, const std::string& assetName, size_t count, long start)
+{
+    return ReadBalanceDirectory(*this, ASSET_ADDRESS_QUANTITY_FLAG, assetName, rows, totalEntries, getTotal, count, start);
 }
 
 // Holders of several assets in one pass. See assetdb.h for the contract; the

@@ -42,7 +42,7 @@ static const int64_t nMaxBlockDBCache = 2;
 static const int64_t nMaxBlockDBAndTxIndexCache = 1024;
 //! Max memory allocated to coin DB specific cache (MiB)
 static const int64_t nMaxCoinsDBCache = 8;
-static constexpr int DESTINATION_INDEX_SCHEMA_VERSION = 1;
+static constexpr int DESTINATION_INDEX_SCHEMA_VERSION = 2;
 static constexpr const char* DESTINATION_INDEX_SCHEMA_FLAG = "destinationindexschema";
 //! Set when every connected block has its DEPIN restriction undo record
 static constexpr int DEPIN_RESTRICTION_UNDO_SCHEMA_VERSION = 1;
@@ -87,6 +87,8 @@ public:
     bool HaveCoin(const COutPoint &outpoint) const override;
     uint256 GetBestBlock() const override;
     std::vector<uint256> GetHeadBlocks() const override;
+    /** Read durable heads before opening chainstate. Only an empty DB has zero heads on success. */
+    static bool ReadIndexHeads(std::vector<uint256>& heads);
     bool BatchWrite(CCoinsMap &mapCoins, const uint256 &hashBlock) override;
     CCoinsViewCursor *Cursor() const override;
 
@@ -155,6 +157,9 @@ public:
     bool WriteFlag(const std::string &name, bool fValue);
     bool ReadFlag(const std::string &name, bool &fValue);
     bool WriteIntFlag(const std::string &name, int value);
+    bool ReadDestinationIndexSchema(bool& legacy, int& height) const;
+    bool WriteDestinationIndexSchema(int height);
+    bool ReadIndexBlock(const uint256& hash, CDiskBlockIndex& index) const;
     bool ReadIntFlag(const std::string &name, int &value);
     bool LoadBlockIndexGuts(const Consensus::Params& consensusParams, std::function<CBlockIndex*(const uint256&)> insertBlockIndex);
 
