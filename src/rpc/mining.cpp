@@ -293,8 +293,8 @@ UniValue prioritisetransaction(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() != 3)
         throw std::runtime_error(
-            "prioritisetransaction <txid> <dummy value> <fee delta>\n"
-            "Accepts the transaction into mined blocks at a higher (or lower) priority\n"
+            "prioritisetransaction \"txid\" dummy fee_delta\n"
+            "Adjust the local fee used for block selection. Inclusion is not guaranteed.\n"
             "\nArguments:\n"
             "1. \"txid\"       (string, required) The transaction id.\n"
             "2. dummy          (numeric, optional) API-Compatibility for previous API. Must be zero or null.\n"
@@ -355,7 +355,7 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() > 1)
         throw std::runtime_error(
-            "getblocktemplate ( TemplateRequest )\n"
+            "getblocktemplate ( template_request )\n"
             "\nIf the request parameters include a 'mode' key, that is used to explicitly select between the default 'template' request or a 'proposal'.\n"
             "It returns data needed to construct a block to work on.\n"
             "For full specification, see BIPs 22, 23, 9, and 145:\n"
@@ -843,7 +843,7 @@ static bool ParseKawpowNonce(const std::string& text, uint64_t& nonce)
 static UniValue getkawpowhash(const JSONRPCRequest& request) {
     if (request.fHelp || request.params.size() < 4 || request.params.size() > 5) {
         throw std::runtime_error(
-                "getkawpowhash \"header_hash\" \"mix_hash\" nonce, height, \"target\"\n"
+                "getkawpowhash \"header_hash\" \"mix_hash\" \"nonce\" height ( \"target\" )\n"
                 "\nGet the kawpow hash for a block given its block data\n"
 
                 "\nArguments\n"
@@ -852,10 +852,13 @@ static UniValue getkawpowhash(const JSONRPCRequest& request) {
                 "3. \"nonce\"              (string, required) 1 to 16 hex digits, optionally prefixed with 0x\n"
                 "4. \"height\"             (number, required) the height of the block data that is being hashed\n"
                 "5. \"target\"             (string, optional) the target to meet (exactly 64 hex digits)\n"
-                "\nResult:\n"
+                "\n"
+                "Result:\n"
+                "An object with digest and mix_hash (hex), info (string) and result (string \"true\" or \"false\")\n"
+                "indicating whether the mix hash matches. If a target is supplied, meets_target is also a string flag.\n"
                 "\nExamples:\n"
                 + HelpExampleCli("getkawpowhash", "\"header_hash\" \"mix_hash\" \"0x100000\" 2456")
-                + HelpExampleRpc("getkawpowhash", "\"header_hash\" \"mix_hash\" \"0x100000\" 2456")
+                + HelpExampleRpc("getkawpowhash", "\"header_hash\", \"mix_hash\", \"0x100000\", 2456")
         );
     }
 
@@ -923,16 +926,18 @@ static UniValue pprpcsb(const JSONRPCRequest& request) {
     if (request.fHelp || request.params.size() != 3) {
         throw std::runtime_error(
                 "pprpcsb \"header_hash\" \"mix_hash\" \"nonce\"\n"
-                "\nAttempts to submit new block to network mined by kawpow gpu miner via rpc.\n"
+                "\nSubmit work for a KAWPOW template held by this node. Unknown header hashes are rejected.\n"
 
                 "\nArguments\n"
                 "1. \"header_hash\"        (string, required) the header hash given to the GPU miner (exactly 64 hex digits)\n"
                 "2. \"mix_hash\"           (string, required) the mix hash mined by the GPU miner (exactly 64 hex digits)\n"
                 "3. \"nonce\"              (string, required) 1 to 16 hex digits, optionally prefixed with 0x\n"
-                "\nResult:\n"
+                "\n"
+                "Result:\n"
+                "true on acceptance, or a status string such as duplicate, duplicate-invalid, inconclusive or a rejection reason.\n"
                 "\nExamples:\n"
                 + HelpExampleCli("pprpcsb", "\"header_hash\" \"mix_hash\" \"0x100000\"")
-                + HelpExampleRpc("pprpcsb", "\"header_hash\" \"mix_hash\" \"0x100000\"")
+                + HelpExampleRpc("pprpcsb", "\"header_hash\", \"mix_hash\", \"0x100000\"")
         );
     }
 
@@ -1316,7 +1321,7 @@ UniValue setgenerate(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() < 1 || request.params.size() > 2)
         throw std::runtime_error(
             "setgenerate generate ( genproclimit )\n"
-            "\nSet 'generate' true or false to turn generation on or off.\n"
+            "\nEnable or disable generation. On regtest use generate or generatetoaddress instead.\n"
             "Generation is limited to 'genproclimit' processors, -1 is unlimited.\n"
             "See the getgenerate call for the current setting.\n"
             "\nArguments:\n"

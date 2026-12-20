@@ -27,7 +27,9 @@ static UniValue getseldonstate(const JSONRPCRequest& request)
             "getseldonstate ( \"profile\" )\n"
             "Read the confirmed Seldon v1 " SELDON_NETWORK_LABEL " pool at the active tip.\n"
             "The optional profile must match the configured verification key fingerprint.\n"
-            "Amounts are decimal strings in base units. Outflow includes payouts and pool-paid fees. Excludes pending actions.\n");
+            "Returns protocol, version, profile, height, blockhash, active and the counts leaves and spent.\n"
+            "Balance fields balance, deposited and outflow are decimal strings in base units. Outflow includes payouts and pool-paid fees.\n"
+            "Pending actions are excluded. Before activation the counters and amounts are zero.\n");
     if (!seldon::Configured() || !seldon::Settings().valid())
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Seldon v1 " SELDON_NETWORK_LABEL " profile is not configured");
     const auto& profile = seldon::Settings().Keys();

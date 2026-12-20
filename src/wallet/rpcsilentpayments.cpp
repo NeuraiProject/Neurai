@@ -430,7 +430,8 @@ UniValue importsilentpaymentviewkey(const JSONRPCRequest& request)
             "  \"code\": \"str\", \"scanned_height\": n, \"found\": n\n"
             "}\n"
             "\nExamples:\n"
-            + HelpExampleCli("importsilentpaymentviewkey", "\"<hex>\" \"<hex>\" 0"));
+            "> neurai-cli -stdin importsilentpaymentviewkey\n"
+            "Enter the scan private key, spend public key and optional start height on separate lines, then end input.\n");
 
     const std::vector<unsigned char> scanBytes = ParseHexV(request.params[0], "scan_private_key");
     const std::vector<unsigned char> spendBytes = ParseHexV(request.params[1], "spend_pubkey");
@@ -482,7 +483,7 @@ UniValue repairsilentpaymentidentity(const JSONRPCRequest& request)
             + HelpRequiringPassphrase(pwallet) + "\n"
             "\nResult:\n"
             "{\n"
-            "  \"previous_code\": \"str\",  (string) the code that was stored (do not use it)\n"
+            "  \"previous_code\": \"str\",  (string, optional) the code that was stored (do not use it)\n"
             "  \"code\": \"str\"            (string) the code derived from the seed\n"
             "}\n"
             "\nExamples:\n"

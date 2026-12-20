@@ -193,6 +193,14 @@ class BlockchainTest(NeuraiTestFramework):
         best_hash = node.getbestblockhash()
         second_best_hash = node.getblockhash(199)
         header = node.getblockheader(best_hash)
+        assert_equal(node.getblockheader(blockhash=best_hash), header)
+        assert_equal(node.getblockheader(hash=best_hash), header)
+        assert_equal(node.getblockdeltas(blockhash=best_hash)["hash"], best_hash)
+        decoded = node.decodeblock(node.getblock(best_hash, 0))
+        assert_equal(decoded["hash"], best_hash)
+        assert_equal(decoded["tx"][0]["txid"], node.getblock(best_hash)["tx"][0])
+        for invalid in ("xxxx", "00"):
+            assert_raises_rpc_error(-22, "Block decode failed", node.decodeblock, invalid)
 
         assert_equal(header['hash'], best_hash)
         assert_equal(header['height'], 200)

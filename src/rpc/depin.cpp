@@ -399,9 +399,32 @@ UniValue DepinRpcPQ(const JSONRPCRequest& request)
     return FinishDepinRpcResponsePQ(*answer,r.method,r.Hash(),outerHash,&responseKey,identity);
 }
 
+static std::string DepinMethodHelp(const std::string& method)
+{
+    // These names share a handler but have different request and response schemas.
+    static const std::map<std::string, std::string> help = {
+        {"depingetmsginfo", "Discover the pool with protocol, request_id and timestamp_ms. Returns its identity, accepted_protocols and server_time_ms."},
+        {"depinpoolstats", "Public query with empty args. Returns message counts, payload sizes and memory use."},
+        {"depinmcpstatus", "Public query with empty args. Returns enabled, running and worker statistics when configured."},
+        {"depingetkemkeys", "Protocol 7 only. Supply 1 to 50 entries in args.addresses. Returns keys with address and kem_key (null when unavailable)."},
+        {"depingetancestorrecipients", "Public token query with optional args.max_results and args.stop_at. Returns eligible ancestor recipients."},
+        {"depinchallenge", "Sign a request with args.type set to receive or admin. Returns challenge, expires_in and type."},
+        {"depinsubmitmsg", "Submit a signed request with args.encrypted in classic mode or args.message in PQ mode. Returns result, hash and timestamp."},
+        {"depinlistsections", "Use empty args. Returns sections with names, labels and depths. A receive challenge enables personal access information."},
+        {"depinreceivemsg", "Use a receive challenge and optional args.timestamp, after_hash and limit. Returns messages and has_more."},
+        {"depinreceiveseq", "Use a receive challenge and optional args.cursor, limit and from_timestamp. Returns messages, cursor and has_more."},
+        {"depinclearmsg", "Use an admin challenge and args.mode (expired, all or hours). Set args.hours for hours mode. Returns removed and remaining."},
+    };
+    return method + " request\n" + help.at(method) +
+        "\nPass one JSON request object. The result above describes the signed response body.\n"
+        "The pool serves protocol " + std::to_string(DEPIN_RPC_PROTOCOL_VERSION) + " (classic) or " +
+        std::to_string(DEPIN_RPC_PROTOCOL_VERSION_PQ) + " (PQ). Use depinsignrpc on the signing wallet for authenticated requests.\n"
+        "See doc/depin-request-signatures.md and doc/depin-pq-mode.md for request and envelope formats.\n";
+}
+
 UniValue DepinRpcV4(const JSONRPCRequest& request)
 {
-    if (request.fHelp) throw std::runtime_error(request.strMethod+" request\nDePIN protocol "+std::to_string(DEPIN_RPC_PROTOCOL_VERSION)+" (classic mode) or "+std::to_string(DEPIN_RPC_PROTOCOL_VERSION_PQ)+" (PQ mode), as the pool serves. One JSON object; legacy signatures are rejected.\nSee doc/depin-request-signatures.md and doc/depin-pq-mode.md. Use depinsignrpc method request on the signing wallet.\n");
+    if (request.fHelp) throw std::runtime_error(DepinMethodHelp(request.strMethod));
     if (request.params.size()!=1 || !request.params[0].isObject()) throw DepinRpcError(RPC_INVALID_PARAMETER,"unsupported_protocol","DePIN unsupported_protocol: one protocol "+std::to_string(DepinActiveProtocol())+" request object required");
     // One pool, one mode: a request of the other protocol learns which one to use
     const UniValue& given=request.params[0]["protocol"];

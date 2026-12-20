@@ -1274,6 +1274,8 @@ class RewardsTest(NeuraiTestFramework):
 
     def distributereward_is_retired(self):
         self.log.info("distributereward no longer pays (NIP-048 B0)")
+        assert "distributereward" not in self.nodes[0].help()
+        assert "Retired" in self.nodes[0].help("distributereward")
         assert_raises_rpc_error(-32, "distributereward no longer sends payments",
                                 self.nodes[0].distributereward, "STOCK1", 1, "XNA", 1)
 
@@ -1336,6 +1338,22 @@ class RewardsTest(NeuraiTestFramework):
         for recipient in largest["recipients"]:
             assert_equal(n0.listassetbalancesbyaddress(recipient["address"])["PAYOUT13"], recipient["amount"])
 
+    def purge_snapshot(self):
+        node = self.nodes[0]
+        height = node.getblockcount() + 2
+        for h in (height, height + 1):
+            node.requestsnapshot("STOCK1", h)
+        node.generate(3)
+        self.sync_all()
+        other = node.getsnapshot("STOCK1", height + 1)
+        assert other and node.getsnapshot("STOCK1", height)
+        assert_raises_rpc_error(-8, "Snapshot height must be positive", node.purgesnapshot, "STOCK1", 0)
+        assert_raises_rpc_error(-1, "purgesnapshot", node.purgesnapshot, "STOCK1", height, height + 1)
+        assert_equal(node.purgesnapshot(asset_name="STOCK1", block_height=height), {"name": "STOCK1", "height": height})
+        assert_equal(node.getsnapshot("STOCK1", height), None)
+        assert_equal(node.getsnapshot("STOCK1", height + 1), other)
+        assert_equal(node.purgesnapshot("STOCK1", height + 1), {"name": "STOCK1", "height": height + 1})
+
     def run_test(self):
         self.activate_assets()
         self.basic_test_xna()
@@ -1354,6 +1372,7 @@ class RewardsTest(NeuraiTestFramework):
         self.basic_test_asset_round_down_uneven_distribution_2()
         self.basic_test_asset_round_down_uneven_distribution_3()
         self.plan_remainder_exceptions_and_reorg()
+        self.purge_snapshot()
         # self.test_asset_bulk()
 
 

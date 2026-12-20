@@ -185,6 +185,7 @@ UniValue getrawtransaction(const JSONRPCRequest& request)
             "     }\n"
             "     ,...\n"
             "  ],\n"
+            "  \"height\": n,            (numeric, optional) Block height, or -1 outside the active chain\n"
             "  \"blockhash\" : \"hash\",   (string) the block hash\n"
             "  \"confirmations\" : n,      (numeric) The confirmations\n"
             "  \"time\" : ttt,             (numeric) The transaction time in seconds since epoch (Jan 1 1970 GMT)\n"
@@ -402,14 +403,14 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
             "    transferwithmessage      0\n"
             "    issue                  " + i64tostr(GetBurnAmount(AssetType::ROOT) / COIN) + " to " + GetBurnAddress(AssetType::ROOT) + "\n"
             "    issue (subasset)       " + i64tostr(GetBurnAmount(AssetType::SUB) / COIN) + " to " + GetBurnAddress(AssetType::SUB) + "\n"
-            "    issue_unique             " + i64tostr(GetBurnAmount(AssetType::UNIQUE) / COIN) + " to " + GetBurnAddress(AssetType::UNIQUE) + "\n"
+            "    issue_unique             " + i64tostr(GetBurnAmount(AssetType::UNIQUE) / COIN) + " to " + GetBurnAddress(AssetType::UNIQUE) + " (per asset)\n"
             "    reissue                " + i64tostr(GetBurnAmount(AssetType::REISSUE) / COIN) + " to " + GetBurnAddress(AssetType::REISSUE) + "\n"
             "    issue_restricted      " + i64tostr(GetBurnAmount(AssetType::RESTRICTED) / COIN) + " to " + GetBurnAddress(AssetType::RESTRICTED) + "\n"
             "    reissue_restricted     " + i64tostr(GetBurnAmount(AssetType::REISSUE) / COIN) + " to " + GetBurnAddress(AssetType::REISSUE) + "\n"
             "    issue_qualifier       " + i64tostr(GetBurnAmount(AssetType::QUALIFIER) / COIN) + " to " + GetBurnAddress(AssetType::QUALIFIER) + "\n"
             "    issue_qualifier (sub)  " + i64tostr(GetBurnAmount(AssetType::SUB_QUALIFIER) / COIN) + " to " + GetBurnAddress(AssetType::SUB_QUALIFIER) + "\n"
-            "    tag_addresses          " + "0.1 to " + GetBurnAddress(AssetType::NULL_ADD_QUALIFIER) + " (per address)\n"
-            "    untag_addresses        " + "0.1 to " + GetBurnAddress(AssetType::NULL_ADD_QUALIFIER) + " (per address)\n"
+            "    tag_addresses          " + ValueFromAmount(GetBurnAmount(AssetType::NULL_ADD_QUALIFIER)).getValStr() + " to " + GetBurnAddress(AssetType::NULL_ADD_QUALIFIER) + " (per address)\n"
+            "    untag_addresses          0\n"
             "    freeze_addresses         0\n"
             "    unfreeze_addresses       0\n"
             "    freeze_asset             0\n"
@@ -560,10 +561,10 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
             "             {\n"
             "               \"asset_name\":\"asset_name\", (string, required) a qualifier name (starts with '#')\n"
             "               \"asset_quantity\":n,          (number or string, optional, default=1) the number of units to be issued (1 to 10)\n"
-            "               \"has_ipfs\":[0-1],            (boolean, optional, default=false), whether ifps hash is going \n"
+            "               \"has_ipfs\":[0-1],            (boolean, optional, default=false), whether an IPFS hash is going\n"
             "                                                to be added to the asset\n"
             "               \"ipfs_hash\":\"hash\",        (string, optional but required if has_ipfs = 1), an ipfs hash or a \n"
-            "                                                txid hash once RIP5 is activated\n"
+            "                                                transaction ID when messaging is active\n"
             "               \"root_change_address\"        (string, optional) Only applies when issuing subqualifiers.\n"
             "                                                The address where the root qualifier will be sent.\n"
             "                                                If not specified, it will be sent to the output address.\n"
@@ -658,16 +659,20 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
             "\"transaction\"              (string) hex string of the transaction\n"
 
             "\nExamples:\n"
-            + HelpExampleCli("createrawtransaction", "\"[{\\\"txid\\\":\\\"mycoin\\\",\\\"vout\\\":0}]\" \"{\\\"address\\\":0.01}\"")
-            + HelpExampleCli("createrawtransaction", "\"[{\\\"txid\\\":\\\"mycoin\\\",\\\"vout\\\":0}]\" \"{\\\"data\\\":\\\"00010203\\\"}\"")
-            + HelpExampleCli("createrawtransaction", "\"[{\\\"txid\\\":\\\"mycoin\\\",\\\"vout\\\":0}]\" \"{\\\"RXissueAssetXXXXXXXXXXXXXXXXXhhZGt\\\":500,\\\"change_address\\\":change_amount,\\\"issuer_address\\\":{\\\"issue\\\":{\\\"asset_name\\\":\\\"MYASSET\\\",\\\"asset_quantity\\\":1000000,\\\"units\\\":1,\\\"reissuable\\\":0,\\\"has_ipfs\\\":1,\\\"ipfs_hash\\\":\\\"43f81c6f2c0593bde5a85e09ae662816eca80797\\\"}}}\"")
-            + HelpExampleCli("createrawtransaction", "\"[{\\\"txid\\\":\\\"mycoin\\\",\\\"vout\\\":0}]\" \"{\\\"RXissueRestrictedXXXXXXXXXXXXzJZ1q\\\":1500,\\\"change_address\\\":change_amount,\\\"issuer_address\\\":{\\\"issue_restricted\\\":{\\\"asset_name\\\":\\\"$MYASSET\\\",\\\"asset_quantity\\\":1000000,\\\"verifier_string\\\":\\\"#TAG & !KYC\\\",\\\"units\\\":1,\\\"reissuable\\\":0,\\\"has_ipfs\\\":1,\\\"ipfs_hash\\\":\\\"43f81c6f2c0593bde5a85e09ae662816eca80797\\\"}}}\"")
-            + HelpExampleCli("createrawtransaction", "\"[{\\\"txid\\\":\\\"mycoin\\\",\\\"vout\\\":0}]\" \"{\\\"RXissueUniqueAssetXXXXXXXXXXWEAe58\\\":20,\\\"change_address\\\":change_amount,\\\"issuer_address\\\":{\\\"issue_unique\\\":{\\\"root_name\\\":\\\"MYASSET\\\",\\\"asset_tags\\\":[\\\"ALPHA\\\",\\\"BETA\\\"],\\\"ipfs_hashes\\\":[\\\"43f81c6f2c0593bde5a85e09ae662816eca80797\\\",\\\"43f81c6f2c0593bde5a85e09ae662816eca80797\\\"]}}}\"")
-            + HelpExampleCli("createrawtransaction", "\"[{\\\"txid\\\":\\\"mycoin\\\",\\\"vout\\\":0},{\\\"txid\\\":\\\"myasset\\\",\\\"vout\\\":0}]\" \"{\\\"address\\\":{\\\"transfer\\\":{\\\"MYASSET\\\":50}}}\"")
-            + HelpExampleCli("createrawtransaction", "\"[{\\\"txid\\\":\\\"mycoin\\\",\\\"vout\\\":0},{\\\"txid\\\":\\\"myasset\\\",\\\"vout\\\":0}]\" \"{\\\"address\\\":{\\\"transferwithmessage\\\":{\\\"MYASSET\\\":50,\\\"message\\\":\\\"hash\\\",\\\"expire_time\\\": utc_time}}}\"")
-            + HelpExampleCli("createrawtransaction", "\"[{\\\"txid\\\":\\\"mycoin\\\",\\\"vout\\\":0},{\\\"txid\\\":\\\"myownership\\\",\\\"vout\\\":0}]\" \"{\\\"issuer_address\\\":{\\\"reissue\\\":{\\\"asset_name\\\":\\\"MYASSET\\\",\\\"asset_quantity\\\":2000000}}}\"")
-            + HelpExampleCli("createrawtransaction", "\"[{\\\"txid\\\":\\\"mycoin\\\",\\\"vout\\\":0}]\" \"[{\\\"address\\\":500},{\\\"address\\\":{\\\"issue\\\":{\\\"asset_name\\\":\\\"MYASSET\\\",\\\"asset_quantity\\\":1000000,\\\"units\\\":1,\\\"reissuable\\\":0,\\\"has_ipfs\\\":0}}}]\"")
-            + HelpExampleRpc("createrawtransaction", "\"[{\\\"txid\\\":\\\"mycoin\\\",\\\"vout\\\":0}]\", \"{\\\"data\\\":\\\"00010203\\\"}\"")
+            "Replace angle-bracketed values with your inputs and destinations. Include change and owner token outputs as required.\n"
+            + HelpExampleCli("createrawtransaction", "'[{\"txid\":\"<txid>\",\"vout\":0}]' '{\"<address>\":0.01}'")
+            + HelpExampleCli("createrawtransaction", "'[{\"txid\":\"<txid>\",\"vout\":0}]' '{\"data\":\"00010203\"}'")
+            + HelpExampleCli("createrawtransaction", "'[{\"txid\":\"<txid>\",\"vout\":0}]' '{\"" + GetBurnAddress(AssetType::ROOT) + "\":" +
+                ValueFromAmount(GetBurnAmount(AssetType::ROOT)).getValStr() + ",\"<issuer>\":{\"issue\":{\"asset_name\":\"MYASSET\",\"asset_quantity\":1000000,\"units\":1,\"reissuable\":1,\"has_ipfs\":0}}}'")
+            + HelpExampleCli("createrawtransaction", "'[{\"txid\":\"<txid>\",\"vout\":0},{\"txid\":\"<owner_txid>\",\"vout\":0}]' '{\"" + GetBurnAddress(AssetType::RESTRICTED) + "\":" +
+                ValueFromAmount(GetBurnAmount(AssetType::RESTRICTED)).getValStr() + ",\"<issuer>\":{\"issue_restricted\":{\"asset_name\":\"$MYASSET\",\"asset_quantity\":1000000,\"verifier_string\":\"true\",\"units\":1,\"reissuable\":1,\"has_ipfs\":0}}}'")
+            + HelpExampleCli("createrawtransaction", "'[{\"txid\":\"<txid>\",\"vout\":0},{\"txid\":\"<owner_txid>\",\"vout\":0}]' '{\"" + GetBurnAddress(AssetType::UNIQUE) + "\":" +
+                ValueFromAmount(GetBurnAmount(AssetType::UNIQUE) * 2).getValStr() + ",\"<issuer>\":{\"issue_unique\":{\"root_name\":\"MYASSET\",\"asset_tags\":[\"ALPHA\",\"BETA\"]}}}'")
+            + HelpExampleCli("createrawtransaction", "'[{\"txid\":\"<txid>\",\"vout\":0},{\"txid\":\"<owner_txid>\",\"vout\":0}]' '{\"" + GetBurnAddress(AssetType::REISSUE) + "\":" +
+                ValueFromAmount(GetBurnAmount(AssetType::REISSUE)).getValStr() + ",\"<issuer>\":{\"reissue\":{\"asset_name\":\"MYASSET\",\"asset_quantity\":2000000}}}'")
+            + HelpExampleCli("createrawtransaction", "'[{\"txid\":\"<txid>\",\"vout\":0},{\"txid\":\"<asset_txid>\",\"vout\":0}]' '{\"<address>\":{\"transfer\":{\"MYASSET\":50}}}'")
+            + HelpExampleCli("createrawtransaction", "'[{\"txid\":\"<txid>\",\"vout\":0},{\"txid\":\"<asset_txid>\",\"vout\":0}]' '{\"<address>\":{\"transferwithmessage\":{\"MYASSET\":50,\"message\":\"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\",\"expire_time\":0}}}'")
+            + HelpExampleRpc("createrawtransaction", "[{\"txid\":\"<txid>\",\"vout\":0}], {\"data\":\"00010203\"}")
         );
 
     if (request.params[0].isNull() || !request.params[0].isArray())
@@ -1690,7 +1695,7 @@ UniValue decoderawtransaction(const JSONRPCRequest& request)
             "           \"message\" : \"message\", (string optional) the message if one was sent\n"
             "           \"expire_time\" : n,      (numeric optional) the message epoch expiration time if one was set\n"
             "         \"addresses\" : [           (json array of string)\n"
-            "           \"12tvKAXCxZjSmdNbao16dKXC8tRWfcF5oc\"   (string) neurai address\n"
+            "           \"<address>\"   (string) neurai address\n"
             "           ,...\n"
             "         ]\n"
             "       }\n"
@@ -1951,7 +1956,7 @@ UniValue combinerawtransaction(const JSONRPCRequest& request)
             "\"hex\"            (string) The hex-encoded raw transaction with signature(s)\n"
 
             "\nExamples:\n"
-            + HelpExampleCli("combinerawtransaction", "[\"myhex1\", \"myhex2\", \"myhex3\"]")
+            + HelpExampleCli("combinerawtransaction", "'[\"myhex1\", \"myhex2\", \"myhex3\"]'")
         );
 
 
@@ -2392,7 +2397,7 @@ UniValue testmempoolaccept(const JSONRPCRequest& request)
                 "\nThis checks if the transaction violates the consensus or policy rules.\n"
                 "\nSee sendrawtransaction call.\n"
                 "\nArguments:\n"
-                "1. [\"rawtxs\"]       (array, required) An array of hex strings of raw transactions.\n"
+                "1. rawtxs           (array, required) An array of hex strings of raw transactions.\n"
                 "                                        Length must be one for now.\n"
                 "2. allowhighfees    (boolean, optional, default=false) Allow high fees\n"
                 "\nResult:\n"
@@ -2413,7 +2418,7 @@ UniValue testmempoolaccept(const JSONRPCRequest& request)
                 "Sign the transaction, and get back the hex\n"
                 + HelpExampleCli("signrawtransaction", "\"myhex\"") +
                 "\nTest acceptance of the transaction (signed hex)\n"
-                + HelpExampleCli("testmempoolaccept", "\"signedhex\"") +
+                + HelpExampleCli("testmempoolaccept", "'[\"signedhex\"]'") +
                 "\nAs a json rpc call\n"
                 + HelpExampleRpc("testmempoolaccept", "[\"signedhex\"]")
                 // clang-format on

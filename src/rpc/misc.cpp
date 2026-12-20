@@ -55,10 +55,9 @@ UniValue getinfo(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() != 0)
         throw std::runtime_error(
             "getinfo\n"
-            "\nDEPRECATED. Returns an object containing various state info.\n"
+            "\nDEPRECATED. Use getblockchaininfo, getnetworkinfo and getwalletinfo for current node and wallet details.\n"
             "\nResult:\n"
             "{\n"
-            "  \"deprecation-warning\": \"...\" (string) warning that the getinfo command is deprecated and will be removed in 0.16\n"
             "  \"version\": xxxxx,           (numeric) the server version\n"
             "  \"protocolversion\": xxxxx,   (numeric) the protocol version\n"
             "  \"walletversion\": xxxxx,     (numeric) the wallet version\n"
@@ -222,8 +221,8 @@ UniValue validateaddress(const JSONRPCRequest& request)
             "  \"hdmasterkeyid\" : \"<hash160>\" (string, optional) The Hash160 of the HD master pubkey\n"
             "}\n"
             "\nExamples:\n"
-            + HelpExampleCli("validateaddress", "\"1PSSGeFHDnKNxiEyFrD1wcEaHr9hrQDDWc\"")
-            + HelpExampleRpc("validateaddress", "\"1PSSGeFHDnKNxiEyFrD1wcEaHr9hrQDDWc\"")
+            + HelpExampleCli("validateaddress", "\"<address>\"")
+            + HelpExampleRpc("validateaddress", "\"<address>\"")
         );
 
 #ifdef ENABLE_WALLET
@@ -376,9 +375,9 @@ UniValue createmultisig(const JSONRPCRequest& request)
 
             "\nExamples:\n"
             "\nCreate a multisig address from 2 addresses\n"
-            + HelpExampleCli("createmultisig", "2 \"[\\\"16sSauSf5pF2UkUwvKGq4qjNRzBZYqgEL5\\\",\\\"171sgjn4YtPu27adkKGrdDwzRTxnRkBfKV\\\"]\"") +
+            + HelpExampleCli("createmultisig", "2 \"[\\\"<address1>\\\",\\\"<address2>\\\"]\"") +
             "\nAs a json rpc call\n"
-            + HelpExampleRpc("createmultisig", "2, \"[\\\"16sSauSf5pF2UkUwvKGq4qjNRzBZYqgEL5\\\",\\\"171sgjn4YtPu27adkKGrdDwzRTxnRkBfKV\\\"]\"")
+            + HelpExampleRpc("createmultisig", "2, [\"<address1>\", \"<address2>\"]")
         ;
         throw std::runtime_error(msg);
     }
@@ -410,11 +409,11 @@ UniValue verifymessage(const JSONRPCRequest& request)
             "\nUnlock the wallet for 30 seconds\n"
             + HelpExampleCli("walletpassphrase", "\"mypassphrase\" 30") +
             "\nCreate the signature\n"
-            + HelpExampleCli("signmessage", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\" \"my message\"") +
+            + HelpExampleCli("signmessage", "\"<address1>\" \"my message\"") +
             "\nVerify the signature\n"
-            + HelpExampleCli("verifymessage", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\" \"signature\" \"my message\"") +
+            + HelpExampleCli("verifymessage", "\"<address1>\" \"signature\" \"my message\"") +
             "\nAs json rpc\n"
-            + HelpExampleRpc("verifymessage", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\", \"signature\", \"my message\"")
+            + HelpExampleRpc("verifymessage", "\"<address1>\", \"signature\", \"my message\"")
         );
 
     LOCK(cs_main);
@@ -461,7 +460,7 @@ UniValue signmessagewithprivkey(const JSONRPCRequest& request)
             "\nCreate the signature\n"
             + HelpExampleCli("signmessagewithprivkey", "\"privkey\" \"my message\"") +
             "\nVerify the signature\n"
-            + HelpExampleCli("verifymessage", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\" \"signature\" \"my message\"") +
+            + HelpExampleCli("verifymessage", "\"<address1>\" \"signature\" \"my message\"") +
             "\nAs json rpc\n"
             + HelpExampleRpc("signmessagewithprivkey", "\"privkey\", \"my message\"")
         );
@@ -620,19 +619,20 @@ UniValue logging(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() > 2) {
         throw std::runtime_error(
-            "logging [include,...] <exclude>\n"
+            "logging ( [\"include\",...] [\"exclude\",...] )\n"
             "Gets and sets the logging configuration.\n"
-            "When called without an argument, returns the list of categories that are currently being debug logged.\n"
-            "When called with arguments, adds or removes categories from debug logging.\n"
+            "With no arguments, returns the current state of every logging category.\n"
+            "Inclusions are applied before exclusions. Use [] to skip inclusions.\n"
             "The valid logging categories are: " + ListLogCategories() + "\n"
-            "libevent logging is configured on startup and cannot be modified by this RPC during runtime."
+            "Changing libevent logging at runtime requires libevent 2.1.1 or later.\n"
             "Arguments:\n"
             "1. \"include\" (array of strings) add debug logging for these categories.\n"
             "2. \"exclude\" (array of strings) remove debug logging for these categories.\n"
-            "\nResult: <categories>  (string): a list of the logging categories that are active.\n"
+            "\nResult:\n"
+            "An object mapping each logging category to 1 (enabled) or 0 (disabled).\n"
             "\nExamples:\n"
             + HelpExampleCli("logging", "\"[\\\"all\\\"]\" \"[\\\"http\\\"]\"")
-            + HelpExampleRpc("logging", "[\"all\"], \"[libevent]\"")
+            + HelpExampleRpc("logging", "[\"all\"], [\"http\"]")
         );
     }
 
@@ -749,13 +749,13 @@ UniValue getaddressmempool(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() > 2)
         throw std::runtime_error(
-            "getaddressmempool\n"
+            "getaddressmempool {\"addresses\":[\"address\",...]} ( includeAssets )\n"
             "\nReturns all mempool deltas for an address (requires addressindex to be enabled).\n"
             "\nArguments:\n"
             "{\n"
             "  \"addresses\"\n"
             "    [\n"
-            "      \"address\"  (string) The base58check encoded address\n"
+            "      \"address\"  (string) A Neurai address (Base58, AuthScript, strict PQ or strict ECDSA)\n"
             "      ,...\n"
             "    ]\n"
             "},\n"
@@ -763,21 +763,21 @@ UniValue getaddressmempool(const JSONRPCRequest& request)
             "\nResult:\n"
             "[\n"
             "  {\n"
-            "    \"address\"  (string) The base58check encoded address\n"
+            "    \"address\"  (string) A Neurai address (Base58, AuthScript, strict PQ or strict ECDSA)\n"
             "    \"assetName\"  (string) The name of the associated asset (XNA for Neurai)\n"
             "    \"txid\"  (string) The related txid\n"
             "    \"index\"  (number) The related input or output index\n"
             "    \"satoshis\"  (number) The difference of satoshis\n"
             "    \"timestamp\"  (number) The time the transaction entered the mempool (seconds)\n"
             "    \"prevtxid\"  (string) The previous txid (if spending)\n"
-            "    \"prevout\"  (string) The previous transaction output index (if spending)\n"
+            "    \"prevout\"  (number) The previous transaction output index (if spending)\n"
             "  }\n"
             "]\n"
             "\nExamples:\n"
-            + HelpExampleCli("getaddressmempool", "'{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}'")
-            + HelpExampleRpc("getaddressmempool", "{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}")
-            + HelpExampleCli("getaddressmempool", "'{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}', true")
-            + HelpExampleRpc("getaddressmempool", "{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}, true")
+            + HelpExampleCli("getaddressmempool", "'{\"addresses\": [\"<address>\"]}'")
+            + HelpExampleRpc("getaddressmempool", "{\"addresses\": [\"<address>\"]}")
+            + HelpExampleCli("getaddressmempool", "'{\"addresses\": [\"<address>\"]}' true")
+            + HelpExampleRpc("getaddressmempool", "{\"addresses\": [\"<address>\"]}, true")
         );
 
     std::vector<CDestinationIndexData> addresses;
@@ -839,35 +839,36 @@ UniValue getaddressutxos(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() != 1)
         throw std::runtime_error(
-            "getaddressutxos\n"
+            "getaddressutxos {\"addresses\":[\"address\",...]}\n"
             "\nReturns all unspent outputs for an address (requires addressindex to be enabled).\n"
             "\nArguments:\n"
             "{\n"
             "  \"addresses\"\n"
             "    [\n"
-            "      \"address\"  (string) The base58check encoded address\n"
+            "      \"address\"  (string) A Neurai address (Base58, AuthScript, strict PQ or strict ECDSA)\n"
             "      ,...\n"
             "    ],\n"
-            "  \"chainInfo\",  (boolean, optional, default false) Include chain info with results\n"
+            "  \"chainInfo\"  (boolean, optional, default false) Include chain info with results\n"
             "  \"assetName\"   (string, optional) Get UTXOs for a particular asset instead of XNA ('*' for all assets).\n"
             "}\n"
             "\nResult\n"
             "[\n"
             "  {\n"
-            "    \"address\"  (string) The address base58check encoded\n"
+            "    \"address\"  (string) The Neurai address\n"
             "    \"assetName\" (string) The asset associated with the UTXOs (XNA for Neurai)\n"
             "    \"txid\"  (string) The output txid\n"
             "    \"height\"  (number) The block height\n"
             "    \"outputIndex\"  (number) The output index\n"
-            "    \"script\"  (strin) The script hex encoded\n"
+            "    \"script\"  (string) The script hex encoded\n"
             "    \"satoshis\"  (number) The number of satoshis of the output\n"
             "  }\n"
             "]\n"
+            "With chainInfo, the result is an object containing utxos, hash and height.\n"
             "\nExamples:\n"
-            + HelpExampleCli("getaddressutxos", "'{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}'")
-            + HelpExampleRpc("getaddressutxos", "{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}")
-            + HelpExampleCli("getaddressutxos", "'{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"],\"assetName\":\"MY_ASSET\"}'")
-            + HelpExampleRpc("getaddressutxos", "{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"],\"assetName\":\"MY_ASSET\"}")
+            + HelpExampleCli("getaddressutxos", "'{\"addresses\": [\"<address>\"]}'")
+            + HelpExampleRpc("getaddressutxos", "{\"addresses\": [\"<address>\"]}")
+            + HelpExampleCli("getaddressutxos", "'{\"addresses\": [\"<address>\"],\"assetName\":\"MY_ASSET\"}'")
+            + HelpExampleRpc("getaddressutxos", "{\"addresses\": [\"<address>\"],\"assetName\":\"MY_ASSET\"}")
             );
 
     bool includeChainInfo = false;
@@ -944,13 +945,13 @@ UniValue getaddressdeltas(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() != 1 || !request.params[0].isObject())
         throw std::runtime_error(
-            "getaddressdeltas\n"
+            "getaddressdeltas {\"addresses\":[\"address\",...]}\n"
             "\nReturns all changes for an address (requires addressindex to be enabled).\n"
             "\nArguments:\n"
             "{\n"
             "  \"addresses\"\n"
             "    [\n"
-            "      \"address\"  (string) The base58check encoded address\n"
+            "      \"address\"  (string) A Neurai address (Base58, AuthScript, strict PQ or strict ECDSA)\n"
             "      ,...\n"
             "    ]\n"
             "  \"start\" (number) The start block height\n"
@@ -965,15 +966,17 @@ UniValue getaddressdeltas(const JSONRPCRequest& request)
             "    \"satoshis\"  (number) The difference of satoshis\n"
             "    \"txid\"  (string) The related txid\n"
             "    \"index\"  (number) The related input or output index\n"
+            "    \"blockindex\" (number) Transaction position in the block\n"
             "    \"height\"  (number) The block height\n"
-            "    \"address\"  (string) The base58check encoded address\n"
+            "    \"address\"  (string) A Neurai address (Base58, AuthScript, strict PQ or strict ECDSA)\n"
             "  }\n"
             "]\n"
+            "With chainInfo and a height range, the result is an object containing deltas, start and end.\n"
             "\nExamples:\n"
-            + HelpExampleCli("getaddressdeltas", "'{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}'")
-            + HelpExampleRpc("getaddressdeltas", "{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}")
-            + HelpExampleCli("getaddressdeltas", "'{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"],\"assetName\":\"MY_ASSET\"}'")
-            + HelpExampleRpc("getaddressdeltas", "{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"],\"assetName\":\"MY_ASSET\"}")
+            + HelpExampleCli("getaddressdeltas", "'{\"addresses\": [\"<address>\"]}'")
+            + HelpExampleRpc("getaddressdeltas", "{\"addresses\": [\"<address>\"]}")
+            + HelpExampleCli("getaddressdeltas", "'{\"addresses\": [\"<address>\"],\"assetName\":\"MY_ASSET\"}'")
+            + HelpExampleRpc("getaddressdeltas", "{\"addresses\": [\"<address>\"],\"assetName\":\"MY_ASSET\"}")
         );
 
 
@@ -1093,13 +1096,13 @@ UniValue getaddressbalance(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() > 2)
         throw std::runtime_error(
-            "getaddressbalance\n"
-            "\nReturns the balance for an address(es) (requires addressindex to be enabled).\n"
+            "getaddressbalance {\"addresses\":[\"address\",...]} ( includeAssets )\n"
+            "\nReturn balances for one or more addresses (requires addressindex to be enabled).\n"
             "\nArguments:\n"
             "{\n"
-            "  \"addresses:\"\n"
+            "  \"addresses\":\n"
             "    [\n"
-            "      \"address\"  (string) The base58check encoded address\n"
+            "      \"address\"  (string) A Neurai address (Base58, AuthScript, strict PQ or strict ECDSA)\n"
             "      ,...\n"
             "    ]\n"
             "},\n"
@@ -1107,22 +1110,22 @@ UniValue getaddressbalance(const JSONRPCRequest& request)
             "\n"
             "\nResult:\n"
             "{\n"
-            "  \"balance\"  (string) The current balance in satoshis\n"
-            "  \"received\"  (string) The total number of satoshis received (including change)\n"
+            "  \"balance\"  (number) Current balance in base units\n"
+            "  \"received\"  (number) Base units received (including change)\n"
             "}\n"
             "OR\n"
             "[\n"
             "  {\n"
             "    \"assetName\"  (string) The asset associated with the balance (XNA for Neurai)\n"
-            "    \"balance\"  (string) The current balance in satoshis\n"
-            "    \"received\"  (string) The total number of satoshis received (including change)\n"
+            "    \"balance\"  (number) Current balance in base units\n"
+            "    \"received\"  (number) Base units received (including change)\n"
             "  },...\n"
             "\n]"
             "\nExamples:\n"
-            + HelpExampleCli("getaddressbalance", "'{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}'")
-            + HelpExampleCli("getaddressbalance", "'{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}', true")
-            + HelpExampleRpc("getaddressbalance", "{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}")
-            + HelpExampleRpc("getaddressbalance", "{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}, true")
+            + HelpExampleCli("getaddressbalance", "'{\"addresses\": [\"<address>\"]}'")
+            + HelpExampleCli("getaddressbalance", "'{\"addresses\": [\"<address>\"]}' true")
+            + HelpExampleRpc("getaddressbalance", "{\"addresses\": [\"<address>\"]}")
+            + HelpExampleRpc("getaddressbalance", "{\"addresses\": [\"<address>\"]}, true")
         );
 
     std::vector<CDestinationIndexData> addresses;
@@ -1209,13 +1212,13 @@ UniValue getaddresstxids(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() > 2)
         throw std::runtime_error(
-            "getaddresstxids\n"
-            "\nReturns the txids for an address(es) (requires addressindex to be enabled).\n"
+            "getaddresstxids {\"addresses\":[\"address\",...]} ( includeAssets )\n"
+            "\nReturn transaction IDs for one or more addresses (requires addressindex to be enabled).\n"
             "\nArguments:\n"
             "{\n"
             "  \"addresses\"\n"
             "    [\n"
-            "      \"address\"  (string) The base58check encoded address\n"
+            "      \"address\"  (string) A Neurai address (Base58, AuthScript, strict PQ or strict ECDSA)\n"
             "      ,...\n"
             "    ]\n"
             "  \"start\" (number, optional) The start block height\n"
@@ -1228,10 +1231,10 @@ UniValue getaddresstxids(const JSONRPCRequest& request)
             "  ,...\n"
             "]\n"
             "\nExamples:\n"
-            + HelpExampleCli("getaddresstxids", "'{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}'")
-            + HelpExampleRpc("getaddresstxids", "{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}")
-            + HelpExampleCli("getaddresstxids", "'{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}', true")
-            + HelpExampleRpc("getaddresstxids", "{\"addresses\": [\"12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX\"]}, true")
+            + HelpExampleCli("getaddresstxids", "'{\"addresses\": [\"<address>\"]}'")
+            + HelpExampleRpc("getaddresstxids", "{\"addresses\": [\"<address>\"]}")
+            + HelpExampleCli("getaddresstxids", "'{\"addresses\": [\"<address>\"]}' true")
+            + HelpExampleRpc("getaddresstxids", "{\"addresses\": [\"<address>\"]}, true")
         );
 
     std::vector<CDestinationIndexData> addresses;
@@ -1317,16 +1320,17 @@ UniValue getspentinfo(const JSONRPCRequest& request)
 
     if (request.fHelp || request.params.size() != 1 || !request.params[0].isObject())
         throw std::runtime_error(
-            "getspentinfo\n"
-            "\nReturns the txid and index where an output is spent.\n"
+            "getspentinfo {\"txid\":\"hash\",\"index\":n}\n"
+            "\nLook up a spent output with -spentindex. The named object parameter is txid_index.\n"
             "\nArguments:\n"
             "{\n"
             "  \"txid\" (string) The hex string of the txid\n"
-            "  \"index\" (number) The start block height\n"
+            "  \"index\" (number) The zero-based output number in the funding transaction\n"
             "}\n"
             "\nResult:\n"
             "{\n"
             "  \"txid\"  (string) The transaction id\n"
+            "  \"height\" (number) The spending block height\n"
             "  \"index\"  (number) The spending input index\n"
             "  ,...\n"
             "}\n"
@@ -1372,10 +1376,10 @@ UniValue getpubkey(const JSONRPCRequest& request)
             "\nResult:\n"
             "{\n"
             "  \"address\": \"address\",         (string) The Neurai address\n"
-            "  \"pubkey\": \"hex\",              (string) The public key in hex format\n"
-            "  \"revealed\": true|false,         (boolean) Whether the public key has been revealed\n"
-            "  \"height\": n,                    (numeric) Block height where it was revealed\n"
-            "  \"txid\": \"hash\",               (string) Transaction ID where it was revealed\n"
+            "  \"pubkey\": \"hex\",              (string) Public key in hex, empty if unrevealed\n"
+            "  \"revealed\": n,                  (numeric) 1 if revealed, 0 otherwise\n"
+            "  \"height\": n,                    (numeric) Block height of the reveal, or 0\n"
+            "  \"txid\": \"hash\",               (string) Transaction ID of the reveal, or empty\n"
             "  \"kem_keys\": [                   (array) Registered reception keys, at most one per suite\n"
             "    {\n"
             "      \"suite\": \"ML-KEM-768\",     (string) The KEM suite\n"
@@ -1388,8 +1392,8 @@ UniValue getpubkey(const JSONRPCRequest& request)
             "  ]\n"
             "}\n"
             "\nExamples:\n"
-            + HelpExampleCli("getpubkey", "\"NXa1b2c3d4e5f6...\"")
-            + HelpExampleRpc("getpubkey", "\"NXa1b2c3d4e5f6...\"")
+            + HelpExampleCli("getpubkey", "\"<address>\"")
+            + HelpExampleRpc("getpubkey", "\"<address>\"")
         );
 
     if (!fPubKeyIndex) {
@@ -1460,7 +1464,7 @@ static const CRPCCommand commands[] =
     { "addressindex",       "getaddressbalance",      &getaddressbalance,      {"addresses","includeAssets"} },
 
     /* Blockchain */
-    { "blockchain",         "getspentinfo",           &getspentinfo,           {} },
+    { "blockchain",         "getspentinfo",           &getspentinfo,           {"txid_index"} },
     { "blockchain",         "getpubkey",              &getpubkey,              {"address"} },
 
     /* Not shown in help */

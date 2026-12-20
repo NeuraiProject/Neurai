@@ -41,7 +41,7 @@ signatures.
 
 Every request is bound to:
 
-- Version 5, the exact RPC method and the authentication class.
+- Version 6, the exact RPC method and the authentication class.
 - The network's genesis hash, from `GetConsensus().hashGenesisBlock`.
 - The pool's compressed public key and the configured root.
 - A random 32-byte `instance_id`, regenerated on startup, on resetting/changing
@@ -157,14 +157,14 @@ information into private information.
 
 ## Discovery, responses and errors
 
-`depingetmsginfo` is the only bootstrap: it accepts the reduced object with version 5,
+`depingetmsginfo` accepts a bootstrap object with protocol 6,
 request_id and timestamp_ms, in order to discover the identity before it can be
 included in a complete request. To compute `R`, it uses the public class, zero network/instance/membership_revision,
 an empty pool_pubkey, and empty root/token/address/challenge/args. The other RPCs
 require an explicit identity that matches the current service.
 
 The bootstrap response advertises network, pool key, root, instance_id,
-`accepted_protocols: [5]` and `server_time_ms`, inside its signed body. The signature of that first response does not replace pinning
+`accepted_protocols: [6]` and `server_time_ms`, inside its signed body. The signature of that first response does not replace pinning
 the key or the client's independent comparison against other sources. A bootstrap response sent
 to the wrong destination must be detected against the identity the client
 expects, when it already knows it.
@@ -189,7 +189,7 @@ to match: it does not take the received hash as a substitute for its original
 request.
 
 The body directly contains the result or `{"error": {"code": ...,
-"message": ..., "data": {"depin_error": ..., "expected_protocol": 5}}}`. The
+"message": ..., "data": {"depin_error": ..., "expected_protocol": 6}}}`. The
 existing codes are retained: for example `-10` service not fresh, `-26`
 unauthorized recipient and `-20` purge storage failure. The
 reasons include `unsupported_protocol`, `invalid_parameters`,

@@ -150,7 +150,9 @@ class RestrictedAssetsTest(NeuraiTestFramework):
         assert_raises_rpc_error(None, "Units must be between -1 and 8", n0.reissuerestrictedasset, asset_name, qty, to_address, change_verifier, verifier, change_address, -2)
 
         # reissue
-        txid = n0.reissuerestrictedasset(asset_name, qty, to_address, change_verifier, verifier, change_address, units, reissuable, ipfs_hash)
+        txid = n0.reissuerestrictedasset(asset_name=asset_name, qty=qty, to_address=to_address,
+                                        change_verifier=change_verifier, new_verifier=verifier, change_address=change_address,
+                                        new_units=units, reissuable=reissuable, new_ipfs=ipfs_hash)
 
         # verify
         assert_equal(64, len(txid[0]))

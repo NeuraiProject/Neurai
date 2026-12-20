@@ -372,6 +372,20 @@ BOOST_FIXTURE_TEST_SUITE(rpc_tests, TestingSetup)
         BOOST_CHECK_EQUAL(adr.get_str(), "2001:4d48:ac57:400:cacf:e9ff:fe1d:9c63/128");
     }
 
+    BOOST_AUTO_TEST_CASE(rpc_asset_named_conversions)
+    {
+        for (const auto* method : {"reissue", "reissuerestrictedasset"}) {
+            BOOST_CHECK_EQUAL(RPCConvertNamedValues(method, {"new_units=2"})["new_units"].get_int(), 2);
+            BOOST_CHECK_EQUAL(RPCConvertNamedValues(method, {"new_unit=2"})["new_unit"].get_int(), 2);
+        }
+        for (const auto* method : {"listaddressesbyasset", "listassetbalancesbyaddress"}) {
+            BOOST_CHECK(RPCConvertNamedValues(method, {"onlytotal=true"})["onlytotal"].get_bool());
+            BOOST_CHECK(RPCConvertNamedValues(method, {"totalonly=true"})["totalonly"].get_bool());
+        }
+        BOOST_CHECK_EQUAL(RPCConvertNamedValues("getdistributestatus", {"snapshot_height=5"})["snapshot_height"].get_int(), 5);
+        BOOST_CHECK_EQUAL(RPCConvertNamedValues("getdistributestatus", {"block_height=5"})["block_height"].get_int(), 5);
+    }
+
     BOOST_AUTO_TEST_CASE(rpc_convert_values_generatetoaddress_test)
     {
         BOOST_TEST_MESSAGE("Running RPC Convert Values GenerateToAddress Test");

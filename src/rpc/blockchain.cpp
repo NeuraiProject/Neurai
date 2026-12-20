@@ -355,7 +355,7 @@ UniValue getblockcount(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() != 0)
         throw std::runtime_error(
             "getblockcount\n"
-            "\nReturns the number of blocks in the longest blockchain.\n"
+            "\nReturn the height of the active chain tip. Genesis has height zero.\n"
             "\nResult:\n"
             "n    (numeric) The current block count\n"
             "\nExamples:\n"
@@ -372,7 +372,7 @@ UniValue getbestblockhash(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() != 0)
         throw std::runtime_error(
             "getbestblockhash\n"
-            "\nReturns the hash of the best (tip) block in the longest blockchain.\n"
+            "\nReturn the hash of the active chain tip.\n"
             "\nResult:\n"
             "\"hex\"      (string) the block hash hex encoded\n"
             "\nExamples:\n"
@@ -491,8 +491,8 @@ UniValue waitforblockheight(const JSONRPCRequest& request)
             "  \"height\" : {     (int) Block height\n"
             "}\n"
             "\nExamples:\n"
-            + HelpExampleCli("waitforblockheight", "\"100\", 1000")
-            + HelpExampleRpc("waitforblockheight", "\"100\", 1000")
+            + HelpExampleCli("waitforblockheight", "100 1000")
+            + HelpExampleRpc("waitforblockheight", "100, 1000")
         );
     int timeout = 0;
 
@@ -813,7 +813,18 @@ UniValue getmempoolentry(const JSONRPCRequest& request)
 UniValue getblockdeltas(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() != 1)
-        throw std::runtime_error("");
+        throw std::runtime_error(
+            "getblockdeltas \"blockhash\"\n"
+            "\nReturn address changes for an active-chain block. Requires the block data on disk\n"
+            "and -spentindex for previous outputs. Pruned blocks may be unavailable.\n"
+            "\nArguments:\n"
+            "1. \"blockhash\" (string, required) The block hash in hex.\n"
+            "\nResult:\n"
+            "A block object with hash, height, confirmations and a deltas array. Each entry\n"
+            "contains txid, index, inputs and outputs. Amounts in satoshis are signed base units.\n"
+            "\nExamples:\n"
+            + HelpExampleCli("getblockdeltas", "\"<blockhash>\"")
+            + HelpExampleRpc("getblockdeltas", "\"<blockhash>\""));
 
     std::string strHash = request.params[0].get_str();
     uint256 hash(uint256S(strHash));
@@ -837,12 +848,12 @@ UniValue getblockhashes(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() < 2)
         throw std::runtime_error(
-            "getblockhashes timestamp\n"
-            "\nReturns array of hashes of blocks within the timestamp range provided.\n"
+            "getblockhashes high low ( options )\n"
+            "\nList block hashes in the given timestamp range. Requires -timestampindex.\n"
             "\nArguments:\n"
             "1. high         (numeric, required) The newer block timestamp\n"
             "2. low          (numeric, required) The older block timestamp\n"
-            "3. options      (string, required) A json object\n"
+            "3. options      (object, optional) Filters and output format\n"
             "    {\n"
             "      \"noOrphans\":true   (boolean) will only include blocks on the main chain\n"
             "      \"logicalTimes\":true   (boolean) will include logical timestamps with hashes\n"
@@ -935,11 +946,11 @@ UniValue getblockheader(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() < 1 || request.params.size() > 2)
         throw std::runtime_error(
-            "getblockheader \"hash\" ( verbose )\n"
-            "\nIf verbose is false, returns a string that is serialized, hex-encoded data for blockheader 'hash'.\n"
-            "If verbose is true, returns an Object with information about blockheader <hash>.\n"
+            "getblockheader \"blockhash\" ( verbose )\n"
+            "\nIf verbose is false, returns a string that is serialized, hex-encoded data for the block header.\n"
+            "If verbose is true, returns an Object with information about the block header.\n"
             "\nArguments:\n"
-            "1. \"hash\"          (string, required) The block hash\n"
+            "1. \"blockhash\"     (string, required) The block hash\n"
             "2. verbose           (boolean, optional, default=true) true for a json object, false for the hex encoded data\n"
             "\nResult (for verbose = true):\n"
             "{\n"
@@ -1022,6 +1033,9 @@ UniValue getblock(const JSONRPCRequest& request)
             "  ],\n"
             "  \"time\" : ttt,          (numeric) The block time in seconds since epoch (Jan 1 1970 GMT)\n"
             "  \"mediantime\" : ttt,    (numeric) The median block time in seconds since epoch (Jan 1 1970 GMT)\n"
+            "  \"headerhash\": \"hex\",    (string) KAWPOW header hash\n"
+            "  \"mixhash\": \"hex\",       (string) KAWPOW mix hash\n"
+            "  \"nonce64\": n,           (numeric) KAWPOW nonce\n"
             "  \"nonce\" : n,           (numeric) The nonce\n"
             "  \"bits\" : \"1d00ffff\", (string) The bits\n"
             "  \"difficulty\" : x.xxx,  (numeric) The difficulty\n"
@@ -1105,30 +1119,31 @@ UniValue decodeblock(const JSONRPCRequest& request)
                 "1. \"blockhex\"          (string, required) The block hex\n"
                 "\nResult:\n"
                 "{\n"
-                "  \"hash\" : \"hash\",     (string) the block hash (same as provided)\n"
+                "  \"hash\" : \"hash\",     (string) the computed block hash\n"
                 "  \"size\" : n,            (numeric) The block size\n"
                 "  \"strippedsize\" : n,    (numeric) The block size excluding witness data\n"
                 "  \"weight\" : n           (numeric) The block weight as defined in BIP 141\n"
-                "  \"height\" : n,          (numeric) The block height or index\n"
+                "  \"height\" : n,          (numeric) The height field in the header\n"
                 "  \"version\" : n,         (numeric) The block version\n"
                 "  \"versionHex\" : \"00000000\", (string) The block version formatted in hexadecimal\n"
                 "  \"merkleroot\" : \"xxxx\", (string) The merkle root\n"
-                "  \"tx\" : [               (array of string) The transaction ids\n"
-                "     \"transactionid\"     (string) The transaction id\n"
-                "     ,...\n"
-                "  ],\n"
+                "  \"tx\": [ {...}, ... ],   (array) Decoded transactions including inputs and outputs\n"
                 "  \"time\" : ttt,          (numeric) The block time in seconds since epoch (Jan 1 1970 GMT)\n"
+                "  \"headerhash\": \"hex\",    (string) KAWPOW header hash\n"
+                "  \"mixhash\": \"hex\",       (string) KAWPOW mix hash\n"
+                "  \"nonce64\": n,           (numeric) KAWPOW nonce\n"
                 "  \"nonce\" : n,           (numeric) The nonce\n"
                 "  \"bits\" : \"1d00ffff\", (string) The bits\n"
                 "}\n"
                 "\nExamples:\n"
-                + HelpExampleCli("decodeblock", "\"xxxx\"")
-                + HelpExampleRpc("decodeblock", "\"xxxx\"")
+                + HelpExampleCli("decodeblock", "\"<block_hex>\"")
+                + HelpExampleRpc("decodeblock", "\"<block_hex>\"")
         );
 
     std::string strHex = request.params[0].get_str();
     CBlock block;
-    DecodeHexBlk(block, strHex);
+    if (!DecodeHexBlk(block, strHex))
+        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
 
     return decodeblockToJSON(block);
 }
@@ -1220,12 +1235,12 @@ UniValue pruneblockchain(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() != 1)
         throw std::runtime_error(
-            "pruneblockchain\n"
+            "pruneblockchain height\n"
             "\nArguments:\n"
             "1. \"height\"       (numeric, required) The block height to prune up to. May be set to a discrete height, or a unix timestamp\n"
             "                  to prune blocks whose block time is at least 2 hours older than the provided timestamp.\n"
             "\nResult:\n"
-            "n    (numeric) Height of the last block pruned.\n"
+            "n    (numeric) Pruning target after applying the minimum retention window. Whole files are removed, so older blocks can remain available.\n"
             "\nExamples:\n"
             + HelpExampleCli("pruneblockchain", "1000")
             + HelpExampleRpc("pruneblockchain", "1000"));
@@ -1524,6 +1539,9 @@ UniValue getblockchaininfo(const JSONRPCRequest& request)
             "  \"headers\": xxxxxx,        (numeric) the current number of headers we have validated\n"
             "  \"bestblockhash\": \"...\", (string) the hash of the currently best block\n"
             "  \"difficulty\": xxxxxx,     (numeric) the current difficulty\n"
+            "  \"difficulty_algorithm\": \"xxx\", (string) BTC or DGW-180\n"
+            "  \"DGW_activation_height\": n,    (number) included before DGW activation\n"
+            "  \"zk_portable_tree\": {...},     (object) activation_height, active_at_tip and active_for_next_block\n"
             "  \"mediantime\": xxxxxx,     (numeric) median time for the current best block\n"
             "  \"verificationprogress\": xxxx, (numeric) estimate of verification progress [0..1]\n"
             "  \"chainwork\": \"xxxx\"     (string) total amount of work in active chain, in hexadecimal\n"
@@ -1729,6 +1747,7 @@ UniValue getibdstatus(const JSONRPCRequest& request)
             "  \"headers\": n,                        (numeric) best validated header height\n"
             "  \"header_batches\": n,                 (numeric) requested header batches received\n"
             "  \"headers_in_batches\": n,             (numeric) headers in those batches\n"
+            "  \"unsolicited_header_responses\": n,      (numeric) header responses without a matching request\n"
             "  \"average_request_to_response_us\": n, (numeric) average request-to-response time\n"
             "  \"average_validation_us\": n,          (numeric) average local processing time\n"
             "  \"peers\": [ ... ]                      (array) per-peer timing counters\n"
@@ -2143,7 +2162,7 @@ UniValue clearmempool(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() != 0) {
         throw std::runtime_error(
                 "clearmempool\n"
-                "\nRemoves all transaction from the mempool\n"
+                "\nRemove all transactions from the local mempool.\n"
                 "\nExamples:\n"
                 + HelpExampleCli("clearmempool", "")
                 + HelpExampleRpc("clearmempool", "")
@@ -2169,10 +2188,10 @@ static const CRPCCommand commands[] =
     { "blockchain",         "getblockcount",          &getblockcount,          {} },
     { "blockchain",         "getblock",               &getblock,               {"blockhash","verbosity|verbose"} },
     { "blockchain",         "decodeblock",            &decodeblock,               {"blockhex"} },
-    { "blockchain",         "getblockdeltas",         &getblockdeltas,         {} },
-    { "blockchain",         "getblockhashes",         &getblockhashes,         {} },
+    { "blockchain",         "getblockdeltas",         &getblockdeltas,         {"blockhash"} },
+    { "blockchain",         "getblockhashes",         &getblockhashes,         {"high", "low", "options"} },
     { "blockchain",         "getblockhash",           &getblockhash,           {"height"} },
-    { "blockchain",         "getblockheader",         &getblockheader,         {"blockhash","verbose"} },
+    { "blockchain",         "getblockheader",         &getblockheader,         {"blockhash|hash","verbose"} },
     { "blockchain",         "getchaintips",           &getchaintips,           {} },
     { "blockchain",         "getdifficulty",          &getdifficulty,          {} },
     { "blockchain",         "getmempoolancestors",    &getmempoolancestors,    {"txid","verbose"} },

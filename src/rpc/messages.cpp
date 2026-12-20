@@ -71,16 +71,11 @@ UniValue viewallmessages(const JSONRPCRequest& request) {
                 + MessageActivationWarning() +
                 "\nView all messages that the wallet contains\n"
 
-                "\nResult:\n"
-                "\"Asset Name:\"                     (string) The name of the asset the message was sent on\n"
-                "\"Message:\"                        (string) The IPFS hash of the message\n"
-                "\"Time:\"                           (Date) The time as a date in the format (YY-mm-dd Hour-minute-second)\n"
-                "\"Block Height:\"                   (number) The height of the block the message was included in\n"
-                "\"Status:\"                         (string) Status of the message (READ, UNREAD, ORPHAN, EXPIRED, SPAM, HIDDEN, ERROR)\n"
-                "\"Expire Time:\"                    (Date, optional) If the message had an expiration date assigned, it will be shown here in the format (YY-mm-dd Hour-minute-second)\n"
-                "\"Expire UTC Time:\"                (Date, optional) If the message contains an expire date that is too large, the UTC number will be displayed\n"
-
-
+                "\n"
+                "Result:\n"
+                "An array of objects with \"Asset Name\", \"Message\", \"Time\" (YYYY-MM-DD HH:MM:SS),\n"
+                "\"Block Height\" and \"Status\". Expiring messages can include \"Expire Time\" or\n"
+                "\"Expire UTC Time\" (Unix seconds). If -assetmessages is disabled, a status string is returned.\n"
                 "\nExamples:\n"
                 + HelpExampleCli("viewallmessages", "")
                 + HelpExampleRpc("viewallmessages", "")
@@ -146,7 +141,7 @@ UniValue viewallmessagechannels(const JSONRPCRequest& request) {
         throw std::runtime_error(
                 "viewallmessagechannels \n"
                 + MessageActivationWarning() +
-                "\nView all message channels the wallet is subscribed to\n"
+                "\nList channels the wallet subscribes to. A disabled -assetmessages index returns a status string.\n"
 
                 "\nResult:[\n"
                 "\"Asset Name\"                      (string) The asset channel name\n"
@@ -188,15 +183,16 @@ UniValue viewallmessagechannels(const JSONRPCRequest& request) {
 UniValue subscribetochannel(const JSONRPCRequest& request) {
     if (request.fHelp || request.params.size() != 1)
         throw std::runtime_error(
-                "subscribetochannel \n"
+                "subscribetochannel \"channel_name\"\n"
                 + MessageActivationWarning() +
                 "\nSubscribe to a certain message channel\n"
 
                 "\nArguments:\n"
                 "1. \"channel_name\"            (string, required) The channel name to subscribe to, it must end with '!' or have an '~' in the name\n"
 
-                "\nResult:[\n"
-                "\n]\n"
+                "\n"
+                "Result:\n"
+                "(string) Subscription confirmation with the channel name.\n"
                 "\nExamples:\n"
                 + HelpExampleCli("subscribetochannel", "\"ASSET_NAME!\"")
                 + HelpExampleRpc("subscribetochannel", "\"ASSET_NAME!\"")
@@ -238,15 +234,16 @@ UniValue subscribetochannel(const JSONRPCRequest& request) {
 UniValue unsubscribefromchannel(const JSONRPCRequest& request) {
     if (request.fHelp || !AreMessagesDeployed() || request.params.size() != 1)
         throw std::runtime_error(
-                "unsubscribefromchannel \n"
+                "unsubscribefromchannel \"channel_name\"\n"
                 + MessageActivationWarning() +
                 "\nUnsubscribe from a certain message channel\n"
 
                 "\nArguments:\n"
                 "1. \"channel_name\"            (string, required) The channel name to unsubscribe from, must end with '!' or have an '~' in the name\n"
 
-                "\nResult:[\n"
-                "\n]\n"
+                "\n"
+                "Result:\n"
+                "(string) Unsubscription confirmation with the channel name.\n"
                 "\nExamples:\n"
                 + HelpExampleCli("unsubscribefromchannel", "\"ASSET_NAME!\"")
                 + HelpExampleRpc("unsubscribefromchannel", "\"ASSET_NAME!\"")
@@ -292,8 +289,9 @@ UniValue clearmessages(const JSONRPCRequest& request) {
                 + MessageActivationWarning() +
                 "\nDelete current database of messages\n"
 
-                "\nResult:[\n"
-                "\n]\n"
+                "\n"
+                "Result:\n"
+                "(string) Confirmation with the number of erased messages.\n"
                 "\nExamples:\n"
                 + HelpExampleCli("clearmessages", "")
                 + HelpExampleRpc("clearmessages", "")
@@ -323,22 +321,20 @@ UniValue clearmessages(const JSONRPCRequest& request) {
 UniValue sendmessage(const JSONRPCRequest& request) {
     if (request.fHelp || !AreMessagesDeployed() || request.params.size() < 2 || request.params.size() > 3)
         throw std::runtime_error(
-                "sendmessage \"channel_name\" \"ipfs_hash\" (expire_time)\n"
+                "sendmessage \"channel\" \"ipfs_hash\" (expire_time)\n"
                 + MessageActivationWarning() +
                 "\nCreates and broadcasts a message transaction to the network for a channel this wallet owns"
 
                 "\nArguments:\n"
-                "1. \"channel_name\"             (string, required) Name of the channel that you want to send a message with (message channel, administrator asset), if a non administrator asset name is given, the administrator '!' will be added to it\n"
+                "1. \"channel\"             (string, required) Name of the channel that you want to send a message with (message channel, administrator asset), if a non administrator asset name is given, the administrator '!' will be added to it\n"
                 "2. \"ipfs_hash\"                (string, required) The IPFS hash of the message\n"
                 "3. \"expire_time\"              (numeric, optional) UTC timestamp of when the message expires\n"
 
-                "\nResult:[\n"
-                "txid\n"
-                "]\n"
-
+                "\n"
+                "Result:\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
                 "\nExamples:\n"
-                + HelpExampleCli("sendmessage", "\"ASSET_NAME!\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\" 15863654")
-                + HelpExampleCli("sendmessage", "\"ASSET_NAME!\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\" 15863654")
+                + HelpExampleCli("sendmessage", "\"ASSET_NAME!\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\"")
         );
 
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -927,8 +923,8 @@ UniValue depinopenmsg(const JSONRPCRequest& request)
                 "\nResult:\n"
                 "\"text\"        (string) The text of the message\n"
                 "\nExamples:\n"
-                + HelpExampleCli("depinopenmsg", "\"NXholder...\" '{\"token\":\"&TEST\",...}'")
-                + HelpExampleRpc("depinopenmsg", "\"NXholder...\", {\"token\":\"&TEST\",...}")
+                + HelpExampleCli("depinopenmsg", "\"<recipient>\" '{\"token\":\"&TEST\",\"sender\":\"<sender>\",\"timestamp\":1700000000,\"message_type\":\"private\",\"encrypted_payload_hex\":\"<payload>\",\"signature_hex\":\"<signature>\"}'")
+                + HelpExampleRpc("depinopenmsg", "\"<recipient>\", {\"token\":\"&TEST\",\"sender\":\"<sender>\",\"timestamp\":1700000000,\"message_type\":\"private\",\"encrypted_payload_hex\":\"<payload>\",\"signature_hex\":\"<signature>\"}")
         );
 
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -1680,7 +1676,7 @@ static const CRPCCommand commands[] =
             { "messages",       "unsubscribefromchannel",     &unsubscribefromchannel,     {"channel_name"}},
             { "messages",       "getchannelmessages",         &getchannelmessages,         {"channel", "options"}},
 #ifdef ENABLE_WALLET
-            { "messages",       "sendmessage",                &sendmessage,                {"channel", "ipfs_hash", "expire_time"}},
+            { "messages",       "sendmessage",                &sendmessage,                {"channel|channel_name", "ipfs_hash", "expire_time"}},
             {"restricted",        "viewmytaggedaddresses",      &viewmytaggedaddresses,       {}},
             {"restricted",        "viewmyrestrictedaddresses",  &viewmyrestrictedaddresses,   {}},
 #endif

@@ -654,10 +654,10 @@ UniValue issue(const JSONRPCRequest& request)
             "5. \"units\"                 (integer, optional, default=0, min=0, max=8), the number of decimals precision for the asset (0 for whole units (\"1\"), 8 for max precision (\"1.00000000\")\n"
             "6. \"reissuable\"            (boolean, optional, default=true (false for unique assets)), whether future reissuance is allowed\n"
             "7. \"has_ipfs\"              (boolean, optional, default=false), whether ipfs hash is going to be added to the asset\n"
-            "8. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1), an ipfs hash or a txid hash once RIP5 is activated\n"
+            "8. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1), an IPFS hash or, when messaging is active, a transaction ID\n"
 
             "\nResult:\n"
-            "\"txid\"                     (string) The transaction id\n"
+            "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
             "\nExamples:\n"
             + HelpExampleCli("issue", "\"ASSET_NAME\" 1000")
@@ -829,7 +829,7 @@ UniValue issueunique(const JSONRPCRequest& request)
                 "5. \"change_address\"        (string, optional, default=\"\"), address the the xna change will be sent to, if it is empty, change address will be generated for you\n"
 
                 "\nResult:\n"
-                "\"txid\"                     (string) The transaction id\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
                 + HelpExampleCli("issueunique", "\"MY_ASSET\" \'[\"primo\",\"secundo\"]\'")
@@ -955,34 +955,30 @@ UniValue issueunique(const JSONRPCRequest& request)
 
 UniValue listassetbalancesbyaddress(const JSONRPCRequest& request)
 {
-    if (!fAssetIndex) {
-        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
-    }
-
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 1)
         throw std::runtime_error(
             "listassetbalancesbyaddress \"address\" (onlytotal) (count) (start)\n"
             + AssetActivationWarning() +
-            "\nReturns a list of all asset balances for an address.\n"
+            "\nReturn asset balances for an address. Requires -assetindex.\n"
 
             "\nArguments:\n"
             "1. \"address\"                  (string, required) a neurai address\n"
-            "2. \"onlytotal\"                (boolean, optional, default=false) when false result is just a list of assets balances -- when true the result is just a single number representing the number of assets\n"
+            "2. \"onlytotal\"                (boolean, optional, default=false) Return only the number of assets.\n"
             "3. \"count\"                    (integer, optional, default=50000, MAX=50000) truncates results to include only the first _count_ assets found\n"
             "4. \"start\"                    (integer, optional, default=0) results skip over the first _start_ assets found (if negative it skips back from the end)\n"
 
-            "\nResult:\n"
-            "{\n"
-            "  (asset_name) : (quantity),\n"
-            "  ...\n"
-            "}\n"
-
-
+            "\n"
+            "Result:\n"
+            "{\"asset_name\": quantity, ...}   (object) Balances, or the asset count (number) with onlytotal=true.\n"
             "\nExamples:\n"
             + HelpExampleCli("listassetbalancesbyaddress", "\"myaddress\" false 2 0")
             + HelpExampleCli("listassetbalancesbyaddress", "\"myaddress\" true")
             + HelpExampleCli("listassetbalancesbyaddress", "\"myaddress\"")
         );
+
+    if (!fAssetIndex) {
+        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
+    }
 
     ObserveSafeMode();
 
@@ -993,18 +989,18 @@ UniValue listassetbalancesbyaddress(const JSONRPCRequest& request)
     }
 
     bool fOnlyTotal = false;
-    if (request.params.size() > 1)
+    if (!request.params[1].isNull())
         fOnlyTotal = request.params[1].get_bool();
 
     size_t count = INT_MAX;
-    if (request.params.size() > 2) {
+    if (!request.params[2].isNull()) {
         if (request.params[2].get_int() < 1)
             throw JSONRPCError(RPC_INVALID_PARAMETER, "count must be greater than 1.");
         count = request.params[2].get_int();
     }
 
     long start = 0;
-    if (request.params.size() > 3) {
+    if (!request.params[3].isNull()) {
         start = request.params[3].get_int();
     }
 
@@ -1127,9 +1123,9 @@ UniValue listmyassets(const JSONRPCRequest &request)
 {
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() > 5)
         throw std::runtime_error(
-                "listmyassets \"( asset )\" ( verbose ) ( count ) ( start ) (confs) \n"
+                "listmyassets ( \"asset\" verbose count start confs )\n"
                 + AssetActivationWarning() +
-                "\nReturns a list of all asset that are owned by this wallet\n"
+                "\nReturns a list of assets owned by this wallet\n"
 
                 "\nArguments:\n"
                 "1. \"asset\"                    (string, optional, default=\"*\") filters results -- must be an asset name or a partial asset name followed by '*' ('*' matches all trailing characters)\n"
@@ -1303,49 +1299,45 @@ UniValue listmyassets(const JSONRPCRequest &request)
 
 UniValue listaddressesbyasset(const JSONRPCRequest &request)
 {
-    if (!fAssetIndex) {
-        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
-    }
-
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() > 4 || request.params.size() < 1)
         throw std::runtime_error(
                 "listaddressesbyasset \"asset_name\" (onlytotal) (count) (start)\n"
                 + AssetActivationWarning() +
-                "\nReturns a list of all address that own the given asset (with balances)"
-                "\nOr returns the total size of how many address own the given asset"
+                "\nReturn addresses holding this asset and their balances. Requires -assetindex.\n"
 
                 "\nArguments:\n"
                 "1. \"asset_name\"               (string, required) name of asset\n"
-                "2. \"onlytotal\"                (boolean, optional, default=false) when false result is just a list of addresses with balances -- when true the result is just a single number representing the number of addresses\n"
-                "3. \"count\"                    (integer, optional, default=50000, MAX=50000) truncates results to include only the first _count_ assets found\n"
-                "4. \"start\"                    (integer, optional, default=0) results skip over the first _start_ assets found (if negative it skips back from the end)\n"
+                "2. \"onlytotal\"                (boolean, optional, default=false) Return only the number of addresses.\n"
+                "3. \"count\"                    (integer, optional, default=50000, MAX=50000) truncates results to include only the first _count_ addresses found\n"
+                "4. \"start\"                    (integer, optional, default=0) results skip over the first _start_ addresses found (if negative it skips back from the end)\n"
 
-                "\nResult:\n"
-                "[ "
-                "  (address): balance,\n"
-                "  ...\n"
-                "]\n"
-
+                "\n"
+                "Result:\n"
+                "{\"address\": balance, ...}   (object) Address balances, or the address count (number) with onlytotal=true.\n"
                 "\nExamples:\n"
                 + HelpExampleCli("listaddressesbyasset", "\"ASSET_NAME\" false 2 0")
                 + HelpExampleCli("listaddressesbyasset", "\"ASSET_NAME\" true")
                 + HelpExampleCli("listaddressesbyasset", "\"ASSET_NAME\"")
         );
 
+    if (!fAssetIndex) {
+        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
+    }
+
     std::string asset_name = request.params[0].get_str();
     bool fOnlyTotal = false;
-    if (request.params.size() > 1)
+    if (!request.params[1].isNull())
         fOnlyTotal = request.params[1].get_bool();
 
     size_t count = INT_MAX;
-    if (request.params.size() > 2) {
+    if (!request.params[2].isNull()) {
         if (request.params[2].get_int() < 1)
             throw JSONRPCError(RPC_INVALID_PARAMETER, "count must be greater than 1.");
         count = request.params[2].get_int();
     }
 
     long start = 0;
-    if (request.params.size() > 3) {
+    if (!request.params[3].isNull()) {
         start = request.params[3].get_int();
     }
 
@@ -1381,19 +1373,11 @@ UniValue listaddressesbyasset(const JSONRPCRequest &request)
 
 UniValue listdepinaddresses(const JSONRPCRequest &request)
 {
-    if (!fAssetIndex) {
-        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
-    }
-
-    if (!fPubKeyIndex) {
-        return DepinMissingPubKeyIndexMessage("_This rpc call is not functional unless -pubkeyindex is enabled.");
-    }
-
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() > 3 || request.params.size() < 1)
         throw std::runtime_error(
                 "listdepinaddresses \"asset_name\" (count) (start)\n"
                 + AssetActivationWarning() +
-                "\nReturns a list of addresses that own the given asset AND have a revealed public key on the blockchain.\n"
+                "\nList asset holders with a revealed public key. Requires -assetindex and -pubkeyindex.\n"
                 "This is useful for DePIN messaging systems where only addresses with revealed public keys can participate.\n"
 
                 "\nArguments:\n"
@@ -1418,17 +1402,25 @@ UniValue listdepinaddresses(const JSONRPCRequest &request)
                 + HelpExampleRpc("listdepinaddresses", "\"ASSET_NAME\"")
         );
 
+    if (!fAssetIndex) {
+        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
+    }
+
+    if (!fPubKeyIndex) {
+        return DepinMissingPubKeyIndexMessage("_This rpc call is not functional unless -pubkeyindex is enabled.");
+    }
+
     std::string asset_name = request.params[0].get_str();
 
     size_t count = INT_MAX;
-    if (request.params.size() > 1) {
+    if (!request.params[1].isNull()) {
         if (request.params[1].get_int() < 1)
             throw JSONRPCError(RPC_INVALID_PARAMETER, "count must be greater than 1.");
         count = request.params[1].get_int();
     }
 
     long start = 0;
-    if (request.params.size() > 2) {
+    if (!request.params[2].isNull()) {
         start = request.params[2].get_int();
     }
 
@@ -1489,7 +1481,7 @@ UniValue transfer(const JSONRPCRequest& request)
 {
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 3 || request.params.size() > 7)
         throw std::runtime_error(
-                "transfer \"asset_name\" qty \"to_address\" \"message\" expire_time \"change_address\" \"asset_change_address\"\n"
+                "transfer \"asset_name\" qty \"to_address\" ( \"message\" expire_time \"change_address\" \"asset_change_address\" )\n"
                 + AssetActivationWarning() +
                 "\nTransfers a quantity of an owned asset to a given address"
 
@@ -1497,20 +1489,17 @@ UniValue transfer(const JSONRPCRequest& request)
                 "1. \"asset_name\"               (string, required) name of asset\n"
                 "2. \"qty\"                      (numeric, required) number of assets you want to send to the address\n"
                 "3. \"to_address\"               (string, required) address to send the asset to\n"
-                "4. \"message\"                  (string, optional) Once RIP5 is voted in ipfs hash or txid hash to send along with the transfer\n"
+                "4. \"message\"                  (string, optional) IPFS hash or transaction ID to send with the transfer when messaging is active\n"
                 "5. \"expire_time\"              (numeric, optional) UTC timestamp of when the message expires\n"
                 "6. \"change_address\"       (string, optional, default = \"\") the transactions XNA change will be sent to this address\n"
                 "7. \"asset_change_address\"     (string, optional, default = \"\") the transactions Asset change will be sent to this address\n"
 
                 "\nResult:\n"
-                "txid"
-                "[ \n"
-                "txid\n"
-                "]\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
-                + HelpExampleCli("transfer", "\"ASSET_NAME\" 20 \"address\" \"\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\" 15863654")
-                + HelpExampleCli("transfer", "\"ASSET_NAME\" 20 \"address\" \"\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\" 15863654")
+                + HelpExampleCli("transfer", "\"ASSET_NAME\" 20 \"<address>\"")
+                + HelpExampleCli("transfer", "\"ASSET_NAME\" 20 \"<address>\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\"")
         );
 
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -1553,7 +1542,7 @@ UniValue transfer(const JSONRPCRequest& request)
 
     if (!message.empty() || expireTime > 0) {
         if (!AreMessagesDeployed()) {
-            throw JSONRPCError(RPC_INVALID_PARAMS, std::string("Unable to send messages until Messaging RIP5 is enabled"));
+            throw JSONRPCError(RPC_INVALID_PARAMS, std::string("Asset messaging is not active"));
         }
     }
 
@@ -1614,7 +1603,7 @@ UniValue transferfromaddresses(const JSONRPCRequest& request)
 {
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 4 || request.params.size() > 8)
         throw std::runtime_error(
-            "transferfromaddresses \"asset_name\" [\"from_addresses\"] qty \"to_address\" \"message\" expire_time \"xna_change_address\" \"asset_change_address\"\n"
+            "transferfromaddresses \"asset_name\" [\"from_addresses\"] qty \"to_address\" ( \"message\" expire_time \"xna_change_address\" \"asset_change_address\" )\n"
             + AssetActivationWarning() +
             "\nTransfer a quantity of an owned asset in specific address(es) to a given address"
 
@@ -1623,20 +1612,17 @@ UniValue transferfromaddresses(const JSONRPCRequest& request)
             "2. \"from_addresses\"           (array, required) list of from addresses to send from\n"
             "3. \"qty\"                      (numeric, required) number of assets you want to send to the address\n"
             "4. \"to_address\"               (string, required) address to send the asset to\n"
-            "5. \"message\"                  (string, optional) Once RIP5 is voted in ipfs hash or txid hash to send along with the transfer\n"
+            "5. \"message\"                  (string, optional) IPFS hash or transaction ID to send with the transfer when messaging is active\n"
             "6. \"expire_time\"              (numeric, optional) UTC timestamp of when the message expires\n"
             "7. \"xna_change_address\"       (string, optional, default = \"\") the transactions XNA change will be sent to this address\n"
             "8. \"asset_change_address\"     (string, optional, default = \"\") the transactions Asset change will be sent to this address\n"
 
             "\nResult:\n"
-            "txid"
-            "[ \n"
-                "txid\n"
-                "]\n"
+            "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
             "\nExamples:\n"
-            + HelpExampleCli("transferfromaddresses", "\"ASSET_NAME\" \'[\"fromaddress1\", \"fromaddress2\"]\' 20 \"to_address\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\" 154652365")
-            + HelpExampleRpc("transferfromaddresses", "\"ASSET_NAME\" \'[\"fromaddress1\", \"fromaddress2\"]\' 20 \"to_address\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\" 154652365")
+            + HelpExampleCli("transferfromaddresses", "\"ASSET_NAME\" '[\"fromaddress1\", \"fromaddress2\"]' 20 \"to_address\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\"")
+            + HelpExampleRpc("transferfromaddresses", "\"ASSET_NAME\", [\"fromaddress1\", \"fromaddress2\"], 20, \"to_address\", \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\"")
             );
 
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -1767,7 +1753,7 @@ UniValue transferfromaddress(const JSONRPCRequest& request)
 {
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 4 || request.params.size() > 8)
         throw std::runtime_error(
-                "transferfromaddress \"asset_name\" \"from_address\" qty \"to_address\" \"message\" expire_time \"xna_change_address\" \"asset_change_address\"\n"
+                "transferfromaddress \"asset_name\" \"from_address\" qty \"to_address\" ( \"message\" expire_time \"xna_change_address\" \"asset_change_address\" )\n"
                 + AssetActivationWarning() +
                 "\nTransfer a quantity of an owned asset in a specific address to a given address"
 
@@ -1776,20 +1762,17 @@ UniValue transferfromaddress(const JSONRPCRequest& request)
                 "2. \"from_address\"             (string, required) address that the asset will be transferred from\n"
                 "3. \"qty\"                      (numeric, required) number of assets you want to send to the address\n"
                 "4. \"to_address\"               (string, required) address to send the asset to\n"
-                "5. \"message\"                  (string, optional) Once RIP5 is voted in ipfs hash or txid hash to send along with the transfer\n"
+                "5. \"message\"                  (string, optional) IPFS hash or transaction ID to send with the transfer when messaging is active\n"
                 "6. \"expire_time\"              (numeric, optional) UTC timestamp of when the message expires\n"
                 "7. \"xna_change_address\"       (string, optional, default = \"\") the transaction XNA change will be sent to this address\n"
                 "8. \"asset_change_address\"     (string, optional, default = \"\") the transaction Asset change will be sent to this address\n"
 
                 "\nResult:\n"
-                "txid"
-                "[ \n"
-                "txid\n"
-                "]\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
-                + HelpExampleCli("transferfromaddress", "\"ASSET_NAME\" \"fromaddress\" 20 \"address\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\", 156545652")
-                + HelpExampleRpc("transferfromaddress", "\"ASSET_NAME\" \"fromaddress\" 20 \"address\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\", 156545652")
+                + HelpExampleCli("transferfromaddress", "\"ASSET_NAME\" \"fromaddress\" 20 \"address\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\"")
+                + HelpExampleRpc("transferfromaddress", "\"ASSET_NAME\", \"fromaddress\", 20, \"address\", \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\"")
         );
 
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -1913,7 +1896,7 @@ UniValue reissue(const JSONRPCRequest& request)
 {
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() > 7 || request.params.size() < 3)
         throw std::runtime_error(
-                "reissue \"asset_name\" qty \"to_address\" \"change_address\" ( reissuable ) ( new_units) \"( new_ipfs )\" \n"
+                "reissue \"asset_name\" qty \"to_address\" ( \"change_address\" reissuable new_units \"new_ipfs\" )\n"
                 + AssetActivationWarning() +
                 "\nReissues a quantity of an asset to an owned address if you own the Owner Token"
                 "\nCan change the reissuable flag during reissuance"
@@ -1926,14 +1909,14 @@ UniValue reissue(const JSONRPCRequest& request)
                 "4. \"change_address\"           (string, optional) address that the change of the transaction will be sent to\n"
                 "5. \"reissuable\"               (boolean, optional, default=true), whether future reissuance is allowed\n"
                 "6. \"new_units\"                (numeric, optional, default=-1), the new units that will be associated with the asset\n"
-                "7. \"new_ipfs\"                 (string, optional, default=\"\"), whether to update the current ipfs hash or txid once RIP5 is active\n"
+                "7. \"new_ipfs\"                 (string, optional, default=\"\"), an updated IPFS hash or, when messaging is active, a transaction ID\n"
 
                 "\nResult:\n"
-                "\"txid\"                     (string) The transaction id\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
                 + HelpExampleCli("reissue", "\"ASSET_NAME\" 20 \"address\"")
-                + HelpExampleRpc("reissue", "\"ASSET_NAME\" 20 \"address\" \"change_address\" \"true\" 8 \"Qmd286K6pohQcTKYqnS1YhWrCiS4gz7Xi34sdwMe9USZ7u\"")
+                + HelpExampleRpc("reissue", "\"ASSET_NAME\", 20, \"address\", \"change_address\", true, 8, \"Qmd286K6pohQcTKYqnS1YhWrCiS4gz7Xi34sdwMe9USZ7u\"")
         );
 
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -1953,23 +1936,23 @@ UniValue reissue(const JSONRPCRequest& request)
     std::string address = request.params[2].get_str();
 
     std::string changeAddress =  "";
-    if (request.params.size() > 3)
+    if (!request.params[3].isNull())
         changeAddress = request.params[3].get_str();
 
     bool reissuable = true;
-    if (request.params.size() > 4) {
+    if (!request.params[4].isNull()) {
         reissuable = request.params[4].get_bool();
     }
 
     int newUnits = -1;
-    if (request.params.size() > 5) {
+    if (!request.params[5].isNull()) {
         newUnits = request.params[5].get_int();
     }
 
     std::string newipfs = "";
     bool fMessageCheck = false;
 
-    if (request.params.size() > 6) {
+    if (!request.params[6].isNull()) {
         fMessageCheck = true;
         newipfs = request.params[6].get_str();
     }
@@ -2014,7 +1997,7 @@ UniValue listassets(const JSONRPCRequest& request)
 {
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() > 4)
         throw std::runtime_error(
-                "listassets \"( asset )\" ( verbose ) ( count ) ( start )\n"
+                "listassets ( \"asset\" verbose count start )\n"
                 + AssetActivationWarning() +
                 "\nReturns a list of all assets\n"
                 "\nThis could be a slow/expensive operation as it reads from the database\n"
@@ -2124,21 +2107,13 @@ UniValue getcacheinfo(const JSONRPCRequest& request)
                 "getcacheinfo \n"
                 + AssetActivationWarning() +
 
-                "\nResult:\n"
-                "[\n"
-                "  uxto cache size:\n"
-                "  asset total (exclude dirty):\n"
-                "  asset address map:\n"
-                "  asset address balance:\n"
-                "  my unspent asset:\n"
-                "  reissue data:\n"
-                "  asset metadata map:\n"
-                "  asset metadata list (est):\n"
-                "  dirty cache (est):\n"
-
-
-                "]\n"
-
+                "\n"
+                "Result:\n"
+                "An array containing one object with memory estimates in bytes.\n"
+                "The object includes \"uxto cache size\" (legacy spelling), \"asset total (exclude dirty)\",\n"
+                "\"reissue tracking (memory only)\", \"asset metadata map\", \"asset metadata list (est)\",\n"
+                "\"dirty cache (est)\" and \"dirty cache V2 (est)\".\n"
+                "The nested \"asset data\" object contains \"asset address balance\" and \"reissue data\".\n"
                 "\nExamples:\n"
                 + HelpExampleRpc("getcacheinfo", "")
                 + HelpExampleCli("getcacheinfo", "")
@@ -2186,22 +2161,22 @@ UniValue addtagtoaddress(const JSONRPCRequest& request)
         throw std::runtime_error(
                 "addtagtoaddress tag_name to_address (change_address) (asset_data)\n"
                 + RestrictedActivationWarning() +
-                "\nAssign a tag to a address\n"
+                "\nAssign a tag to an address\n"
 
                 "\nArguments:\n"
-                "1. \"tag_name\"            (string, required) the name of the tag you are assigning to the address, if it doens't have '#' at the front it will be added\n"
+                "1. \"tag_name\"            (string, required) the name of the tag you are assigning to the address, if it does not have '#' at the front it will be added\n"
                 "2. \"to_address\"          (string, required) the address that will be assigned the tag\n"
                 "3. \"change_address\"      (string, optional) The change address for the qualifier token to be sent to\n"
                 "4. \"asset_data\"          (string, optional) The asset data (ipfs or a hash) to be applied to the transfer of the qualifier token\n"
 
                 "\nResult:\n"
-                "\"txid\"                     (string) The transaction id\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
                 + HelpExampleCli("addtagtoaddress", "\"#TAG\" \"to_address\"")
-                + HelpExampleRpc("addtagtoaddress", "\"#TAG\" \"to_address\"")
+                + HelpExampleRpc("addtagtoaddress", "\"#TAG\", \"to_address\"")
                 + HelpExampleCli("addtagtoaddress", "\"#TAG\" \"to_address\" \"change_address\"")
-                + HelpExampleRpc("addtagtoaddress", "\"#TAG\" \"to_address\" \"change_address\"")
+                + HelpExampleRpc("addtagtoaddress", "\"#TAG\", \"to_address\", \"change_address\"")
         );
 
     // 1 - on
@@ -2223,13 +2198,13 @@ UniValue removetagfromaddress(const JSONRPCRequest& request)
                 "4. \"asset_data\"          (string, optional) The asset data (ipfs or a hash) to be applied to the transfer of the qualifier token\n"
 
                 "\nResult:\n"
-                "\"txid\"                     (string) The transaction id\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
                 + HelpExampleCli("removetagfromaddress", "\"#TAG\" \"to_address\"")
-                + HelpExampleRpc("removetagfromaddress", "\"#TAG\" \"to_address\"")
+                + HelpExampleRpc("removetagfromaddress", "\"#TAG\", \"to_address\"")
                 + HelpExampleCli("removetagfromaddress", "\"#TAG\" \"to_address\" \"change_address\"")
-                + HelpExampleRpc("removetagfromaddress", "\"#TAG\" \"to_address\" \"change_address\"")
+                + HelpExampleRpc("removetagfromaddress", "\"#TAG\", \"to_address\", \"change_address\"")
         );
 
     // 0 = off
@@ -2251,13 +2226,13 @@ UniValue freezeaddress(const JSONRPCRequest& request)
                 "4. \"asset_data\"       (string, optional) The asset data (ipfs or a hash) to be applied to the transfer of the owner token\n"
 
                 "\nResult:\n"
-                "\"txid\"                     (string) The transaction id\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
-                + HelpExampleCli("freezeaddress", "\"$RESTRICTED_ASSET\" \"address\"")
-                + HelpExampleRpc("freezeaddress", "\"$RESTRICTED_ASSET\" \"address\"")
-                + HelpExampleCli("freezeaddress", "\"$RESTRICTED_ASSET\" \"address\" \"change_address\"")
-                + HelpExampleRpc("freezeaddress", "\"$RESTRICTED_ASSET\" \"address\" \"change_address\"")
+                + HelpExampleCli("freezeaddress", "'$RESTRICTED_ASSET' \"address\"")
+                + HelpExampleRpc("freezeaddress", "\"$RESTRICTED_ASSET\", \"address\"")
+                + HelpExampleCli("freezeaddress", "'$RESTRICTED_ASSET' \"address\" \"change_address\"")
+                + HelpExampleRpc("freezeaddress", "\"$RESTRICTED_ASSET\", \"address\", \"change_address\"")
         );
 
     // 1 = Freeze
@@ -2279,13 +2254,13 @@ UniValue unfreezeaddress(const JSONRPCRequest& request)
                 "4. \"asset_data\"       (string, optional) The asset data (ipfs or a hash) to be applied to the transfer of the owner token\n"
 
                 "\nResult:\n"
-                "\"txid\"                     (string) The transaction id\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
-                + HelpExampleCli("unfreezeaddress", "\"$RESTRICTED_ASSET\" \"address\"")
-                + HelpExampleRpc("unfreezeaddress", "\"$RESTRICTED_ASSET\" \"address\"")
-                + HelpExampleCli("unfreezeaddress", "\"$RESTRICTED_ASSET\" \"address\" \"change_address\"")
-                + HelpExampleRpc("unfreezeaddress", "\"$RESTRICTED_ASSET\" \"address\" \"change_address\"")
+                + HelpExampleCli("unfreezeaddress", "'$RESTRICTED_ASSET' \"address\"")
+                + HelpExampleRpc("unfreezeaddress", "\"$RESTRICTED_ASSET\", \"address\"")
+                + HelpExampleCli("unfreezeaddress", "'$RESTRICTED_ASSET' \"address\" \"change_address\"")
+                + HelpExampleRpc("unfreezeaddress", "\"$RESTRICTED_ASSET\", \"address\", \"change_address\"")
         );
 
     // 0 = Unfreeze
@@ -2306,13 +2281,13 @@ UniValue freezerestrictedasset(const JSONRPCRequest& request)
                 "3. \"asset_data\"       (string, optional) The asset data (ipfs or a hash) to be applied to the transfer of the owner token\n"
 
                 "\nResult:\n"
-                "\"txid\"                     (string) The transaction id\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
-                + HelpExampleCli("freezerestrictedasset", "\"$RESTRICTED_ASSET\"")
+                + HelpExampleCli("freezerestrictedasset", "'$RESTRICTED_ASSET'")
                 + HelpExampleRpc("freezerestrictedasset", "\"$RESTRICTED_ASSET\"")
-                + HelpExampleCli("freezerestrictedasset", "\"$RESTRICTED_ASSET\" \"change_address\"")
-                + HelpExampleRpc("freezerestrictedasset", "\"$RESTRICTED_ASSET\" \"change_address\"")
+                + HelpExampleCli("freezerestrictedasset", "'$RESTRICTED_ASSET' \"change_address\"")
+                + HelpExampleRpc("freezerestrictedasset", "\"$RESTRICTED_ASSET\", \"change_address\"")
         );
 
     // 1 = Freeze all trading
@@ -2330,16 +2305,16 @@ UniValue unfreezerestrictedasset(const JSONRPCRequest& request)
                 "\nArguments:\n"
                 "1. \"asset_name\"       (string, required) the name of the restricted asset you want to unfreeze\n"
                 "2. \"change_address\"   (string, optional) The change address for the owner token of the restricted asset\n"
-                "4. \"asset_data\"       (string, optional) The asset data (ipfs or a hash) to be applied to the transfer of the owner token\n"
+                "3. \"asset_data\"       (string, optional) The asset data (ipfs or a hash) to be applied to the transfer of the owner token\n"
 
                 "\nResult:\n"
-                "\"txid\"                     (string) The transaction id\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
-                + HelpExampleCli("unfreezerestrictedasset", "\"$RESTRICTED_ASSET\"")
+                + HelpExampleCli("unfreezerestrictedasset", "'$RESTRICTED_ASSET'")
                 + HelpExampleRpc("unfreezerestrictedasset", "\"$RESTRICTED_ASSET\"")
-                + HelpExampleCli("unfreezerestrictedasset", "\"$RESTRICTED_ASSET\" \"change_address\"")
-                + HelpExampleRpc("unfreezerestrictedasset", "\"$RESTRICTED_ASSET\" \"change_address\"")
+                + HelpExampleCli("unfreezerestrictedasset", "'$RESTRICTED_ASSET' \"change_address\"")
+                + HelpExampleRpc("unfreezerestrictedasset", "\"$RESTRICTED_ASSET\", \"change_address\"")
         );
 
     // 0 = Unfreeze all trading
@@ -2455,7 +2430,7 @@ UniValue listaddressrestrictions(const JSONRPCRequest& request)
                 "\nList all assets that have frozen this address\n"
 
                 "\nArguments:\n"
-                "1. \"address\"          (string), required) the address to list restrictions for\n"
+                "1. \"address\"          (string, required) the address to list restrictions for\n"
 
                 "\nResult:\n"
                 "["
@@ -2574,14 +2549,14 @@ UniValue checkaddresstag(const JSONRPCRequest& request)
 
                 "\nArguments:\n"
                 "1. \"address\"          (string, required) the XNA address to search\n"
-                "1. \"tag_name\"         (string, required) the tag to search\n"
+                "2. \"tag_name\"         (string, required) the tag to search\n"
 
                 "\nResult:\n"
                 "\"true/false\", (boolean) If the address has the tag\n"
 
                 "\nExamples:\n"
                 + HelpExampleCli("checkaddresstag", "\"address\" \"tag_name\"")
-                + HelpExampleRpc("checkaddresstag", "\"address\" \"tag_name\"")
+                + HelpExampleRpc("checkaddresstag", "\"address\", \"tag_name\"")
         );
 
     if (!prestricteddb)
@@ -2615,14 +2590,14 @@ UniValue checkaddressrestriction(const JSONRPCRequest& request)
 
                 "\nArguments:\n"
                 "1. \"address\"          (string, required) the XNA address to search\n"
-                "1. \"restricted_name\"   (string, required) the restricted asset to search\n"
+                "2. \"restricted_name\"   (string, required) the restricted asset to search\n"
 
                 "\nResult:\n"
                 "\"true/false\", (boolean) If the address is frozen\n"
 
                 "\nExamples:\n"
                 + HelpExampleCli("checkaddressrestriction", "\"address\" \"restricted_name\"")
-                + HelpExampleRpc("checkaddressrestriction", "\"address\" \"restricted_name\"")
+                + HelpExampleRpc("checkaddressrestriction", "\"address\", \"restricted_name\"")
         );
 
     if (!prestricteddb)
@@ -2699,10 +2674,10 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
                 "3. \"to_address\"            (string), optional, default=\"\"), address asset will be sent to, if it is empty, address will be generated for you\n"
                 "4. \"change_address\"        (string), optional, default=\"\"), address the the xna change will be sent to, if it is empty, change address will be generated for you\n"
                 "5. \"has_ipfs\"              (boolean, optional, default=false), whether ipfs hash is going to be added to the asset\n"
-                "6. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1), an ipfs hash or a txid hash once RIP5 is activated\n"
+                "6. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1), an IPFS hash or, when messaging is active, a transaction ID\n"
 
                 "\nResult:\n"
-                "\"txid\"                     (string) The transaction id\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
                 + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 1000")
@@ -2853,17 +2828,16 @@ UniValue issuerestrictedasset(const JSONRPCRequest& request)
                 "6. \"units\"                 (integer, optional, default=0, min=0, max=8) the number of decimals precision for the asset (0 for whole units (\"1\"), 8 for max precision (\"1.00000000\")\n"
                 "7. \"reissuable\"            (boolean, optional, default=true (false for unique assets)) whether future reissuance is allowed\n"
                 "8. \"has_ipfs\"              (boolean, optional, default=false) whether an ipfs hash or txid hash is going to be added to the asset\n"
-                "9. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1) an ipfs hash or a txid hash once RIP5 is activated\n"
+                "9. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1) an IPFS hash or, when messaging is active, a transaction ID\n"
 
                 "\nResult:\n"
-                "\"txid\"                     (string) The transaction id\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
-                + HelpExampleCli("issuerestrictedasset", "\"$ASSET_NAME\" 1000 \"#KYC & !#AML\" \"myaddress\"")
-                + HelpExampleCli("issuerestrictedasset", "\"$ASSET_NAME\" 1000 \"#KYC & !#AML\" \"myaddress\"")
-                + HelpExampleCli("issuerestrictedasset", "\"$ASSET_NAME\" 1000 \"#KYC & !#AML\" \"myaddress\" \"changeaddress\" 5")
-                + HelpExampleCli("issuerestrictedasset", "\"$ASSET_NAME\" 1000 \"#KYC & !#AML\" \"myaddress\" \"changeaddress\" 8 true")
-                + HelpExampleCli("issuerestrictedasset", "\"$ASSET_NAME\" 1000 \"#KYC & !#AML\" \"myaddress\" \"changeaddress\" 0 false true QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E")
+                + HelpExampleCli("issuerestrictedasset", "'$ASSET_NAME' 1000 '#KYC & !#AML' \"myaddress\"")
+                + HelpExampleCli("issuerestrictedasset", "'$ASSET_NAME' 1000 '#KYC & !#AML' \"myaddress\" \"changeaddress\" 5")
+                + HelpExampleCli("issuerestrictedasset", "'$ASSET_NAME' 1000 '#KYC & !#AML' \"myaddress\" \"changeaddress\" 8 true")
+                + HelpExampleCli("issuerestrictedasset", "'$ASSET_NAME' 1000 '#KYC & !#AML' \"myaddress\" \"changeaddress\" 0 false true QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E")
         );
 
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -2986,7 +2960,7 @@ UniValue reissuerestrictedasset(const JSONRPCRequest& request)
 {
     if (request.fHelp || !AreRestrictedAssetsDeployed() || request.params.size() < 3 || request.params.size() > 9)
         throw std::runtime_error(
-                "reissuerestrictedasset \"asset_name\" qty to_address ( change_verifier ) ( \"new_verifier\" ) \"( change_address )\" ( new_units ) ( reissuable ) \"( new_ipfs )\"\n"
+                "reissuerestrictedasset \"asset_name\" qty \"to_address\" ( change_verifier \"new_verifier\" \"change_address\" new_units reissuable \"new_ipfs\" )\n"
                 + RestrictedActivationWarning() +
                 "\nReissue an already created restricted asset\n"
                 "Reissuable is true/false for whether additional asset quantity can be created and if the verifier string can be changed\n"
@@ -3000,17 +2974,16 @@ UniValue reissuerestrictedasset(const JSONRPCRequest& request)
                 "6. \"change_address\"        (string, optional, default=\"\") address that the xna change will be sent to, if it is empty, change address will be generated for you\n"
                 "7. \"new_units\"             (numeric, optional, default=-1) the new units that will be associated with the asset\n"
                 "8. \"reissuable\"            (boolean, optional, default=true (false for unique assets)) whether future reissuance is allowed\n"
-                "9. \"new_ipfs\"              (string, optional, default=\"\") whether to update the current ipfs hash or txid once RIP5 is active\n"
+                "9. \"new_ipfs\"              (string, optional, default=\"\") an updated IPFS hash or, when messaging is active, a transaction ID\n"
 
                 "\nResult:\n"
-                "\"txid\"                     (string) The transaction id\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
-                + HelpExampleCli("reissuerestrictedasset", "\"$ASSET_NAME\" 1000  \"myaddress\" true \"KYC & !AML\"")
-                + HelpExampleCli("reissuerestrictedasset", "\"$ASSET_NAME\" 1000  \"myaddress\" true \"KYC & !AML\" ")
-                + HelpExampleCli("reissuerestrictedasset", "\"$ASSET_NAME\" 1000  \"myaddress\" true \"KYC & !AML\" \"changeaddress\"")
-                + HelpExampleCli("reissuerestrictedasset", "\"$ASSET_NAME\" 1000  \"myaddress\" true \"KYC & !AML\" \"changeaddress\" -1 true")
-                + HelpExampleCli("reissuerestrictedasset", "\"$ASSET_NAME\" 1000  \"myaddress\" false \"\" \"changeaddress\" -1 false QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E")
+                + HelpExampleCli("reissuerestrictedasset", "'$ASSET_NAME' 1000  \"myaddress\" true 'KYC & !AML'")
+                + HelpExampleCli("reissuerestrictedasset", "'$ASSET_NAME' 1000  \"myaddress\" true 'KYC & !AML' \"changeaddress\"")
+                + HelpExampleCli("reissuerestrictedasset", "'$ASSET_NAME' 1000  \"myaddress\" true 'KYC & !AML' \"changeaddress\" -1 true")
+                + HelpExampleCli("reissuerestrictedasset", "'$ASSET_NAME' 1000  \"myaddress\" false \"\" \"changeaddress\" -1 false QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E")
         );
 
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -3052,15 +3025,15 @@ UniValue reissuerestrictedasset(const JSONRPCRequest& request)
     }
 
     bool fChangeVerifier = false;
-    if (request.params.size() > 3)
+    if (!request.params[3].isNull())
         fChangeVerifier = request.params[3].get_bool();
 
     std::string verifier_string = "";
-    if (request.params.size() > 4)
+    if (!request.params[4].isNull())
         verifier_string = request.params[4].get_str();
 
     std::string change_address = "";
-    if (request.params.size() > 5) {
+    if (!request.params[5].isNull()) {
         change_address = request.params[5].get_str();
         CTxDestination change_dest = DecodeDestination(change_address);
         if (!IsValidDestination(change_dest)) {
@@ -3070,20 +3043,20 @@ UniValue reissuerestrictedasset(const JSONRPCRequest& request)
     }
 
     int newUnits = -1;
-    if (request.params.size() > 6)
+    if (!request.params[6].isNull())
         newUnits = request.params[6].get_int();
 
     if (newUnits < -1 || newUnits > MAX_UNIT)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Units must be between -1 and 8, -1 means don't change the current units");
 
     bool reissuable = true;
-    if (request.params.size() > 7)
+    if (!request.params[7].isNull())
         reissuable = request.params[7].get_bool();
 
     std::string new_ipfs_data = "";
     bool fMessageCheck = false;
 
-    if (request.params.size() > 8) {
+    if (!request.params[8].isNull()) {
         fMessageCheck = true;
         new_ipfs_data = request.params[8].get_str();
     }
@@ -3138,14 +3111,11 @@ UniValue transferqualifier(const JSONRPCRequest& request)
                 "2. \"qty\"                      (numeric, required) number of assets you want to send to the address\n"
                 "3. \"to_address\"               (string, required) address to send the asset to\n"
                 "4. \"change_address\"           (string, optional, default = \"\") the transaction change will be sent to this address\n"
-                "5. \"message\"                  (string, optional) Once RIP5 is voted in ipfs hash or txid hash to send along with the transfer\n"
+                "5. \"message\"                  (string, optional) IPFS hash or transaction ID to send with the transfer when messaging is active\n"
                 "6. \"expire_time\"              (numeric, optional) UTC timestamp of when the message expires\n"
 
                 "\nResult:\n"
-                "txid"
-                "[ \n"
-                "txid\n"
-                "]\n"
+                "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
                 + HelpExampleCli("transferqualifier", "\"#QUALIFIER\" 20 \"to_address\" \"\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\" 15863654")
@@ -3187,7 +3157,7 @@ UniValue transferqualifier(const JSONRPCRequest& request)
 
     if (request.params.size() > 4) {
         if (!AreMessagesDeployed()) {
-            throw JSONRPCError(RPC_INVALID_PARAMS, std::string("Unable to send messages until Messaging RIP5 is enabled"));
+            throw JSONRPCError(RPC_INVALID_PARAMS, std::string("Asset messaging is not active"));
         }
     }
 
@@ -3305,7 +3275,7 @@ UniValue getsnapshot(const JSONRPCRequest& request)
                 "}\n"
 
                 "\nExamples:\n"
-                + HelpExampleRpc("getsnapshot", "\"ASSET_NAME\" 28546")
+                + HelpExampleRpc("getsnapshot", "\"ASSET_NAME\", 28546")
         );
 
 
@@ -3362,11 +3332,11 @@ UniValue getsnapshot(const JSONRPCRequest& request)
 
 UniValue purgesnapshot(const JSONRPCRequest& request)
 {
-    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 2)
+    if (request.fHelp || !AreAssetsDeployed() || request.params.size() != 2)
         throw std::runtime_error(
                 "purgesnapshot \"asset_name\" block_height\n"
                 + AssetActivationWarning() +
-                "\nRemoves details for the asset snapshot, at the specified height\n"
+                "\nRemove the local snapshot for this asset at a positive block height. This does not cancel the snapshot request.\n"
 
                 "\nArguments:\n"
                 "1. \"asset_name\"               (string, required) the name of the asset\n"
@@ -3380,15 +3350,14 @@ UniValue purgesnapshot(const JSONRPCRequest& request)
 
                 "\nExamples:\n"
                 + HelpExampleCli("purgesnapshot", "\"ASSET_NAME\" 28546")
-                + HelpExampleRpc("purgesnapshot", "\"ASSET_NAME\" 28546")
+                + HelpExampleRpc("purgesnapshot", "\"ASSET_NAME\", 28546")
         );
 
 
     std::string asset_name = request.params[0].get_str();
-    int block_height = 0;
-    if (request.params.size() > 1) {
-        block_height = request.params[2].get_int();
-    }
+    const int block_height = request.params[1].get_int();
+    if (block_height <= 0)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Snapshot height must be positive");
 
     if (!pAssetSnapshotDb)
         throw JSONRPCError(RPC_DATABASE_ERROR, REWARDS_INACTIVE_ERROR);
@@ -3398,9 +3367,7 @@ UniValue purgesnapshot(const JSONRPCRequest& request)
 
     if (pAssetSnapshotDb->RemoveOwnershipSnapshot(asset_name, block_height)) {
         result.push_back(Pair("name", asset_name));
-        if (block_height > 0) {
-            result.push_back(Pair("height", block_height));
-        }
+        result.push_back(Pair("height", block_height));
 
         return result;
     }
@@ -3412,16 +3379,12 @@ UniValue purgesnapshot(const JSONRPCRequest& request)
 
 UniValue listdepinholders(const JSONRPCRequest& request)
 {
-    if (!fAssetIndex) {
-        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
-    }
-
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() != 1)
         throw std::runtime_error(
             "listdepinholders \"asset_name\"\n"
             + AssetActivationWarning() +
-            "\nReturns all addresses holding a DEPIN asset with validity status\n"
-            "\nDEPIN assets are soulbound (non-transferable except by owner) and can be frozen/revoked\n"
+            "\nList DePIN asset holders and their validity. Requires -assetindex.\n"
+            "\nTransfers are restricted by default. The owner can open, close or seal transfers. A freeze or self-revocation affects validity.\n"
 
             "\nArguments:\n"
             "1. \"asset_name\"      (string, required) The DEPIN asset name (must start with &)\n"
@@ -3440,6 +3403,10 @@ UniValue listdepinholders(const JSONRPCRequest& request)
             + HelpExampleCli("listdepinholders", "\"&FRANCE\"")
             + HelpExampleRpc("listdepinholders", "\"&FRANCE\"")
         );
+
+    if (!fAssetIndex) {
+        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
+    }
 
     std::string assetName = request.params[0].get_str();
 
@@ -3522,7 +3489,7 @@ UniValue checkdepinvalidity(const JSONRPCRequest& request)
 
             "\nExamples:\n"
             + HelpExampleCli("checkdepinvalidity", "\"&FRANCE\" \"address\"")
-            + HelpExampleRpc("checkdepinvalidity", "\"&FRANCE\" \"address\"")
+            + HelpExampleRpc("checkdepinvalidity", "\"&FRANCE\", \"address\"")
         );
 
     LOCK(cs_main);
@@ -3582,11 +3549,11 @@ UniValue freezedepin(const JSONRPCRequest& request)
             "3. \"change_address\"   (string, optional) The change address for the owner token\n"
 
             "\nResult:\n"
-            "\"txid\"                (string) The transaction id\n"
+            "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
             "\nExamples:\n"
             + HelpExampleCli("freezedepin", "\"&FRANCE\" \"address\"")
-            + HelpExampleRpc("freezedepin", "\"&FRANCE\" \"address\"")
+            + HelpExampleRpc("freezedepin", "\"&FRANCE\", \"address\"")
         );
 
     return UpdateDEPINAddressRestriction(request, 1);
@@ -3608,7 +3575,7 @@ UniValue opendepin(const JSONRPCRequest& request)
             "2. \"change_address\"   (string, optional) The change address for the owner token\n"
 
             "\nResult:\n"
-            "\"txid\"                (string) The transaction id\n"
+            "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
             "\nExamples:\n"
             + HelpExampleCli("opendepin", "\"&FRANCE\"")
@@ -3634,7 +3601,7 @@ UniValue closedepin(const JSONRPCRequest& request)
             "2. \"change_address\"   (string, optional) The change address for the owner token\n"
 
             "\nResult:\n"
-            "\"txid\"                (string) The transaction id\n"
+            "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
             "\nExamples:\n"
             + HelpExampleCli("closedepin", "\"&FRANCE\"")
@@ -3660,7 +3627,7 @@ UniValue sealdepin(const JSONRPCRequest& request)
             "2. \"change_address\"   (string, optional) The change address for the owner token\n"
 
             "\nResult:\n"
-            "\"txid\"                (string) The transaction id\n"
+            "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
             "\nExamples:\n"
             + HelpExampleCli("sealdepin", "\"&FRANCE\"")
@@ -3686,11 +3653,11 @@ UniValue unfreezedepin(const JSONRPCRequest& request)
             "3. \"change_address\"   (string, optional) The change address for the owner token\n"
 
             "\nResult:\n"
-            "\"txid\"                (string) The transaction id\n"
+            "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
             "\nExamples:\n"
             + HelpExampleCli("unfreezedepin", "\"&FRANCE\" \"address\"")
-            + HelpExampleRpc("unfreezedepin", "\"&FRANCE\" \"address\"")
+            + HelpExampleRpc("unfreezedepin", "\"&FRANCE\", \"address\"")
         );
 
     return UpdateDEPINAddressRestriction(request, 0);
@@ -3716,7 +3683,7 @@ UniValue selfrevokedepin(const JSONRPCRequest& request)
             "1. \"asset_name\"       (string, required) The DEPIN asset name (must start with &)\n"
 
             "\nResult:\n"
-            "\"txid\"                (string) The transaction id\n"
+            "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
             "\nExamples:\n"
             + HelpExampleCli("selfrevokedepin", "\"&FRANCE\"")
@@ -3840,15 +3807,15 @@ static const CRPCCommand commands[] =
     { "assets",   "issueunique",                &issueunique,                {"root_name", "asset_tags", "ipfs_hashes", "to_address", "change_address"}},
     { "assets",   "listmyassets",               &listmyassets,               {"asset", "verbose", "count", "start", "confs"}},
 #endif
-    { "assets",   "listassetbalancesbyaddress", &listassetbalancesbyaddress, {"address", "onlytotal", "count", "start"} },
+    { "assets",   "listassetbalancesbyaddress", &listassetbalancesbyaddress, {"address", "onlytotal|totalonly", "count", "start"} },
     { "assets",   "getassetdata",               &getassetdata,               {"asset_name"}},
-    { "assets",   "listaddressesbyasset",       &listaddressesbyasset,       {"asset_name", "onlytotal", "count", "start"}},
+    { "assets",   "listaddressesbyasset",       &listaddressesbyasset,       {"asset_name", "onlytotal|totalonly", "count", "start"}},
     { "depin messaging",   "listdepinaddresses",         &listdepinaddresses,         {"asset_name", "count", "start"}},
 #ifdef ENABLE_WALLET
     { "assets",   "transferfromaddress",        &transferfromaddress,        {"asset_name", "from_address", "qty", "to_address", "message", "expire_time", "xna_change_address", "asset_change_address"}},
     { "assets",   "transferfromaddresses",      &transferfromaddresses,      {"asset_name", "from_addresses", "qty", "to_address", "message", "expire_time", "xna_change_address", "asset_change_address"}},
     { "assets",   "transfer",                   &transfer,                   {"asset_name", "qty", "to_address", "message", "expire_time", "change_address", "asset_change_address"}},
-    { "assets",   "reissue",                    &reissue,                    {"asset_name", "qty", "to_address", "change_address", "reissuable", "new_units", "new_ipfs"}},
+    { "assets",   "reissue",                    &reissue,                    {"asset_name", "qty", "to_address", "change_address", "reissuable", "new_units|new_unit", "new_ipfs"}},
 #endif
     { "assets",   "listassets",                 &listassets,                 {"asset", "verbose", "count", "start"}},
     { "assets",   "getcacheinfo",               &getcacheinfo,               {}},
@@ -3857,7 +3824,7 @@ static const CRPCCommand commands[] =
     { "restricted assets",   "transferqualifier",          &transferqualifier,          {"qualifier_name", "qty", "to_address", "change_address", "message", "expire_time"}},
     { "restricted assets",   "issuerestrictedasset",       &issuerestrictedasset,       {"asset_name","qty","verifier","to_address","change_address","units","reissuable","has_ipfs","ipfs_hash"} },
     { "restricted assets",   "issuequalifierasset",        &issuequalifierasset,        {"asset_name","qty","to_address","change_address","has_ipfs","ipfs_hash"} },
-    { "restricted assets",   "reissuerestrictedasset",     &reissuerestrictedasset,     {"asset_name", "qty", "change_verifier", "new_verifier", "to_address", "change_address", "new_units", "reissuable", "new_ipfs"}},
+    { "restricted assets",   "reissuerestrictedasset",     &reissuerestrictedasset,     {"asset_name", "qty", "to_address", "change_verifier", "new_verifier", "change_address", "new_units|new_unit", "reissuable", "new_ipfs"}},
     { "restricted assets",   "addtagtoaddress",            &addtagtoaddress,            {"tag_name", "to_address", "change_address", "asset_data"}},
     { "restricted assets",   "removetagfromaddress",       &removetagfromaddress,       {"tag_name", "to_address", "change_address", "asset_data"}},
     { "restricted assets",   "freezeaddress",              &freezeaddress,              {"asset_name", "address", "change_address", "asset_data"}},

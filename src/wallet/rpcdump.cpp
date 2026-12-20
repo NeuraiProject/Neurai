@@ -335,7 +335,7 @@ UniValue importprunedfunds(const JSONRPCRequest& request)
 
     if (request.fHelp || request.params.size() != 2)
         throw std::runtime_error(
-            "importprunedfunds\n"
+            "importprunedfunds \"rawtransaction\" \"txoutproof\"\n"
             "\nImports funds without rescan. Corresponding address or script must previously be included in wallet. Aimed towards pruned wallets. The end-user is responsible to import additional transactions that subsequently spend the imported outputs or rescan after the point in the blockchain the transaction is included.\n"
             "\nArguments:\n"
             "1. \"rawtransaction\" (string, required) A raw transaction in hex funding an already-existing address in wallet\n"
@@ -688,7 +688,7 @@ UniValue dumpwallet(const JSONRPCRequest& request)
             "1. \"filename\"    (string, required) The filename with path (either absolute or relative to neuraid)\n"
             "\nResult:\n"
             "{                           (json object)\n"
-            "  \"filename\" : {        (string) The filename with full absolute path\n"
+            "  \"filename\" : \"path\",   (string) The filename with full absolute path\n"
             "}\n"
             "\nExamples:\n"
             + HelpExampleCli("dumpwallet", "\"test\"")
@@ -842,7 +842,8 @@ UniValue getmasterkeyinfo(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() != 0)
         throw std::runtime_error(
                 "getmasterkeyinfo\n"
-                "\nFetches and displays the master private key and the master public key.\n"
+                "\nDisplay the master private and public keys.\n"
+                "WARNING: This reveals private keys that control wallet funds. Never share this output.\n"
                 "\nResult:\n"
                 "{                           (json object)\n"
                 "  \"bip32_root_private\" : (string) extended master private key,\n"

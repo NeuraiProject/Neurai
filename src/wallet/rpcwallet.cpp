@@ -137,8 +137,9 @@ static UniValue getnewprivateaddress(const JSONRPCRequest& request)
         throw std::runtime_error(
             "getnewprivateaddress\n"
             "Derive a new experimental Seldon v1 " SELDON_NETWORK_LABEL " recipient from the unlocked BIP39 wallet.\n"
-            "Returns a lowercase " SELDON_ADDRESS_PREFIX " address for testing only. Back up the wallet after issue.\n"
-            "Private funds and automatic account discovery are not supported by this RPC.\n");
+            "Returns a lowercase " SELDON_ADDRESS_PREFIX " address string for receiving private payments on the configured network.\n"
+            "Issuing an address reserves one of 64 accounts in this scope. Back up the wallet after each issue.\n"
+            "Use for testing only. Issuing an address does not transfer funds or recover previous accounts.\n");
     }
     return GetSeldonAddress(*wallet, std::nullopt).text;
 }
@@ -202,11 +203,15 @@ static UniValue SeldonPayment(const JSONRPCRequest& request, uint32_t op)
         const std::string usage = op == 1 ? "privatedeposit txid vout amount fee ( account )" :
             op == 2 ? "privatesend amount fee recipient ( account )" :
                       "privatewithdraw amount fee destination ( account )";
-        throw std::runtime_error(usage + "\nSubmit one Seldon v1 isolated action in positive integer base units.\n"
+        const std::string example = op == 1 ? HelpExampleCli("privatedeposit", "\"<txid>\" 0 100000000 10000000 0") :
+            op == 2 ? HelpExampleCli("privatesend", "100000000 10000000 \"<private_recipient>\" 0") :
+                      HelpExampleCli("privatewithdraw", "100000000 10000000 \"<p2pkh_address>\" 0");
+        throw std::runtime_error(usage + "\nSubmit a Seldon v1 payment. Amount and fee are positive integers in base units (100000000 per XNA).\n"
             "Fees are 10000000, 20000000, 40000000, 80000000 or 160000000 base units. Only deposits need a confirmed P2PKH input worth amount plus fee.\n"
-            "Recipients get the requested net amount. The default account is zero. Sends use an exact note, "
+            "Recipients get the requested net amount. Use an issued account from 0 to 63 (default 0). Sends use an exact note, "
             "a split or a two-note join. Withdrawals need an exact note covering amount plus fee.\n"
-            "Returns the transaction ID. Check getprivatepayment after an interrupted send or withdrawal.\n");
+            "Returns the transaction ID. Check getprivatepayment after an interrupted send or withdrawal.\n"
+            "\nExample:\n" + example);
     }
     COutPoint point;
     if (op == 1) {
@@ -245,6 +250,8 @@ static UniValue getprivatepayment(const JSONRPCRequest& request)
         throw std::runtime_error("getprivatepayment ( original_txid )\n"
             "Inspect an outgoing Seldon v1 payment. Defaults to the last saved payment. Requires an unlocked wallet.\n"
             "Returns the recipient, net amount and fee in base units, account, attempt count, state and review tip.\n"
+            "The response object includes original, current, attempts, tip, status, destination, amount, fee, account and kind.\n"
+            "It includes settled for a confirmed attempt or a warning for status spent.\n"
             "A spent result can mean a later attempt is missing from this backup. Verify settlement before paying again.\n");
     LOCK(cs_main);
     LOCK(wallet->cs_wallet);
@@ -276,7 +283,8 @@ static UniValue retryprivatepayment(const JSONRPCRequest& request)
     if (request.fHelp || params.size() != 4)
         throw std::runtime_error("retryprivatepayment original_txid current_txid tip action\n"
             "Approve one outgoing Seldon v1 payment after reviewing getprivatepayment. Use relay for an absent\n"
-            "transaction or reprove for an expired anchor. The same notes, recipient, amount and fee are required.\n");
+            "transaction or reprove for an expired anchor. The same notes, recipient, amount and fee are required.\n"
+            "Pass original, current and tip from the same getprivatepayment response. Returns the submitted transaction ID.\n");
     const auto original = PaymentHash(params[0]), current = PaymentHash(params[1]), tip = PaymentHash(params[2]);
     const auto action = params[3].get_str();
     seldon_wallet::Scan scan(*wallet);
@@ -317,8 +325,9 @@ static UniValue getprivatebalance(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() > 2)
         throw std::runtime_error("getprivatebalance ( minconf account )\n"
             "Return Seldon v1 " SELDON_NETWORK_LABEL " balances as decimal base-unit strings. Defaults to one confirmation and all issued accounts.\n"
-            "Pending, reserved, immature, spent and orphaned values are excluded from confirmed.\n");
-    const auto depth = SeldonNumber(request.params, 0, 1, INT_MAX);
+            "Issue or restore an address before scanning. The result contains height (number) and confirmed, immature,\n"
+            "pending, reserved, spent and orphaned (separate amount strings). Only confirmed counts as available.\n");
+    const auto depth = request.params[0].isNull() ? 1U : SeldonNumber(request.params, 0, 1, INT_MAX);
     const auto account = SeldonNumber(request.params, 1, UINT32_MAX, 63);
     seldon_wallet::Scan scan(*wallet);
     scan.Recover(depth > 1 ? seldon_wallet::Scan::Mode::History : seldon_wallet::Scan::Mode::Balance);
@@ -332,8 +341,9 @@ static UniValue listprivatetransactions(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() > 2)
         throw std::runtime_error("listprivatetransactions ( count skip )\n"
             "List Seldon v1 " SELDON_NETWORK_LABEL " receipts, including current status and any spending transaction.\n"
-            "Defaults to 10 receipts, maximum 100. Amounts are decimal base-unit strings.\n");
-    const auto count = SeldonNumber(request.params, 0, 10, 100);
+            "Issue or restore an address before scanning. Defaults to 10 receipts, maximum 100, skip 0.\n"
+            "Returns an array with txid, account, amount (decimal base-unit string), status, confirmations and spent_by.\n");
+    const auto count = request.params[0].isNull() ? 10U : SeldonNumber(request.params, 0, 10, 100);
     const auto skip = SeldonNumber(request.params, 1, 0, seldon_storage::MAX_NOTES);
     if (!count) throw JSONRPCError(RPC_INVALID_PARAMETER, "Count must be positive");
     seldon_wallet::Scan scan(*wallet);
@@ -354,6 +364,7 @@ static UniValue restoreprivateaccounts(const JSONRPCRequest& request)
             "Restore a fresh private scope from this unlocked BIP39 wallet and active history.\n"
             "With no backup count, scan and reserve all 64 addresses. This leaves no new addresses.\n"
             "Only supply an exact issued count from a trusted backup, including unused addresses.\n"
+            "Returns the balance object with reserved_accounts, remaining_addresses and an optional warning.\n"
             "If interrupted, use rescanprivatewallet start to retry with the reserved accounts.\n");
     const auto count = SeldonNumber(request.params, 0, 64, 64);
     if (!count) throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected 1 to 64 issued accounts");
@@ -385,7 +396,8 @@ static UniValue rescanprivatewallet(const JSONRPCRequest& request)
         throw std::runtime_error("rescanprivatewallet ( \"mode\" )\n"
             "Seldon v1 " SELDON_NETWORK_LABEL " wallet scan. Use start (default) for a full scan, resume for the last complete snapshot, status or abort.\n"
             "Use check to inspect the saved paged journal and witnesses, or repair to restore recoverable records and refresh parity.\n"
-            "Start always reads the blocks. Retry a scan after a tip change.\n"
+            "Issue or restore an address before scanning. Start reads the blocks. Retry a scan after a tip change.\n"
+            "Start and resume return balances. Status and abort report progress. Check and repair return storage diagnostics.\n"
             "The payment queue is enabled. The status command reports queue_position for this wallet (1 is next, 0 is not waiting). Use abort to cancel a waiting payment.\n"
             );
     if (request.params.size() && !request.params[0].isStr())
@@ -412,13 +424,13 @@ UniValue getmywords(const JSONRPCRequest& request)
 
     if (request.fHelp || request.params.size() > 1)
         throw std::runtime_error(
-                "getmywords ( \"account\" )\n"
-                "\nReturns the 12 words and passphrase used by BIP39 to generate the wallets private keys\n"
-                "Only returns value if wallet was created by the 12 words import/generation\n"
-
-                "\nResult:\n"
-                "\"word_list:\"    (string) A string of words separated by spaces\n"
-                "\"passphrase:\"    (optional) Only show if passphrase was used when creating the wallet\n"
+                "getmywords\n"
+                "\n"
+                "Return the BIP39 recovery words and optional passphrase of the unlocked wallet.\n"
+                "WARNING: Anyone with these recovery secrets can control the wallet. Never share them.\n"
+                "\n"
+                "Result:\n"
+                "An object with word_list (space-separated words) and optional passphrase (string).\n"
                 "\nExamples:\n"
                 + HelpExampleCli("getmywords", "")
                 + HelpExampleRpc("getmywords", "")
@@ -645,8 +657,8 @@ UniValue setaccount(const JSONRPCRequest& request)
             "1. \"address\"         (string, required) The neurai address to be associated with an account.\n"
             "2. \"account\"         (string, required) The account to assign the address to.\n"
             "\nExamples:\n"
-            + HelpExampleCli("setaccount", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\" \"tabby\"")
-            + HelpExampleRpc("setaccount", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\", \"tabby\"")
+            + HelpExampleCli("setaccount", "\"<address1>\" \"tabby\"")
+            + HelpExampleRpc("setaccount", "\"<address1>\", \"tabby\"")
         );
 
     LOCK2(cs_main, pwallet->cs_wallet);
@@ -695,8 +707,8 @@ UniValue getaccount(const JSONRPCRequest& request)
             "\nResult:\n"
             "\"accountname\"        (string) the account address\n"
             "\nExamples:\n"
-            + HelpExampleCli("getaccount", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\"")
-            + HelpExampleRpc("getaccount", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\"")
+            + HelpExampleCli("getaccount", "\"<address1>\"")
+            + HelpExampleRpc("getaccount", "\"<address1>\"")
         );
 
     LOCK2(cs_main, pwallet->cs_wallet);
@@ -792,6 +804,14 @@ static void SendMoney(CWallet * const pwallet, const CTxDestination &address, CA
     }
 }
 
+static void SetSendFeeOptions(CCoinControl& control, const UniValue& target, const UniValue& mode)
+{
+    if (!target.isNull())
+        control.m_confirm_target = ParseConfirmTarget(target);
+    if (!mode.isNull() && !FeeModeFromString(mode.get_str(), control.m_fee_mode))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid estimate_mode parameter");
+}
+
 UniValue sendtoaddress(const JSONRPCRequest& request)
 {
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -822,10 +842,10 @@ UniValue sendtoaddress(const JSONRPCRequest& request)
             "\nResult:\n"
             "\"txid\"                  (string) The transaction id.\n"
             "\nExamples:\n"
-            + HelpExampleCli("sendtoaddress", "\"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\" 0.1")
-            + HelpExampleCli("sendtoaddress", "\"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\" 0.1 \"donation\" \"seans outpost\"")
-            + HelpExampleCli("sendtoaddress", "\"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\" 0.1 \"\" \"\" true")
-            + HelpExampleRpc("sendtoaddress", "\"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\", 0.1, \"donation\", \"seans outpost\"")
+            + HelpExampleCli("sendtoaddress", "\"<address>\" 0.1")
+            + HelpExampleCli("sendtoaddress", "\"<address>\" 0.1 \"donation\" \"seans outpost\"")
+            + HelpExampleCli("sendtoaddress", "\"<address>\" 0.1 \"\" \"\" true")
+            + HelpExampleRpc("sendtoaddress", "\"<address>\", 0.1, \"donation\", \"seans outpost\"")
         );
 
     ObserveSafeMode();
@@ -855,15 +875,7 @@ UniValue sendtoaddress(const JSONRPCRequest& request)
 
     CCoinControl coin_control;
 
-    if (!request.params[5].isNull()) {
-        coin_control.m_confirm_target = ParseConfirmTarget(request.params[6]);
-    }
-
-    if (!request.params[6].isNull()) {
-        if (!FeeModeFromString(request.params[7].get_str(), coin_control.m_fee_mode)) {
-            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid estimate_mode parameter");
-        }
-    }
+    SetSendFeeOptions(coin_control, request.params[5], request.params[6]);
 
 
     EnsureWalletIsUnlocked(pwallet);
@@ -904,10 +916,10 @@ UniValue sendfromaddress(const JSONRPCRequest& request)
             "\nResult:\n"
             "\"txid\"                  (string) The transaction id.\n"
             "\nExamples:\n"
-            + HelpExampleCli("sendfromaddress", "\"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\" \"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\" 0.1")
-            + HelpExampleCli("sendfromaddress", "\"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\" \"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\" 0.1 \"donation\" \"seans outpost\"")
-            + HelpExampleCli("sendfromaddress", "\"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\" \"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\" 0.1 \"\" \"\" true")
-            + HelpExampleRpc("sendfromaddress", "\"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\" \"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\", 0.1, \"donation\", \"seans outpost\"")
+            + HelpExampleCli("sendfromaddress", "\"<source>\" \"<address>\" 0.1")
+            + HelpExampleCli("sendfromaddress", "\"<source>\" \"<address>\" 0.1 \"donation\" \"seans outpost\"")
+            + HelpExampleCli("sendfromaddress", "\"<source>\" \"<address>\" 0.1 \"\" \"\" true")
+            + HelpExampleRpc("sendfromaddress", "\"<source>\", \"<address>\", \"0.1\", \"donation\", \"seans outpost\"")
         );
 
     ObserveSafeMode();
@@ -961,25 +973,17 @@ UniValue sendfromaddress(const JSONRPCRequest& request)
 
     // Wallet comments
     CWalletTx wtx;
-    if (!request.params[3].isNull() && !request.params[2].get_str().empty())
-        wtx.mapValue["comment"] = request.params[2].get_str();
-    if (!request.params[4].isNull() && !request.params[3].get_str().empty())
-        wtx.mapValue["to"]      = request.params[3].get_str();
+    if (!request.params[3].isNull() && !request.params[3].get_str().empty())
+        wtx.mapValue["comment"] = request.params[3].get_str();
+    if (!request.params[4].isNull() && !request.params[4].get_str().empty())
+        wtx.mapValue["to"]      = request.params[4].get_str();
 
     bool fSubtractFeeFromAmount = false;
     if (!request.params[5].isNull()) {
-        fSubtractFeeFromAmount = request.params[4].get_bool();
+        fSubtractFeeFromAmount = request.params[5].get_bool();
     }
 
-    if (!request.params[6].isNull()) {
-        coin_control.m_confirm_target = ParseConfirmTarget(request.params[6]);
-    }
-
-    if (!request.params[7].isNull()) {
-        if (!FeeModeFromString(request.params[8].get_str(), coin_control.m_fee_mode)) {
-            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid estimate_mode parameter");
-        }
-    }
+    SetSendFeeOptions(coin_control, request.params[6], request.params[7]);
 
     EnsureWalletIsUnlocked(pwallet);
 
@@ -1065,11 +1069,11 @@ UniValue signmessage(const JSONRPCRequest& request)
             "\nUnlock the wallet for 30 seconds\n"
             + HelpExampleCli("walletpassphrase", "\"mypassphrase\" 30") +
             "\nCreate the signature\n"
-            + HelpExampleCli("signmessage", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\" \"my message\"") +
+            + HelpExampleCli("signmessage", "\"<address1>\" \"my message\"") +
             "\nVerify the signature\n"
-            + HelpExampleCli("verifymessage", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\" \"signature\" \"my message\"") +
+            + HelpExampleCli("verifymessage", "\"<address1>\" \"signature\" \"my message\"") +
             "\nAs json rpc\n"
-            + HelpExampleRpc("signmessage", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\", \"my message\"")
+            + HelpExampleRpc("signmessage", "\"<address1>\", \"my message\"")
         );
 
     LOCK2(cs_main, pwallet->cs_wallet);
@@ -1137,13 +1141,13 @@ UniValue getreceivedbyaddress(const JSONRPCRequest& request)
             "amount   (numeric) The total amount in " + CURRENCY_UNIT + " received at this address.\n"
             "\nExamples:\n"
             "\nThe amount from transactions with at least 1 confirmation\n"
-            + HelpExampleCli("getreceivedbyaddress", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\"") +
+            + HelpExampleCli("getreceivedbyaddress", "\"<address1>\"") +
             "\nThe amount including unconfirmed transactions, zero confirmations\n"
-            + HelpExampleCli("getreceivedbyaddress", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\" 0") +
+            + HelpExampleCli("getreceivedbyaddress", "\"<address1>\" 0") +
             "\nThe amount with at least 6 confirmations\n"
-            + HelpExampleCli("getreceivedbyaddress", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\" 6") +
+            + HelpExampleCli("getreceivedbyaddress", "\"<address1>\" 6") +
             "\nAs a json rpc call\n"
-            + HelpExampleRpc("getreceivedbyaddress", "\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\", 6")
+            + HelpExampleRpc("getreceivedbyaddress", "\"<address1>\", 6")
        );
 
     ObserveSafeMode();
@@ -1354,7 +1358,7 @@ UniValue movecmd(const JSONRPCRequest& request)
             "1. \"fromaccount\"   (string, required) The name of the account to move funds from. May be the default account using \"\".\n"
             "2. \"toaccount\"     (string, required) The name of the account to move funds to. May be the default account using \"\".\n"
             "3. amount            (numeric) Quantity of " + CURRENCY_UNIT + " to move between accounts.\n"
-            "4. (dummy)           (numeric, optional) Ignored. Remains for backward compatibility.\n"
+            "4. minconf           (numeric, optional) Ignored. Retained for compatibility.\n"
             "5. \"comment\"       (string, optional) An optional comment, stored in the wallet only.\n"
             "\nResult:\n"
             "true|false           (boolean) true if successful.\n"
@@ -1419,11 +1423,11 @@ UniValue sendfrom(const JSONRPCRequest& request)
             "\"txid\"                 (string) The transaction id.\n"
             "\nExamples:\n"
             "\nSend 0.01 " + CURRENCY_UNIT + " from the default account to the address, must have at least 1 confirmation\n"
-            + HelpExampleCli("sendfrom", "\"\" \"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\" 0.01") +
+            + HelpExampleCli("sendfrom", "\"\" \"<address>\" 0.01") +
             "\nSend 0.01 from the tabby account to the given address, funds must have at least 6 confirmations\n"
-            + HelpExampleCli("sendfrom", "\"tabby\" \"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\" 0.01 6 \"donation\" \"seans outpost\"") +
+            + HelpExampleCli("sendfrom", "\"tabby\" \"<address>\" 0.01 6 \"donation\" \"seans outpost\"") +
             "\nAs a json rpc call\n"
-            + HelpExampleRpc("sendfrom", "\"tabby\", \"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\", 0.01, 6, \"donation\", \"seans outpost\"")
+            + HelpExampleRpc("sendfrom", "\"tabby\", \"<address>\", 0.01, 6, \"donation\", \"seans outpost\"")
         );
 
     ObserveSafeMode();
@@ -1469,14 +1473,14 @@ UniValue sendmany(const JSONRPCRequest& request)
         return NullUniValue;
     }
 
-    if (request.fHelp || request.params.size() < 2 || request.params.size() > 8)
+    if (request.fHelp || request.params.size() < 2 || request.params.size() > 7)
         throw std::runtime_error(
             "sendmany \"fromaccount\" {\"address\":amount,...} ( minconf \"comment\" [\"address\",...] conf_target \"estimate_mode\")\n"
             "\nSend multiple times. Amounts are double-precision floating point numbers."
             + HelpRequiringPassphrase(pwallet) + "\n"
             "\nArguments:\n"
             "1. \"fromaccount\"         (string, required) DEPRECATED. The account to send the funds from. Should be \"\" for the default account\n"
-            "2. \"amounts\"             (string, required) A json object with addresses and amounts\n"
+            "2. \"amounts\"             (object, required) Recipient addresses and amounts\n"
             "    {\n"
             "      \"address\":amount   (numeric or string) The neurai address is the key, the numeric amount (can be string) in " + CURRENCY_UNIT + " is the value\n"
             "      ,...\n"
@@ -1501,13 +1505,13 @@ UniValue sendmany(const JSONRPCRequest& request)
             "                                    the number of addresses.\n"
             "\nExamples:\n"
             "\nSend two amounts to two different addresses:\n"
-            + HelpExampleCli("sendmany", "\"\" \"{\\\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\\\":0.01,\\\"1353tsE8YMTA4EuV7dgUXGjNFf9KpVvKHz\\\":0.02}\"") +
+            + HelpExampleCli("sendmany", "\"\" \"{\\\"<address1>\\\":0.01,\\\"<address2>\\\":0.02}\"") +
             "\nSend two amounts to two different addresses setting the confirmation and comment:\n"
-            + HelpExampleCli("sendmany", "\"\" \"{\\\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\\\":0.01,\\\"1353tsE8YMTA4EuV7dgUXGjNFf9KpVvKHz\\\":0.02}\" 6 \"testing\"") +
+            + HelpExampleCli("sendmany", "\"\" \"{\\\"<address1>\\\":0.01,\\\"<address2>\\\":0.02}\" 6 \"testing\"") +
             "\nSend two amounts to two different addresses, subtract fee from amount:\n"
-            + HelpExampleCli("sendmany", "\"\" \"{\\\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\\\":0.01,\\\"1353tsE8YMTA4EuV7dgUXGjNFf9KpVvKHz\\\":0.02}\" 1 \"\" \"[\\\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\\\",\\\"1353tsE8YMTA4EuV7dgUXGjNFf9KpVvKHz\\\"]\"") +
+            + HelpExampleCli("sendmany", "\"\" \"{\\\"<address1>\\\":0.01,\\\"<address2>\\\":0.02}\" 1 \"\" \"[\\\"<address1>\\\",\\\"<address2>\\\"]\"") +
             "\nAs a json rpc call\n"
-            + HelpExampleRpc("sendmany", "\"\", \"{\\\"1D1ZrZNe3JUo7ZycKEYQQiQAWd9y54F4XX\\\":0.01,\\\"1353tsE8YMTA4EuV7dgUXGjNFf9KpVvKHz\\\":0.02}\", 6, \"testing\"")
+            + HelpExampleRpc("sendmany", "\"\", {\"<address1>\": 0.01, \"<address2>\": 0.02}, 6, \"testing\"")
         );
 
     ObserveSafeMode();
@@ -1534,15 +1538,7 @@ UniValue sendmany(const JSONRPCRequest& request)
 
     CCoinControl coin_control;
 
-    if (!request.params[5].isNull()) {
-        coin_control.m_confirm_target = ParseConfirmTarget(request.params[6]);
-    }
-
-    if (!request.params[6].isNull()) {
-        if (!FeeModeFromString(request.params[7].get_str(), coin_control.m_fee_mode)) {
-            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid estimate_mode parameter");
-        }
-    }
+    SetSendFeeOptions(coin_control, request.params[5], request.params[6]);
 
     std::set<CTxDestination> destinations;
     std::vector<CRecipient> vecSend;
@@ -1632,9 +1628,9 @@ UniValue addmultisigaddress(const JSONRPCRequest& request)
 
             "\nExamples:\n"
             "\nAdd a multisig address from 2 addresses\n"
-            + HelpExampleCli("addmultisigaddress", "2 \"[\\\"16sSauSf5pF2UkUwvKGq4qjNRzBZYqgEL5\\\",\\\"171sgjn4YtPu27adkKGrdDwzRTxnRkBfKV\\\"]\"") +
+            + HelpExampleCli("addmultisigaddress", "2 \"[\\\"<address1>\\\",\\\"<address2>\\\"]\"") +
             "\nAs json rpc call\n"
-            + HelpExampleRpc("addmultisigaddress", "2, \"[\\\"16sSauSf5pF2UkUwvKGq4qjNRzBZYqgEL5\\\",\\\"171sgjn4YtPu27adkKGrdDwzRTxnRkBfKV\\\"]\"")
+            + HelpExampleRpc("addmultisigaddress", "2, [\"<address1>\", \"<address2>\"]")
         ;
         throw std::runtime_error(msg);
     }
@@ -2176,7 +2172,7 @@ UniValue listtransactions(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() > 4)
         throw std::runtime_error(
             "listtransactions ( \"account\" count skip include_watchonly)\n"
-            "\nReturns up to 'count' most recent transactions skipping the first 'from' transactions for account 'account'.\n"
+            "\nReturns up to 'count' most recent transactions skipping the first 'skip' transactions for account 'account'.\n"
             "\nArguments:\n"
             "1. \"account\"    (string, optional) DEPRECATED. The account name. Should be \"*\".\n"
             "2. count          (numeric, optional, default=10) The number of transactions to return\n"
@@ -2537,6 +2533,8 @@ UniValue gettransaction(const JSONRPCRequest& request)
             "  \"amount\" : x.xxx,        (numeric) The transaction amount in " + CURRENCY_UNIT + "\n"
             "  \"fee\": x.xxx,            (numeric) The amount of the fee in " + CURRENCY_UNIT + ". This is negative and only available for the \n"
             "                              'send' category of transactions.\n"
+            "  \"trusted\": b,             (boolean, optional) Whether unconfirmed outputs are considered safe to spend\n"
+            "  \"walletconflicts\": [...], (array) Conflicting wallet transaction IDs\n"
             "  \"confirmations\" : n,     (numeric) The number of confirmations\n"
             "  \"blockhash\" : \"hash\",  (string) The block hash\n"
             "  \"blockindex\" : xx,       (numeric) The index of the transaction in the block that includes it\n"
@@ -2946,7 +2944,7 @@ UniValue walletlock(const JSONRPCRequest& request)
             "\nSet the passphrase for 2 minutes to perform a transaction\n"
             + HelpExampleCli("walletpassphrase", "\"my pass phrase\" 120") +
             "\nPerform a send (requires passphrase set)\n"
-            + HelpExampleCli("sendtoaddress", "\"1M72Sfpbz1BPpXFHz9m3CdqATR44Jvaydd\" 1.0") +
+            + HelpExampleCli("sendtoaddress", "\"<address>\" 1.0") +
             "\nClear the passphrase since we are done before 2 minutes is up\n"
             + HelpExampleCli("walletlock", "") +
             "\nAs json rpc call\n"
@@ -3088,7 +3086,7 @@ UniValue lockunspent(const JSONRPCRequest& request)
             "\nUnlock the transaction again\n"
             + HelpExampleCli("lockunspent", "true \"[{\\\"txid\\\":\\\"a08e6907dbbd3d809776dbfc5d82e371b764ed838b5655e72f463568df1aadf0\\\",\\\"vout\\\":1}]\"") +
             "\nAs a json rpc call\n"
-            + HelpExampleRpc("lockunspent", "false, \"[{\\\"txid\\\":\\\"a08e6907dbbd3d809776dbfc5d82e371b764ed838b5655e72f463568df1aadf0\\\",\\\"vout\\\":1}]\"")
+            + HelpExampleRpc("lockunspent", "false, [{\"txid\": \"a08e6907dbbd3d809776dbfc5d82e371b764ed838b5655e72f463568df1aadf0\", \"vout\": 1}]")
         );
 
     LOCK2(cs_main, pwallet->cs_wallet);
@@ -3241,6 +3239,8 @@ UniValue getwalletinfo(const JSONRPCRequest& request)
             "  \"txcount\": xxxxxxx,              (numeric) the total number of transactions in the wallet\n"
             "  \"keypoololdest\": xxxxxx,         (numeric) the timestamp (seconds since Unix epoch) of the oldest pre-generated key in the key pool\n"
             "  \"keypoolsize\": xxxx,             (numeric) how many new keys are pre-generated (only counts external keys)\n"
+            "  \"keypoolsize_strict_ecdsa\": n,          (number, optional) External strict ECDSA keys\n"
+            "  \"keypoolsize_strict_ecdsa_internal\": n, (number, optional) Internal strict ECDSA keys\n"
             "  \"keypoolsize_hd_internal\": xxxx, (numeric) how many new keys are pre-generated for internal use (used for change outputs, only appears if the wallet is using this feature, otherwise external keys are used)\n"
             "  \"unlocked_until\": ttt,           (numeric) the timestamp in seconds since epoch (midnight Jan 1 1970 GMT) that the wallet is unlocked for transfers, or 0 if the wallet is locked\n"
             "  \"paytxfee\": x.xxxx,              (numeric) the transaction fee configuration, set in " + CURRENCY_UNIT + "/kB\n"
@@ -3411,8 +3411,8 @@ UniValue listunspent(const JSONRPCRequest& request)
 
             "\nExamples\n"
             + HelpExampleCli("listunspent", "")
-            + HelpExampleCli("listunspent", "6 9999999 \"[\\\"1PGFqEzfmQch1gKD3ra4k18PNj3tTUUSqg\\\",\\\"1LtvqCaApEdUGFkpKMM4MstjcaL4dKg8SP\\\"]\"")
-            + HelpExampleRpc("listunspent", "6, 9999999 \"[\\\"1PGFqEzfmQch1gKD3ra4k18PNj3tTUUSqg\\\",\\\"1LtvqCaApEdUGFkpKMM4MstjcaL4dKg8SP\\\"]\"")
+            + HelpExampleCli("listunspent", "6 9999999 \"[\\\"<address2>\\\",\\\"<address1>\\\"]\"")
+            + HelpExampleRpc("listunspent", "6, 9999999, [\"<address1>\", \"<address2>\"]")
             + HelpExampleCli("listunspent", "6 9999999 '[]' true '{ \"minimumAmount\": 0.005 }'")
             + HelpExampleRpc("listunspent", "6, 9999999, [] , true, { \"minimumAmount\": 0.005 } ")
         );
@@ -3872,7 +3872,7 @@ UniValue dumpextkeypq(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() != 0)
         throw std::runtime_error(
             "dumpextkeypq\n"
-            "\nReturns the master PQ extended private key (xpqpriv) for this wallet.\n"
+            "\nReturns the master PQ extended private key (xpqpriv) of an unlocked PQ wallet.\n"
             "WARNING: exposes the master secret — keep it safe.\n"
             "\nResult:\n"
             "\"xpqpriv...\"   (string) Base58Check-encoded master CExtKeyPQ\n"
@@ -3903,13 +3903,14 @@ UniValue exportxpqpub(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() < 1 || request.params.size() > 3)
         throw std::runtime_error(
             "exportxpqpub count ( chain offset )\n"
-            "\nGenerates a batch of count ML-DSA-44 public keys and returns the xpqpub blob.\n"
+            "\nGenerate ML-DSA-44 public keys from an unlocked PQ wallet.\n"
             "\nArguments:\n"
             "1. count   (numeric, required) Number of pubkeys to generate (max 1000)\n"
             "2. chain   (numeric, optional, default=0) Chain index (0=external, 1=change)\n"
             "3. offset  (numeric, optional, default=0) Starting index\n"
             "\nResult:\n"
-            "\"hex\"   (string) Hex-encoded xpqpub binary blob\n"
+            "An object with chain, offset and count (numbers), merkle_root (hex string)\n"
+            "and hex (the hex-encoded xpqpub binary blob).\n"
             "\nExamples:\n"
             + HelpExampleCli("exportxpqpub", "20")
             + HelpExampleRpc("exportxpqpub", "20, 0, 0")
@@ -3922,8 +3923,8 @@ UniValue exportxpqpub(const JSONRPCRequest& request)
         throw JSONRPCError(RPC_WALLET_ERROR, "This wallet is not a PQ (ML-DSA-44) wallet");
 
     uint32_t count  = request.params[0].get_int();
-    uint32_t chain  = request.params.size() > 1 ? (uint32_t)request.params[1].get_int() : 0;
-    uint32_t offset = request.params.size() > 2 ? (uint32_t)request.params[2].get_int() : 0;
+    uint32_t chain  = !request.params[1].isNull() ? (uint32_t)request.params[1].get_int() : 0;
+    uint32_t offset = !request.params[2].isNull() ? (uint32_t)request.params[2].get_int() : 0;
 
     if (count == 0 || count > 1000)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "count must be between 1 and 1000");
@@ -4020,7 +4021,7 @@ static const CRPCCommand commands[] =
     { "wallet",             "sendfrom",                 &sendfrom,                 {"fromaccount","toaddress","amount","minconf","comment","comment_to"} },
     { "wallet",             "sendmany",                 &sendmany,                 {"fromaccount","amounts","minconf","comment","subtractfeefrom", "conf_target","estimate_mode"} },
     { "wallet",             "sendtoaddress",            &sendtoaddress,            {"address","amount","comment","comment_to","subtractfeefromamount", "conf_target","estimate_mode"} },
-    { "wallet",             "sendfromaddress",          &sendfromaddress,          {"from_address","address","amount","comment","comment_to","subtractfeefromamount", "conf_target","estimate_mode"} },
+    { "wallet",             "sendfromaddress",          &sendfromaddress,          {"from_address","to_address|address","amount","comment","comment_to","subtractfeefromamount", "conf_target","estimate_mode"} },
     { "wallet",             "setaccount",               &setaccount,               {"address","account"} },
     { "wallet",             "settxfee",                 &settxfee,                 {"amount"} },
     { "wallet",             "signmessage",              &signmessage,              {"address","message"} },

@@ -95,7 +95,7 @@ UniValue requestsnapshot(const JSONRPCRequest& request) {
 
                 "\nExamples:\n"
                 + HelpExampleCli("requestsnapshot", "\"TRONCO\" 12345")
-                + HelpExampleRpc("requestsnapshot", "\"PHATSTACKS\" 34987")
+                + HelpExampleRpc("requestsnapshot", "\"PHATSTACKS\", 34987")
         );
 
     if (!fAssetIndex) {
@@ -171,7 +171,7 @@ UniValue getsnapshotrequest(const JSONRPCRequest& request) {
 
                 "\nExamples:\n"
                 + HelpExampleCli("getsnapshotrequest", "\"TRONCO\" 12345")
-                + HelpExampleRpc("getsnapshotrequest", "\"PHATSTACKS\" 34987")
+                + HelpExampleRpc("getsnapshotrequest", "\"PHATSTACKS\", 34987")
         );
 
     if (!fAssetIndex) {
@@ -224,7 +224,7 @@ UniValue listsnapshotrequests(const JSONRPCRequest& request) {
 
                 "\nExamples:\n"
                 + HelpExampleCli("listsnapshotrequests", "")
-                + HelpExampleRpc("listsnapshotrequests", "\"TRONCO\" 345333")
+                + HelpExampleRpc("listsnapshotrequests", "\"TRONCO\", 345333")
         );
 
     if (!fAssetIndex)
@@ -277,7 +277,7 @@ UniValue cancelsnapshotrequest(const JSONRPCRequest& request) {
 
                 "\nExamples:\n"
                 + HelpExampleCli("cancelsnapshotrequest", "\"TRONCO\" 12345")
-                + HelpExampleRpc("cancelsnapshotrequest", "\"PHATSTACKS\" 34987")
+                + HelpExampleRpc("cancelsnapshotrequest", "\"PHATSTACKS\", 34987")
         );
 
     if (!fAssetIndex) {
@@ -322,20 +322,24 @@ UniValue getdistributestatus(const JSONRPCRequest& request) {
     if (request.fHelp || request.params.size() < 4)
         throw std::runtime_error(
                 "getdistributestatus \"asset_name\" snapshot_height \"distribution_asset_name\" gross_distribution_amount ( \"exception_addresses\" )\n"
-                "\nGive information about the status of the distribution\n"
+                "\nLook up a historical distribution recorded before NIP-048. Requires -assetindex and -assetrewards.\n"
+                "Use getdistributionplan for new distributions.\n"
 
                 "\nArguments:\n"
-                "1. \"asset_name\"                 (string, required) The reward will be distributed all owners of this asset\n"
+                "1. \"asset_name\"                 (string, required) The asset whose holders received the distribution\n"
                 "2. \"snapshot_height\"            (number, required) The block height of the ownership snapshot\n"
-                "3. \"distribution_asset_name\"    (string, required) The name of the asset that will be distributed, or XNA\n"
-                "4. \"gross_distribution_amount\"  (number, required) The amount of the distribution asset that will be split amongst all owners\n"
+                "3. \"distribution_asset_name\"    (string, required) The asset distributed, or XNA\n"
+                "4. \"gross_distribution_amount\"  (number, required) The original gross distribution amount\n"
                 "5. \"exception_addresses\"        (string, optional) Ownership addresses that should be excluded\n"
 
+                "\nResult:\n"
+                "An object with Asset Name, Height (string), Distribution Name, Distribution Amount and Status,\n"
+                "or the string \"Distribution not found\" when no matching record exists.\n"
                 "\nExamples:\n"
                 + HelpExampleCli("getdistributestatus", "\"TRONCO\" 12345 \"XNA\" 1000")
-                + HelpExampleCli("getdistributestatus", "\"PHATSTACKS\" 12345 \"DIVIDENDS\" 1000 \"mwN7xC3yomYdvJuVXkVC7ymY9wNBjWNduD,n4Rf18edydDaRBh7t6gHUbuByLbWEoWUTg\"")
-                + HelpExampleRpc("getdistributestatus", "\"TRONCO\" 34987 \"DIVIDENDS\" 100000")
-                + HelpExampleRpc("getdistributestatus", "\"PHATSTACKS\" 34987 \"XNA\" 100000 \"mwN7xC3yomYdvJuVXkVC7ymY9wNBjWNduD,n4Rf18edydDaRBh7t6gHUbuByLbWEoWUTg\"")
+                + HelpExampleCli("getdistributestatus", "\"PHATSTACKS\" 12345 \"DIVIDENDS\" 1000 \"<address1>,<address2>\"")
+                + HelpExampleRpc("getdistributestatus", "\"TRONCO\", 34987, \"DIVIDENDS\", 100000")
+                + HelpExampleRpc("getdistributestatus", "\"PHATSTACKS\", 34987, \"XNA\", 100000, \"<address1>,<address2>\"")
         );
 
     if (!fAssetIndex) {
@@ -1951,8 +1955,8 @@ static const CRPCCommand commands[] =
             {   "rewards",      "getsnapshotrequest",         &getsnapshotrequest,         {"asset_name", "block_height"}},
             {   "rewards",      "listsnapshotrequests",         &listsnapshotrequests,         {"asset_name", "block_height"}},
             {   "rewards",      "cancelsnapshotrequest",      &cancelsnapshotrequest,      {"asset_name", "block_height"}},
-            {   "rewards",      "distributereward",           &distributereward,           {"asset_name", "snapshot_height", "distribution_asset_name", "gross_distribution_amount", "exception_addresses", "change_address"}},
-            {   "rewards",      "getdistributestatus",        &getdistributestatus,            {"asset_name", "block_height", "distribution_asset_name", "gross_distribution_amount", "exception_addresses"}},
+            {   "hidden",       "distributereward",           &distributereward,           {"asset_name", "snapshot_height", "distribution_asset_name", "gross_distribution_amount", "exception_addresses", "change_address"}},
+            {   "rewards",      "getdistributestatus",        &getdistributestatus,            {"asset_name", "snapshot_height|block_height", "distribution_asset_name", "gross_distribution_amount", "exception_addresses"}},
             {   "rewards",      "createdistributionbatch",    &createdistributionbatch,    {"plan_hash", "plan", "batch_index", "options"}},
     #endif
             {   "rewards",      "getdistributionplan",        &getdistributionplan,        {"asset_name", "snapshot_height", "distribution_asset_name", "gross_distribution_amount", "exception_addresses", "options"}},
