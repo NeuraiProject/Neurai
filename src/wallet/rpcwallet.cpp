@@ -3872,10 +3872,10 @@ UniValue dumpextkeypq(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() != 0)
         throw std::runtime_error(
             "dumpextkeypq\n"
-            "\nReturns the master PQ extended private key (xpqpriv) of an unlocked PQ wallet.\n"
+            "\nReturns the master extended private key of an unlocked PQ wallet.\n"
             "WARNING: exposes the master secret — keep it safe.\n"
             "\nResult:\n"
-            "\"xpqpriv...\"   (string) Base58Check-encoded master CExtKeyPQ\n"
+            "A Base58Check string starting with xpqp on mainnet or tpqp on testnet and regtest.\n"
             "\nExamples:\n"
             + HelpExampleCli("dumpextkeypq", "")
             + HelpExampleRpc("dumpextkeypq", "")

@@ -638,21 +638,21 @@ UniValue issue(const JSONRPCRequest& request)
 {
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 1 || request.params.size() > 8)
         throw std::runtime_error(
-            "issue \"asset_name\" qty \"( to_address )\" \"( change_address )\" ( units ) ( reissuable ) ( has_ipfs ) \"( ipfs_hash )\"\n"
+            "issue \"asset_name\" ( qty \"to_address\" \"change_address\" units reissuable has_ipfs \"ipfs_hash\" )\n"
             + AssetActivationWarning() +
             "\nIssue an asset, subasset or unique asset.\n"
             "Asset name must not conflict with any existing asset.\n"
-            "Unit as the number of decimals precision for the asset (0 for whole units (\"1\"), 8 for max precision (\"1.00000000\")\n"
+            "Units specify the number of decimal places.\n"
             "Reissuable is true/false for whether additional units can be issued by the original issuer.\n"
             "If issuing a unique asset these values are required (and will be defaulted to): qty=1, units=0, reissuable=false.\n"
 
             "\nArguments:\n"
             "1. \"asset_name\"            (string, required) a unique name\n"
             "2. \"qty\"                   (numeric, optional, default=1) the number of units to be issued\n"
-            "3. \"to_address\"            (string), optional, default=\"\"), address asset will be sent to, if it is empty, address will be generated for you\n"
-            "4. \"change_address\"        (string), optional, default=\"\"), address the the xna change will be sent to, if it is empty, change address will be generated for you\n"
-            "5. \"units\"                 (integer, optional, default=0, min=0, max=8), the number of decimals precision for the asset (0 for whole units (\"1\"), 8 for max precision (\"1.00000000\")\n"
-            "6. \"reissuable\"            (boolean, optional, default=true (false for unique assets)), whether future reissuance is allowed\n"
+            "3. \"to_address\"            (string, optional) Destination address. Omit or leave empty to generate a new address.\n"
+            "4. \"change_address\"        (string, optional) XNA change address. Omit or leave empty for wallet-selected change.\n"
+            "5. \"units\"                 (integer, optional, default=0, min=0, max=8), number of decimal places\n"
+            "6. \"reissuable\"            (boolean, optional, default=true (false for unique assets and message channels)), whether future reissuance is allowed\n"
             "7. \"has_ipfs\"              (boolean, optional, default=false), whether ipfs hash is going to be added to the asset\n"
             "8. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1), an IPFS hash or, when messaging is active, a transaction ID\n"
 
@@ -689,7 +689,7 @@ UniValue issue(const JSONRPCRequest& request)
 
     // Push the user to use the issue restrictd rpc call if they are trying to issue a restricted asset
     if (assetType == AssetType::RESTRICTED) {
-        throw (JSONRPCError(RPC_INVALID_PARAMETER, std::string("Use the rpc call issuerestricted to issue a restricted asset")));
+        throw (JSONRPCError(RPC_INVALID_PARAMETER, std::string("Use issuerestrictedasset to issue a restricted asset")));
     }
 
     // Push the user to use the issue restrictd rpc call if they are trying to issue a restricted asset
@@ -703,11 +703,11 @@ UniValue issue(const JSONRPCRequest& request)
     }
 
     CAmount nAmount = COIN;
-    if (request.params.size() > 1)
+    if (!request.params[1].isNull())
         nAmount = AmountFromValue(request.params[1]);
 
     std::string address = "";
-    if (request.params.size() > 2)
+    if (!request.params[2].isNull())
         address = request.params[2].get_str();
 
     if (!address.empty()) {
@@ -732,7 +732,7 @@ UniValue issue(const JSONRPCRequest& request)
     }
 
     std::string change_address = "";
-    if (request.params.size() > 3) {
+    if (!request.params[3].isNull()) {
         change_address = request.params[3].get_str();
         if (!change_address.empty()) {
             CTxDestination destination = DecodeDestination(change_address);
@@ -744,15 +744,15 @@ UniValue issue(const JSONRPCRequest& request)
     }
 
     int units = 0;
-    if (request.params.size() > 4)
+    if (!request.params[4].isNull())
         units = request.params[4].get_int();
 
     bool reissuable = assetType != AssetType::UNIQUE && assetType != AssetType::MSGCHANNEL && assetType != AssetType::QUALIFIER && assetType != AssetType::SUB_QUALIFIER;
-    if (request.params.size() > 5)
+    if (!request.params[5].isNull())
         reissuable = request.params[5].get_bool();
 
     bool has_ipfs = false;
-    if (request.params.size() > 6)
+    if (!request.params[6].isNull())
         has_ipfs = request.params[6].get_bool();
 
     // Check the ipfs
@@ -1132,7 +1132,7 @@ UniValue listmyassets(const JSONRPCRequest &request)
                 "2. \"verbose\"                  (boolean, optional, default=false) when false results only contain balances -- when true results include outpoints\n"
                 "3. \"count\"                    (integer, optional, default=ALL) truncates results to include only the first _count_ assets found\n"
                 "4. \"start\"                    (integer, optional, default=0) results skip over the first _start_ assets found (if negative it skips back from the end)\n"
-                "5. \"confs\"                    (integet, optional, default=0) results are skipped if they don't have this number of confirmations\n"
+                "5. \"confs\"                    (integer, optional, default=0) minimum number of confirmations\n"
 
                 "\nResult (verbose=false):\n"
                 "{\n"
@@ -1174,30 +1174,30 @@ UniValue listmyassets(const JSONRPCRequest &request)
     LOCK2(cs_main, pwallet->cs_wallet);
 
     std::string filter = "*";
-    if (request.params.size() > 0)
+    if (!request.params[0].isNull())
         filter = request.params[0].get_str();
 
     if (filter == "")
         filter = "*";
 
     bool verbose = false;
-    if (request.params.size() > 1)
+    if (!request.params[1].isNull())
         verbose = request.params[1].get_bool();
 
     size_t count = INT_MAX;
-    if (request.params.size() > 2) {
+    if (!request.params[2].isNull()) {
         if (request.params[2].get_int() < 1)
-            throw JSONRPCError(RPC_INVALID_PARAMETER, "count must be greater than 1.");
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "count must be at least 1.");
         count = request.params[2].get_int();
     }
 
     long start = 0;
-    if (request.params.size() > 3) {
+    if (!request.params[3].isNull()) {
         start = request.params[3].get_int();
     }
 
     int confs = 0;
-    if (request.params.size() > 4) {
+    if (!request.params[4].isNull()) {
         confs = request.params[4].get_int();
     }
 
@@ -1515,7 +1515,7 @@ UniValue transfer(const JSONRPCRequest& request)
     std::string asset_name = request.params[0].get_str();
 
     if (IsAssetNameAQualifier(asset_name))
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "Please use the rpc call transferqualifierasset to send qualifier assets from this wallet.");
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Use transferqualifier to send qualifier assets from this wallet.");
 
     CAmount nAmount = AmountFromValue(request.params[1]);
 
@@ -1527,7 +1527,7 @@ UniValue transfer(const JSONRPCRequest& request)
 
     bool fMessageCheck = false;
     std::string message = "";
-    if (request.params.size() > 3) {
+    if (!request.params[3].isNull()) {
         message = request.params[3].get_str();
         if (!message.empty())
             fMessageCheck = true;
@@ -1535,7 +1535,7 @@ UniValue transfer(const JSONRPCRequest& request)
 
     int64_t expireTime = 0;
     if (!message.empty()) {
-        if (request.params.size() > 4) {
+        if (!request.params[4].isNull()) {
             expireTime = request.params[4].get_int64();
         }
     }
@@ -1550,12 +1550,12 @@ UniValue transfer(const JSONRPCRequest& request)
         CheckIPFSTxidMessage(message, expireTime);
 
     std::string xna_change_address = "";
-    if (request.params.size() > 5) {
+    if (!request.params[5].isNull()) {
         xna_change_address = request.params[5].get_str();
     }
 
     std::string asset_change_address = "";
-    if (request.params.size() > 6) {
+    if (!request.params[6].isNull()) {
         asset_change_address = request.params[6].get_str();
     }
 
@@ -2040,25 +2040,25 @@ UniValue listassets(const JSONRPCRequest& request)
         throw JSONRPCError(RPC_INTERNAL_ERROR, "asset db unavailable.");
 
     std::string filter = "*";
-    if (request.params.size() > 0)
+    if (!request.params[0].isNull())
         filter = request.params[0].get_str();
 
     if (filter == "")
         filter = "*";
 
     bool verbose = false;
-    if (request.params.size() > 1)
+    if (!request.params[1].isNull())
         verbose = request.params[1].get_bool();
 
     size_t count = INT_MAX;
-    if (request.params.size() > 2) {
+    if (!request.params[2].isNull()) {
         if (request.params[2].get_int() < 1)
-            throw JSONRPCError(RPC_INVALID_PARAMETER, "count must be greater than 1.");
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "count must be at least 1.");
         count = request.params[2].get_int();
     }
 
     long start = 0;
-    if (request.params.size() > 3) {
+    if (!request.params[3].isNull()) {
         start = request.params[3].get_int();
     }
 
@@ -2659,11 +2659,11 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
 {
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 1 || request.params.size() > 6)
         throw std::runtime_error(
-                "issuequalifierasset \"asset_name\" qty \"( to_address )\" \"( change_address )\" ( has_ipfs ) \"( ipfs_hash )\"\n"
+                "issuequalifierasset \"asset_name\" ( qty \"to_address\" \"change_address\" has_ipfs \"ipfs_hash\" )\n"
                 + RestrictedActivationWarning() +
-                "\nIssue an qualifier or sub qualifier asset\n"
+                "\nIssue a qualifier or sub-qualifier asset.\n"
                 "If the '#' character isn't added, it will be added automatically\n"
-                "Amount is a number between 1 and 10\n"
+                "Issue between 1 and 10 whole units.\n"
                 "Asset name must not conflict with any existing asset.\n"
                 "Unit is always set to Zero (0) for qualifier assets\n"
                 "Reissuable is always set to false for qualifier assets\n"
@@ -2671,8 +2671,8 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
                 "\nArguments:\n"
                 "1. \"asset_name\"            (string, required) a unique name\n"
                 "2. \"qty\"                   (numeric, optional, default=1) the number of units to be issued\n"
-                "3. \"to_address\"            (string), optional, default=\"\"), address asset will be sent to, if it is empty, address will be generated for you\n"
-                "4. \"change_address\"        (string), optional, default=\"\"), address the the xna change will be sent to, if it is empty, change address will be generated for you\n"
+                "3. \"to_address\"            (string, optional) Destination address. Omit or leave empty to generate a new address.\n"
+                "4. \"change_address\"        (string, optional) XNA change address. Omit or leave empty for wallet-selected change.\n"
                 "5. \"has_ipfs\"              (boolean, optional, default=false), whether ipfs hash is going to be added to the asset\n"
                 "6. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1), an IPFS hash or, when messaging is active, a transaction ID\n"
 
@@ -2680,13 +2680,9 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
                 "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
-                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 1000")
-                + HelpExampleCli("issuequalifierasset", "\"ASSET_NAME\" 1000 \"myaddress\"")
-                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 1000 \"myaddress\" \"changeaddress\"")
-                + HelpExampleCli("issuequalifierasset", "\"ASSET_NAME\" 1000 \"myaddress\" \"changeaddress\"")
-                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 1000 \"myaddress\" \"changeaddress\" true QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E")
-                + HelpExampleCli("issuequalifierasset", "\"ASSET_NAME/SUB_QUALIFIER\" 1000 \"myaddress\" \"changeaddress\"")
-                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\"")
+                + HelpExampleCli("issuequalifierasset", "\"#QUALIFIER\"")
+                + HelpExampleCli("issuequalifierasset", "\"#QUALIFIER\" 5 \"<address>\"")
+                + HelpExampleCli("issuequalifierasset", "\"#QUALIFIER\" 5 \"<address>\" \"<change_address>\" true \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\"")
         );
 
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -2718,7 +2714,7 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
     }
 
     CAmount nAmount = COIN;
-    if (request.params.size() > 1)
+    if (!request.params[1].isNull())
         nAmount = AmountFromValue(request.params[1]);
 
     if (nAmount < QUALIFIER_ASSET_MIN_AMOUNT || nAmount > QUALIFIER_ASSET_MAX_AMOUNT) {
@@ -2726,7 +2722,7 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
     }
 
     std::string address = "";
-    if (request.params.size() > 2)
+    if (!request.params[2].isNull())
         address = request.params[2].get_str();
 
     if (!address.empty()) {
@@ -2751,7 +2747,7 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
     }
 
     std::string change_address = "";
-    if (request.params.size() > 3) {
+    if (!request.params[3].isNull()) {
         change_address = request.params[3].get_str();
         if (!change_address.empty()) {
             CTxDestination destination = DecodeDestination(change_address);
@@ -2766,7 +2762,7 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
     bool reissuable = false;
 
     bool has_ipfs = false;
-    if (request.params.size() > 4)
+    if (!request.params[4].isNull())
         has_ipfs = request.params[4].get_bool();
 
     // Check the ipfs
@@ -2812,11 +2808,11 @@ UniValue issuerestrictedasset(const JSONRPCRequest& request)
 {
     if (request.fHelp || !AreRestrictedAssetsDeployed() || request.params.size() < 4 || request.params.size() > 9)
         throw std::runtime_error(
-                "issuerestrictedasset \"asset_name\" qty \"verifier\" \"to_address\" \"( change_address )\" (units) ( reissuable ) ( has_ipfs ) \"( ipfs_hash )\"\n"
+                "issuerestrictedasset \"asset_name\" qty \"verifier\" \"to_address\" ( \"change_address\" units reissuable has_ipfs \"ipfs_hash\" )\n"
                 + RestrictedActivationWarning() +
                 "\nIssue a restricted asset.\n"
                 "Restricted asset names must not conflict with any existing restricted asset.\n"
-                "Restricted assets have units set to 0.\n"
+                "The units setting controls decimal precision from 0 to 8. The default is 0.\n"
                 "Reissuable is true/false for whether additional asset quantity can be created and if the verifier string can be changed\n"
 
                 "\nArguments:\n"
@@ -2824,9 +2820,9 @@ UniValue issuerestrictedasset(const JSONRPCRequest& request)
                 "2. \"qty\"                   (numeric, required) the quantity of the asset to be issued\n"
                 "3. \"verifier\"              (string, required) the verifier string that will be evaluated when restricted asset transfers are made\n"
                 "4. \"to_address\"            (string, required) address asset will be sent to, this address must meet the verifier string requirements\n"
-                "5. \"change_address\"        (string, optional, default=\"\") address that the xna change will be sent to, if it is empty, change address will be generated for you\n"
-                "6. \"units\"                 (integer, optional, default=0, min=0, max=8) the number of decimals precision for the asset (0 for whole units (\"1\"), 8 for max precision (\"1.00000000\")\n"
-                "7. \"reissuable\"            (boolean, optional, default=true (false for unique assets)) whether future reissuance is allowed\n"
+                "5. \"change_address\"        (string, optional) XNA change address. Omit or leave empty for wallet-selected change.\n"
+                "6. \"units\"                 (integer, optional, default=0, min=0, max=8) number of decimal places\n"
+                "7. \"reissuable\"            (boolean, optional, default=true) whether future reissuance is allowed\n"
                 "8. \"has_ipfs\"              (boolean, optional, default=false) whether an ipfs hash or txid hash is going to be added to the asset\n"
                 "9. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1) an IPFS hash or, when messaging is active, a transaction ID\n"
 
@@ -2891,7 +2887,7 @@ UniValue issuerestrictedasset(const JSONRPCRequest& request)
 
     // Get the change address if one was given
     std::string change_address = "";
-    if (request.params.size() > 4)
+    if (!request.params[4].isNull())
         change_address = request.params[4].get_str();
     if (!change_address.empty()) {
         CTxDestination destination = DecodeDestination(change_address);
@@ -2902,7 +2898,7 @@ UniValue issuerestrictedasset(const JSONRPCRequest& request)
     }
 
     int units = MIN_UNIT;
-    if (request.params.size() > 5)
+    if (!request.params[5].isNull())
         units = request.params[5].get_int();
 
     if (units < MIN_UNIT || units > MAX_UNIT)
@@ -2910,11 +2906,11 @@ UniValue issuerestrictedasset(const JSONRPCRequest& request)
 
     // Restristed assets are reissuable by default
     bool reissuable = true;
-    if (request.params.size() > 6)
+    if (!request.params[6].isNull())
         reissuable = request.params[6].get_bool();
 
     bool has_ipfs = false;
-    if (request.params.size() > 7)
+    if (!request.params[7].isNull())
         has_ipfs = request.params[7].get_bool();
 
     // Check the ipfs
@@ -2971,7 +2967,7 @@ UniValue reissuerestrictedasset(const JSONRPCRequest& request)
                 "3. \"to_address\"            (string, required) address asset will be sent to, this address must meet the verifier string requirements\n"
                 "4. \"change_verifier\"       (boolean, optional, default=false) if the verifier string will get changed\n"
                 "5. \"new_verifier\"          (string, optional, default=\"\") the new verifier string that will be evaluated when restricted asset transfers are made\n"
-                "6. \"change_address\"        (string, optional, default=\"\") address that the xna change will be sent to, if it is empty, change address will be generated for you\n"
+                "6. \"change_address\"        (string, optional) XNA change address. Omit or leave empty for wallet-selected change.\n"
                 "7. \"new_units\"             (numeric, optional, default=-1) the new units that will be associated with the asset\n"
                 "8. \"reissuable\"            (boolean, optional, default=true (false for unique assets)) whether future reissuance is allowed\n"
                 "9. \"new_ipfs\"              (string, optional, default=\"\") an updated IPFS hash or, when messaging is active, a transaction ID\n"
@@ -3033,13 +3029,12 @@ UniValue reissuerestrictedasset(const JSONRPCRequest& request)
         verifier_string = request.params[4].get_str();
 
     std::string change_address = "";
-    if (!request.params[5].isNull()) {
+    if (!request.params[5].isNull())
         change_address = request.params[5].get_str();
-        CTxDestination change_dest = DecodeDestination(change_address);
-        if (!IsValidDestination(change_dest)) {
-            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY,
-                               std::string("Invalid Change Address: Invalid Neurai address: ") + change_address);
-        }
+    const CTxDestination change_dest = DecodeDestination(change_address);
+    if (!change_address.empty() && !IsValidDestination(change_dest)) {
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY,
+                           std::string("Invalid Change Address: Invalid Neurai address: ") + change_address);
     }
 
     int newUnits = -1;
@@ -3076,7 +3071,7 @@ UniValue reissuerestrictedasset(const JSONRPCRequest& request)
     std::pair<int, std::string> error;
 
     CCoinControl crtl;
-    crtl.destChange = DecodeDestination(change_address);
+    crtl.destChange = change_dest;
 
     std::string verifierStripped = GetStrippedVerifierString(verifier_string);
 
@@ -3102,7 +3097,7 @@ UniValue transferqualifier(const JSONRPCRequest& request)
 {
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 3 || request.params.size() > 6)
         throw std::runtime_error(
-                "transferqualifier \"qualifier_name\" qty \"to_address\" (\"change_address\") (\"message\") (expire_time) \n"
+                "transferqualifier \"qualifier_name\" qty \"to_address\" ( \"change_address\" \"message\" expire_time )\n"
                 + RestrictedActivationWarning() +
                 "\nTransfer a qualifier asset owned by this wallet to the given address"
 
@@ -3110,7 +3105,7 @@ UniValue transferqualifier(const JSONRPCRequest& request)
                 "1. \"qualifier_name\"           (string, required) name of qualifier asset\n"
                 "2. \"qty\"                      (numeric, required) number of assets you want to send to the address\n"
                 "3. \"to_address\"               (string, required) address to send the asset to\n"
-                "4. \"change_address\"           (string, optional, default = \"\") the transaction change will be sent to this address\n"
+                "4. \"change_address\"           (string, optional) XNA change address. Omit or leave empty for wallet-selected change.\n"
                 "5. \"message\"                  (string, optional) IPFS hash or transaction ID to send with the transfer when messaging is active\n"
                 "6. \"expire_time\"              (numeric, optional) UTC timestamp of when the message expires\n"
 
@@ -3118,8 +3113,8 @@ UniValue transferqualifier(const JSONRPCRequest& request)
                 "[\"txid\"]   (array) The ID of the submitted transaction.\n"
 
                 "\nExamples:\n"
-                + HelpExampleCli("transferqualifier", "\"#QUALIFIER\" 20 \"to_address\" \"\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\" 15863654")
-                + HelpExampleCli("transferqualifier", "\"#QUALIFIER\" 20 \"to_address\" \"change_address\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\" 15863654")
+                + HelpExampleCli("transferqualifier", "\"#QUALIFIER\" 1 \"<address>\"")
+                + HelpExampleCli("transferqualifier", "\"#QUALIFIER\" 1 \"<address>\" \"\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\"")
         );
 
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -3146,37 +3141,25 @@ UniValue transferqualifier(const JSONRPCRequest& request)
     }
 
     std::string change_address = "";
-    if(request.params.size() > 3) {
+    if (!request.params[3].isNull())
         change_address = request.params[3].get_str();
-
-        CTxDestination change_dest = DecodeDestination(change_address);
-        if (!IsValidDestination(change_dest)) {
-            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid Neurai address: ") + change_address);
-        }
+    const CTxDestination change_dest = DecodeDestination(change_address);
+    if (!change_address.empty() && !IsValidDestination(change_dest)) {
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid Neurai address: ") + change_address);
     }
 
-    if (request.params.size() > 4) {
+    std::string message;
+    int64_t expireTime = 0;
+    if (!request.params[4].isNull()) {
         if (!AreMessagesDeployed()) {
             throw JSONRPCError(RPC_INVALID_PARAMS, std::string("Asset messaging is not active"));
         }
-    }
-
-    bool fMessageCheck = false;
-    std::string message = "";
-    if (request.params.size() > 4) {
-        fMessageCheck = true;
         message = request.params[4].get_str();
-    }
-
-    int64_t expireTime = 0;
-    if (!message.empty()) {
-        if (request.params.size() > 5) {
+        if (!message.empty() && !request.params[5].isNull()) {
             expireTime = request.params[5].get_int64();
         }
-    }
-
-    if (fMessageCheck)
         CheckIPFSTxidMessage(message, expireTime);
+    }
 
     std::pair<int, std::string> error;
     std::vector< std::pair<CAssetTransfer, std::string> >vTransfers;
@@ -3189,7 +3172,7 @@ UniValue transferqualifier(const JSONRPCRequest& request)
     CAmount nRequiredFee;
 
     CCoinControl ctrl;
-    ctrl.destChange = DecodeDestination(change_address);
+    ctrl.destChange = change_dest;
 
     // Create the Transaction
     if (!CreateTransferAssetTransaction(pwallet, ctrl, vTransfers, "", error, transaction, reservekey, nRequiredFee))

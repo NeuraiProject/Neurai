@@ -405,23 +405,21 @@ class NeuraiTestFramework:
             # Note: To preserve compatibility with older versions of
             # initialize_chain, only 4 nodes will generate coins.
             #
-            # blocks are created with timestamps 10 minutes apart
-            # starting from 2010 minutes in the past
-            self.enable_mocktime()
-            block_time = self.mocktime - (201 * 1 * 60)
+            # Only the cache nodes need these timestamps. Keep the test's
+            # mocktime identical whether the cache is created or reused.
+            block_time = self.nodes[0].getblockheader(self.nodes[0].getblockhash(0))["time"]
             for i in range(2):
                 for peer in range(4):
                     for _ in range(25):
                         set_node_times(self.nodes, block_time)
                         self.nodes[peer].generate(1)
-                        block_time += 1 * 60
+                        block_time += 60
                     # Must sync before next peer starts generating blocks
                     sync_blocks(self.nodes)
 
             # Shut them down, and clean up cache directories:
             self.stop_nodes()
             self.nodes = []
-            self.disable_mocktime()
             for i in range(MAX_NODES):
                 os.remove(log_filename(self.options.cachedir, i, "debug.log"))
                 os.remove(log_filename(self.options.cachedir, i, "db.log"))

@@ -41,6 +41,28 @@ class AssetTransferTest(NeuraiTestFramework):
 
         n0, n1 = self.nodes[0], self.nodes[1]
 
+        self.log.info("Testing named arguments with omitted asset options...")
+        n0.issue(asset_name="SPARSE", qty=10, reissuable=False)
+        n0.generate(1)
+        self.sync_all()
+        asset = n0.getassetdata("SPARSE")
+        assert_equal(asset["units"], 0)
+        assert_equal(asset["reissuable"], False)
+        for listing in (n0.listassets, n0.listmyassets):
+            assert_equal(listing(verbose=True), listing("*", True))
+            assert_equal(listing(count=1), listing("*", False, 1))
+            assert_raises_rpc_error(-8, "at least 1", listing, count=0)
+        assert_equal(n0.listmyassets(confs=1)["SPARSE"], 10)
+        assert "SPARSE" not in n0.listmyassets(confs=2)
+
+        recipient = n1.getnewaddress()
+        change = n0.getnewaddress()
+        n0.transfer(asset_name="SPARSE", qty=3, to_address=recipient, asset_change_address=change)
+        n0.generate(1)
+        self.sync_all()
+        assert_equal(n1.listassetbalancesbyaddress(recipient)["SPARSE"], 3)
+        assert_equal(n0.listassetbalancesbyaddress(change)["SPARSE"], 7)
+
         self.log.info("Calling issue()...")
         address0 = n0.getnewaddress()
         ipfs_hash = "QmcvyefkqQX3PpjpY5L8B2yMd47XrVwAipr6cxUt2zvYU8"
@@ -57,7 +79,8 @@ class AssetTransferTest(NeuraiTestFramework):
         n0_xna_change = n0.getnewaddress()
         n0_asset_change = n0.getnewaddress()
 
-        n0.transfer(asset_name="TRANSFER_TEST", qty=200, to_address=n1_address, message='', expire_time=0, change_address=n0_xna_change, asset_change_address=n0_asset_change)
+        n0.transfer(asset_name="TRANSFER_TEST", qty=200, to_address=n1_address,
+                    change_address=n0_xna_change, asset_change_address=n0_asset_change)
 
         n0.generate(1)
         self.sync_all()

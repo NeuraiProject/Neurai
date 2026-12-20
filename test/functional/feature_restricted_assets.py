@@ -250,6 +250,30 @@ class RestrictedAssetsTest(NeuraiTestFramework):
         assert_does_not_contain_key(asset_name, n0.listmyassets())
         assert_equal(1, n1.listmyassets(asset_name, True)[asset_name]['balance'])
 
+    def optional_asset_arguments(self):
+        self.log.info("Testing omitted options and wallet-selected change...")
+        n0, n1 = self.nodes
+        owner = n0.getnewaddress()
+        recipient = n1.getnewaddress()
+        n0.issue("OPTIONAL")
+        n0.issuequalifierasset(asset_name="#OPTIONAL", to_address=owner)
+        n0.generate(1)
+        self.sync_all()
+        assert_equal(n0.getassetdata("#OPTIONAL")["amount"], 1)
+
+        n0.issuerestrictedasset(asset_name="$OPTIONAL", qty=10, verifier="true", to_address=owner, units=5)
+        n0.transferqualifier("#OPTIONAL", 1, recipient, "")
+        n0.generate(1)
+        self.sync_all()
+        assert_equal(n1.listmyassets("#OPTIONAL")["#OPTIONAL"], 1)
+
+        n0.reissuerestrictedasset("$OPTIONAL", 1, owner, False, "", "")
+        n0.generate(1)
+        self.sync_all()
+        data = n0.getassetdata("$OPTIONAL")
+        assert_equal(data["amount"], 11)
+        assert_equal(data["units"], 5)
+
     def tagging(self):
         self.log.info("Testing tagging...")
         n0 = self.nodes[0]
@@ -594,6 +618,7 @@ class RestrictedAssetsTest(NeuraiTestFramework):
         self.issuequalifierasset()
         self.issue_qualifier_asset_full()
         self.transferqualifier()
+        self.optional_asset_arguments()
         self.tagging()
         self.freezing()
         self.global_freezing()
