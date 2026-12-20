@@ -35,7 +35,7 @@ AssignQualifier::AssignQualifier(const PlatformStyle *_platformStyle, QWidget *p
     ui->lineEditAddress->installEventFilter(this);
     ui->lineEditChangeAddress->installEventFilter(this);
     ui->lineEditAssetData->installEventFilter(this);
-    connect(ui->buttonClear, SIGNAL(clicked()), this, SLOT(clear()));
+    connect(ui->buttonClear, &QPushButton::clicked, this, &AssignQualifier::clear);
     connect(ui->buttonCheck, SIGNAL(clicked()), this, SLOT(check()));
     connect(ui->lineEditAddress, SIGNAL(textChanged(QString)), this, SLOT(dataChanged()));
     connect(ui->lineEditChangeAddress, SIGNAL(textChanged(QString)), this, SLOT(dataChanged()));

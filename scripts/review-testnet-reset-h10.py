@@ -241,10 +241,20 @@ def main():
         info = a.rpc('getblockchaininfo')
         check('network is testnet', info['chain'] == 'test', info['chain'])
         status = info['positronic']
+        expected = dict.fromkeys((
+            'opt_in_features', 'strict_authscript', 'signature_opcodes', 'txhash',
+            'zk_verify', 'zk_public_tree', 'zk_portable_tree', 'poseidon_work',
+            'authscript_budget', 'asset_message', 'input_field', 'authscript_tree',
+            'merkle_poseidon', 'asset_auth', 'asset_marker', 'depin_transfer_state',
+            'no_rbf', 'block_time_reduction',
+        ), H)
+        expected['consensus_cleanup'] = 100000
+        # Only builds with Seldon expose this rule. Testnet has no height for it yet.
+        if any(line.startswith('getseldonstate ') for line in a.rpc('help').splitlines()):
+            expected['seldon_v1'] = None
         check('testnet keeps the split Positronic schedule',
               not status['unified'] and status['activation_height'] is None and
-              len(status['heights']) == 19 and status['heights']['consensus_cleanup'] == 100000 and
-              all(h == H for key, h in status['heights'].items() if key != 'consensus_cleanup'), status)
+              status['heights'] == expected, status)
         check('reset testnet announces protocol 70031', a.rpc('getnetworkinfo')['protocolversion'] == 70031,
               a.rpc('getnetworkinfo')['protocolversion'])
         check('chain starts at the reset-testnet genesis', a.rpc('getblockhash', 0) == GENESIS, a.rpc('getblockhash', 0))

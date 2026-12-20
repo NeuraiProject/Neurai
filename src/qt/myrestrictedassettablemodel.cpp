@@ -8,7 +8,6 @@
 #include "addresstablemodel.h"
 #include "guiconstants.h"
 #include "guiutil.h"
-#include "optionsmodel.h"
 #include "platformstyle.h"
 #include "transactiondesc.h"
 #include "myrestrictedassetrecord.h"
@@ -31,7 +30,6 @@
 #include <boost/bind/bind.hpp>
 using namespace boost::placeholders;
 
-// Amount column is right-aligned it contains numbers
 static int column_alignments[] = {
         Qt::AlignLeft|Qt::AlignVCenter, /* date */
         Qt::AlignLeft|Qt::AlignVCenter, /* type */
@@ -189,8 +187,6 @@ MyRestrictedAssetsTableModel::MyRestrictedAssetsTableModel(const PlatformStyle *
     columns << tr("Date") << tr("Type") << tr("Address") << tr("Asset Name");
 
     priv->refreshWallet();
-
-    connect(walletModel->getOptionsModel(), SIGNAL(displayUnitChanged(int)), this, SLOT(updateDisplayUnit()));
 
     subscribeToCoreSignals();
 }
