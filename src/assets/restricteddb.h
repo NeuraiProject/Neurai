@@ -9,6 +9,7 @@
 #include <dbwrapper.h>
 #include "uint256.h"
 
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -97,7 +98,9 @@ public:
                                      std::set<std::string>& ownerFrozen,
                                      std::set<std::string>& selfRevoked);
 
-    bool CheckForAddressRootQualifier(const std::string& address, const std::string& qualifier);
+    // Scan the mandatory address index. The caller supplies the overlay and eligibility checks.
+    static bool HasMatchingChild(CDBIterator& cursor, const std::string& address,
+                                 const std::string& root, const std::function<bool(const std::string&)>& matches);
 
     bool Flush();
 };

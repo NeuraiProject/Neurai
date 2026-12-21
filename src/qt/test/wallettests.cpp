@@ -16,6 +16,10 @@
 #include "validation.h"
 #include "wallet/wallet.h"
 #include "qt/overviewpage.h"
+#include "qt/assettablemodel.h"
+#include "qt/restrictedassignqualifier.h"
+#include "assets/assets.h"
+#include <QComboBox>
 #include "qt/receivecoinsdialog.h"
 #include "qt/recentrequeststablemodel.h"
 #include "qt/receiverequestdialog.h"
@@ -232,4 +236,55 @@ void WalletTests::positronicWalletSetup()
     check(500, 500, true, true);
     check(500, 499, true, false);
     SelectParams(CBaseChainParams::MAIN);
+}
+
+void WalletTests::qualifierPreflight()
+{
+    TestChain100Setup setup;
+    const int next = chainActive.Height() + 1;
+    UpdateQualifierRemoveExactHeight(next + 1);
+    const auto target = GetParams().GlobalBurnAddress();
+    const std::string child = "#KYC/#SUB";
+    QVERIFY(passets->AddNewAsset(CNewAsset("#KYC", COIN), target, 1, uint256S("01")));
+    QVERIFY(passets->AddNewAsset(CNewAsset(child, COIN), target, 2, uint256S("02")));
+    QVERIFY(passets->AddQualifierAddress(child, target, QualifierType::ADD_QUALIFIER));
+    AssignQualifier widget(nullptr);
+    auto* tags = widget.findChild<QComboBox*>("assetComboBox");
+    auto* action = widget.findChild<QComboBox*>("assignTypeComboBox");
+    auto* recipient = widget.findChild<QLineEdit*>("lineEditAddress");
+    auto* submit = widget.findChild<QPushButton*>("buttonSubmit");
+    QVERIFY(tags && action && recipient && submit);
+    for (const auto& name : {QString("#KYC"), QString::fromStdString(child)}) {
+        tags->addItem(name);
+        tags->setItemData(tags->count()-1, name, AssetTableModel::AssetNameRole);
+    }
+    action->addItems({"Assign", "Remove"});
+    recipient->setText(QString::fromStdString(target));
+    action->setCurrentIndex(1);
+    QVERIFY(!widget.check()); // inherited only
+    QVERIFY(passets->AddQualifierAddress("#KYC", target, QualifierType::ADD_QUALIFIER));
+    QVERIFY(widget.check());
+    tags->setCurrentIndex(1);
+    QVERIFY(!submit->isEnabled());
+    QVERIFY(widget.check());
+    // Move the actual tip between the first check and the submit-time check.
+    setup.CreateAndProcessBlock({}, CScript() << OP_TRUE);
+    QCOMPARE(chainActive.Height(), next);
+    QVERIFY(!widget.check());
+    QVERIFY(!submit->isEnabled());
+    action->setCurrentIndex(0);
+    QVERIFY(!widget.check());
+    tags->setCurrentIndex(0);
+    action->setCurrentIndex(1);
+    QVERIFY(widget.check()); // the direct root remains available
+    // A stored child with no issuance metadata must leave the form usable.
+    QVERIFY(passets->AddQualifierAddress("#KYC", target, QualifierType::REMOVE_QUALIFIER));
+    QVERIFY(passets->AddQualifierAddress("#KYC/#MISSING", target, QualifierType::ADD_QUALIFIER));
+    auto* warning = widget.findChild<QLabel*>("labelWarning");
+    QVERIFY(warning);
+    QVERIFY(!widget.check());
+    QVERIFY(!submit->isEnabled());
+    QCOMPARE(warning->text(), AssignQualifier::tr("Qualifier information is unavailable."));
+    QVERIFY(passets->AddQualifierAddress("#KYC", target, QualifierType::ADD_QUALIFIER));
+    QVERIFY(widget.check());
 }

@@ -135,7 +135,8 @@ class UnifiedForkTest(NeuraiTestFramework):
         assert_equal(status["activation_height"], H)
         has_seldon = any(line.startswith("getseldonstate ") for line in self.nodes[0].help().splitlines())
         assert_equal("seldon_v1" in status["heights"], has_seldon)
-        assert_equal(len(status["heights"]), 20 if has_seldon else 19)
+        assert_equal(len(status["heights"]), 21 if has_seldon else 20)
+        assert_equal(status["heights"]["qualifier_remove_exact"], H)
         assert_equal(set(status["heights"].values()), {H})
         assert status["active_at_tip"] is at_tip
         assert status["active_for_next_block"] is next_block
@@ -145,12 +146,20 @@ class UnifiedForkTest(NeuraiTestFramework):
         self.stop_node(1)
         for value in ("-1", "abc", "2147483648"):
             self.assert_start_raises_init_error(1, ["-forkheight=%s" % value], "Invalid -forkheight")
+            self.assert_start_raises_init_error(1, ["-qualifierremoveexactheight=%s" % value],
+                                                "Invalid -qualifierremoveexactheight")
         self.start_node(1, ["-forkheight=2147483647"])
         disabled = self.nodes[1].getblockchaininfo()["positronic"]
         assert disabled["unified"] and disabled["activation_height"] is None
         assert_equal(set(disabled["heights"].values()), {None})
         assert not disabled["active_at_tip"] and not disabled["active_for_next_block"]
         assert_equal(self.nodes[1].getnetworkinfo()["protocolversion"], 70031)
+        for value, expected in ((0, 0), (7, 7), (2147483647, None)):
+            self.restart_node(1, ["-forkheight=600", "-qualifierremoveexactheight=%d" % value])
+            split = self.nodes[1].getblockchaininfo()["positronic"]
+            assert not split["unified"]
+            assert_equal(split["heights"].pop("qualifier_remove_exact"), expected)
+            assert_equal(set(split["heights"].values()), {600})
         self.restart_node(1, ["-forkheight=600", "-zkpublictreeheight=7"])
         info = self.nodes[1].getblockchaininfo()
         assert_equal(info["zk_portable_tree"]["activation_height"], 600)

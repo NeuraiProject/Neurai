@@ -30,6 +30,9 @@ class RewardEligibilityTest(NeuraiTestFramework):
         # The third node only provides a post-quantum address
         self.extra_args = [['-assetindex', '-pubkeyindex'], ['-assetindex', '-pubkeyindex'], ['-addresstype=pq']]
 
+        for args in self.extra_args:
+            args.append("-qualifierremoveexactheight=180")
+
     @staticmethod
     def reasons(plan):
         return {e["address"]: e["reason"] for e in plan["excluded"]}
@@ -55,6 +58,8 @@ class RewardEligibilityTest(NeuraiTestFramework):
         n0.issuequalifierasset("#KYC", 1)
         n0.issuequalifierasset("#VIP", 1)
         n0.generate(1)
+        n0.issuequalifierasset("#VIP/#EARLY")
+        n0.generate(1)
         # The verifier applies to the issuance address too
         n0.addtagtoaddress("#KYC", issuer)
         n0.generate(1)
@@ -65,6 +70,7 @@ class RewardEligibilityTest(NeuraiTestFramework):
             n0.addtagtoaddress("#KYC", address)
         for address in holders[:2]:
             n0.addtagtoaddress("#VIP", address)
+        n0.addtagtoaddress("#VIP/#EARLY", holders[3])
         n0.generate(1)
         for address in holders:
             n0.transfer(asset_name="$STOCK", qty=100, to_address=address)
@@ -100,6 +106,15 @@ class RewardEligibilityTest(NeuraiTestFramework):
         assert_raises_rpc_error(-8, "qualifier tag", n0.getdistributionplan,
                                 "$STOCK", height, "XNA", 12, issuer, {"qualifier": "VIP"})
 
+        qualifier = {"qualifier": "#VIP/#EARLY"}
+        assert height < 180 <= n0.getblockcount()
+        earlier = n0.getdistributionplan("$STOCK", height, "XNA", 12, issuer, qualifier)
+        assert_equal(self.amounts(earlier), {holders[3]: 12})
+        after = self.snapshot_at_next_block("$STOCK")
+        n0.generate(61)
+        self.sync_all()
+        assert_raises_rpc_error(-8, "retired", n0.getdistributionplan,
+                                "$STOCK", after, "XNA", 12, issuer, qualifier)
         self.log.info("replaysnapshot rebuilds tags and freezes from the blocks")
         for node in (n0, n1):
             replay = node.replaysnapshot("$STOCK", height)

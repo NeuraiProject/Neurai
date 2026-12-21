@@ -700,6 +700,7 @@ std::string HelpMessage(HelpMessageMode mode)
         strUsage += HelpMessageOpt("-depinstateheight=<n>", "Override the DEPIN transfer state (open/close/seal) activation height (regtest-only)");
         strUsage += HelpMessageOpt("-rbfbanheight=<n>", "Override the no-RBF sequence rule activation height (regtest-only)");
         strUsage += HelpMessageOpt("-consensuscleanupheight=<n>", "Override the consensus cleanup (BIP-54 port) activation height (regtest-only)");
+        strUsage += HelpMessageOpt("-qualifierremoveexactheight=<n>", "Override the qualifier removal and subqualifier cutoff activation height (regtest-only)");
         strUsage += HelpMessageOpt("-minertemplatefailures=<n>", "Refuse the first <n> block templates the internal miner asks for (regtest-only)");
         strUsage += HelpMessageOpt("-assetflushcrashpoint=<n>", "Simulate a crash while writing (1: before the asset databases, 2: between them, at -assetflushcrashheight) or recovering (3) the asset state (regtest-only)");
     }
@@ -1721,6 +1722,18 @@ bool AppInitParameterInteraction()
         UpdateConsensusCleanupHeight(static_cast<int>(nHeight));
         LogPrintf("Setting consensus cleanup activation height to %ld\n", nHeight);
     }
+
+    if (gArgs.IsArgSet("-qualifierremoveexactheight")) {
+        if (!chainparams.MineBlocksOnDemand()) {
+            return InitError("The qualifier rule height may only be overridden on regtest.");
+        }
+        int64_t nHeight;
+        if (!ParseInt64(gArgs.GetArg("-qualifierremoveexactheight", ""), &nHeight) || nHeight < 0 || nHeight > std::numeric_limits<int>::max()) {
+            return InitError(strprintf("Invalid -qualifierremoveexactheight (%s)", gArgs.GetArg("-qualifierremoveexactheight", "")));
+        }
+        UpdateQualifierRemoveExactHeight(static_cast<int>(nHeight));
+        LogPrintf("Setting qualifier rule activation height to %ld\n", nHeight);
+    }
     return true;
 }
 
@@ -2500,7 +2513,7 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     }
 
                     if (!CVerifyDB().VerifyDB(chainparams, pcoinsdbview, gArgs.GetArg("-checklevel", DEFAULT_CHECKLEVEL),
-                                  gArgs.GetArg("-checkblocks", DEFAULT_CHECKBLOCKS))) {
+                                  gArgs.GetArg("-checkblocks", DEFAULT_CHECKBLOCKS), /*startup=*/true)) {
                         strLoadError = _("Corrupted block database detected");
                         break;
                     }

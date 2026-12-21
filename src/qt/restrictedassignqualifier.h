@@ -58,8 +58,10 @@ private:
     WalletModel *walletModel;
     const PlatformStyle *platformStyle;
 
+public Q_SLOTS:
+    bool check();
+
 private Q_SLOTS:
-    void check();
     void dataChanged();
     void changeAddressChanged(int);
 };

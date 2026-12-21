@@ -2461,6 +2461,9 @@ void RestrictedAssetsDialog::assignQualifierClicked()
     }
 
     AssignQualifier* widget = ui->tabWidget->findChild<AssignQualifier *>("tab_assign_qualifier");
+    // Unlocking can span a tip change. Recheck before reserving change.
+    if (!widget || !widget->check())
+        return;
 
     std::string address = widget->getUI()->lineEditAddress->text().trimmed().toStdString();
     std::string asset_name = widget->getUI()->assetComboBox->currentData(AssetTableModel::RoleIndex::AssetNameRole).toString().toStdString();

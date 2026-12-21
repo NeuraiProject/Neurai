@@ -984,6 +984,11 @@ void UpdateConsensusCleanupHeight(int nHeight)
     globalChainParams->UpdateConsensusCleanupHeight(nHeight);
 }
 
+void UpdateQualifierRemoveExactHeight(int nHeight)
+{
+    globalChainParams->UpdateQualifierRemoveExactHeight(nHeight);
+}
+
 void UpdateAuthScriptTreeHeight(int nHeight)
 {
     globalChainParams->UpdateAuthScriptTreeHeight(nHeight);

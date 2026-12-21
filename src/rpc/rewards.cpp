@@ -697,6 +697,20 @@ static PlanResult ComputePlan(const PlanRequest& req)
             throw JSONRPCError(RPC_DATABASE_ERROR, "The snapshot store is inconsistent: its content no longer matches its hash");
     }
 
+    // A snapshot can retain a retired tag. Resolve its authority at the
+    // snapshot height, after verifying the block and the stored assignments.
+    if (IsAssetNameASubQualifier(req.qualifier) && GetParams().GetConsensus().IsQualifierRemoveExactActive(req.height)) {
+        int issued;
+        if (!passets->GetSubQualifierIssueHeight(req.qualifier, issued)) {
+            for (const auto& holding : holdings) {
+                if (std::binary_search(holding.tags.begin(), holding.tags.end(), req.qualifier))
+                    throw JSONRPCError(RPC_DATABASE_ERROR, "Missing issuance metadata for a snapshot subqualifier");
+            }
+        } else if (issued < GetParams().GetConsensus().nQualifierRemoveExactHeight) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Subqualifier was retired at the snapshot height");
+        }
+    }
+
     // B5: the owner token announced this height in advance
     if (!req.announcementTxid.IsNull()) {
         plan.announcementHeight = VerifyOwnerAnchor(req.assetName, req.announcementTxid, req.announcementBlockHint,
@@ -1006,7 +1020,7 @@ UniValue getdistributionplan(const JSONRPCRequest& request) {
                 "       \"txid\": \"hex\",                 (see getsnapshotannouncement); the plan then commits to it (format version 2)\n"
                 "       \"block_hash\": \"hex\"            (optional) Its block, for nodes without -txindex\n"
                 "     },\n"
-                "     \"qualifier\": \"#TAG\",           (string, optional) Only holders tagged with this qualifier at the height\n"
+                "     \"qualifier\": \"#TAG\",           (string, optional) Only holders directly tagged at the height. Retired subqualifiers are ineligible\n"
                 "     \"weights\": {\"address\": n, ...}, (object, optional) Weights of a work report, positive integers; they replace\n"
                 "                                       the holdings, and holders without a weight are excluded\n"
                 "     \"report\": {\"txid\": \"hex\", \"block_hash\": \"hex\"} (object, optional) The owner token transfer that anchored\n"

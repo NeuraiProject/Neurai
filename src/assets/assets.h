@@ -116,6 +116,7 @@ class CTransaction;
 class CTxOut;
 class Coin;
 class CCoinsViewCache;
+class CTxMemPool;
 class CWallet;
 class CReserveKey;
 class CWalletTx;
@@ -421,7 +422,12 @@ public :
     bool GetAssetVerifierStringIfExists(const std::string &name, CNullAssetTxVerifierString& verifier, bool fSkipTempCache = false);
 
     //! Return true if the address has the given qualifier assigned to it
-    bool CheckForAddressQualifier(const std::string &qualifier_name, const std::string& address, bool fSkipTempCache = false);
+    bool CheckForAddressExactQualifier(const std::string& name, const std::string& address, bool skipLocal = false) const;
+    bool HasQualifierChild(const std::string& root, const std::string& address, int height, bool skipLocal = false);
+    bool CheckForAddressQualifier(const std::string& name, const std::string& address, int height, bool skipLocal = false);
+    //! Return false for an unknown name. Incomplete issuance records are local errors.
+    bool GetSubQualifierIssueHeight(const std::string& name, int& issued);
+    bool IsRetiredSubQualifier(const std::string& name, int height, bool skipLocal = false);
 
     //! Return true if the address is marked as frozen
     bool CheckForAddressRestriction(const std::string &restricted_name, const std::string& address, bool fSkipTempCache = false);
@@ -851,7 +857,9 @@ std::string GetStrippedVerifierString(const std::string& verifier);
 
 /** Helper methods that validate changes to null asset data transaction databases */
 bool VerifyNullAssetDataFlag(const int& flag, std::string& strError);
-bool VerifyQualifierChange(CAssetsCache& cache, const CNullAssetTxData& data, const std::string& address, std::string& strError);
+// Relay and wallet policy require direct assignments even before the consensus cutoff.
+bool HasOnlyExactQualifierRemovals(const CTransaction& tx, const CAssetsCache& cache, int height);
+bool VerifyQualifierChange(CAssetsCache& cache, const CNullAssetTxData& data, const std::string& address, int nCandidateHeight, std::string& strError, const CTxMemPool* pendingIssues = nullptr);
 bool VerifyRestrictedAddressChange(CAssetsCache& cache, const CNullAssetTxData& data, const std::string& address, std::string& strError);
 bool VerifyDEPINOwnerChange(CAssetsCache& cache, const CNullAssetTxData& data, const std::string& address, std::string& strError);
 bool VerifySelfRestrictionChange(CAssetsCache& cache, const CNullAssetTxData& data, const std::string& address, std::string& strError);
@@ -878,15 +886,18 @@ bool CheckReissueAsset(const CReissueAsset& asset, std::string& strError);
  * branch decides authorisation from the transaction's inputs, and a caller that
  * could omit them would accept the transaction without having checked.
  */
-bool ContextualCheckNullAssetTxOut(const CTxOut& txout, const CTransaction* tx, const CCoinsViewCache& inputs, CAssetsCache* assetCache, std::string& strError, std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData = nullptr);
+bool ContextualCheckNullAssetTxOut(const CTxOut& txout, const CTransaction* tx, const CCoinsViewCache& inputs, CAssetsCache* assetCache, int nCandidateHeight, std::string& strError, std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData = nullptr, const CTxMemPool* pendingIssues = nullptr);
 /** nCandidateHeight is the height the transaction would confirm at (tip + 1
  *  from the mempool, pindex->nHeight from ConnectBlock); DEPIN transfer state
  *  operations are activated by height. */
 bool ContextualCheckGlobalAssetTxOut(const CTxOut& txout, CAssetsCache* assetCache, int nCandidateHeight, std::string& strError);
-bool ContextualCheckVerifierAssetTxOut(const CTxOut& txout, CAssetsCache* assetCache, std::string& strError);
+bool ContextualCheckVerifierAssetTxOut(const CTxOut& txout, CAssetsCache* assetCache, int nCandidateHeight, std::string& strError);
+bool ContextualCheckVerifierString(CAssetsCache* cache, int nCandidateHeight, const std::string& verifier, const std::string& check_address, std::string& strError, ErrorReport* errorReport = nullptr);
+// Wallet, GUI and RPC preflight against the next block.
 bool ContextualCheckVerifierString(CAssetsCache* cache, const std::string& verifier, const std::string& check_address, std::string& strError, ErrorReport* errorReport = nullptr);
 bool ContextualCheckNewAsset(CAssetsCache* assetCache, const CNewAsset& asset, std::string& strError, bool fCheckMempool = false);
-bool ContextualCheckTransferAsset(CAssetsCache* assetCache, const CAssetTransfer& transfer, const std::string& address, std::string& strError);
+bool ContextualCheckTransferAsset(CAssetsCache* assetCache, const CAssetTransfer& transfer, const std::string& address, int nCandidateHeight, std::string& strError);
+bool ContextualCheckReissueAsset(CAssetsCache* assetCache, const CReissueAsset& reissue_asset, std::string& strError, const CTransaction& tx, int nCandidateHeight);
 bool ContextualCheckReissueAsset(CAssetsCache* assetCache, const CReissueAsset& reissue_asset, std::string& strError, const CTransaction& tx);
 bool ContextualCheckReissueAsset(CAssetsCache* assetCache, const CReissueAsset& reissue_asset, std::string& strError);
 bool ContextualCheckUniqueAssetTx(CAssetsCache* assetCache, std::string& strError, const CTransaction& tx);

@@ -18,6 +18,8 @@
 #include <QAbstractItemDelegate>
 #include <QPainter>
 #include <QCompleter>
+#include <dbwrapper.h>
+#include <util.h>
 #include <validation.h>
 #include <utiltime.h>
 
@@ -160,8 +162,9 @@ void AssignQualifier::changeAddressChanged(int state)
     }
 }
 
-void AssignQualifier::check()
+bool AssignQualifier::check()
 {
+    ui->buttonSubmit->setEnabled(false);
     QString qualifier = ui->assetComboBox->currentData(AssetTableModel::RoleIndex::AssetNameRole).toString();
     QString address = ui->lineEditAddress->text().trimmed();
     bool removing = ui->assignTypeComboBox->currentIndex() == 1;
@@ -197,24 +200,33 @@ void AssignQualifier::check()
         }
     }
 
-    if (failed) return;
+    if (failed) return false;
 
-    if (passets) {
-        // returns true if the address has the qualifier
-        if (passets->CheckForAddressQualifier(qualifier.toStdString(), address.toStdString(), true)) {
-            if (removing) {
-                enableSubmitButton();
-            } else {
-                showWarning(tr("Address already has the qualifier assigned to it"));
-            }
-        } else {
-            if (!removing) {
-                enableSubmitButton();
-            } else {
-                showWarning(tr("Address doesn't have the qualifier, so we can't remove it"));
-            }
+    const std::string name = qualifier.toStdString();
+    const std::string target = address.toStdString();
+    bool available = false, retired = false, exact = false, effective = false;
+    try {
+        LOCK(cs_main);
+        if (passets && !fReindex && passets->CheckIfAssetExists(name)) {
+            const int height = chainActive.Height() + 1;
+            retired = passets->IsRetiredSubQualifier(name, height);
+            exact = passets->CheckForAddressExactQualifier(name, target);
+            effective = !retired && passets->CheckForAddressQualifier(name, target, height);
+            available = true;
         }
-    } else {
-        showWarning(tr("Unable to preform action at this time"));
+    } catch (const dbwrapper_error& e) {
+        LogPrintf("AssignQualifier::check(): %s\n", e.what());
     }
-};
+    if (!available)
+        showWarning(tr("Qualifier information is unavailable."));
+    else if (retired)
+        showWarning(tr("This subqualifier predates activation and can no longer change tags."));
+    else if (removing && !exact)
+        showWarning(effective ? tr("This tag is inherited. Remove the subqualifier that grants it.")
+                              : tr("This address does not have the tag."));
+    else if (!removing && effective)
+        showWarning(tr("This address already has the tag."));
+    else
+        enableSubmitButton();
+    return ui->buttonSubmit->isEnabled();
+}

@@ -50,6 +50,7 @@ std::vector<std::pair<std::string, int>> ForkHeights(const Consensus::Params& p)
         {"nDepinTransferStateHeight", p.nDepinTransferStateHeight},
         {"nNoRbfHeight", p.nNoRbfHeight},
         {"nConsensusCleanupHeight", p.nConsensusCleanupHeight},
+        {"nQualifierRemoveExactHeight", p.nQualifierRemoveExactHeight},
         {"nBlockTimeReductionHeight", p.nBlockTimeReductionHeight},
     };
 }

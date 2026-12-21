@@ -1259,7 +1259,7 @@ bool CAssetTransfer::IsValid(std::string& strError) const
     return true;
 }
 
-bool CAssetTransfer::ContextualCheckAgainstVerifyString(CAssetsCache *assetCache, const std::string& address, std::string& strError) const
+bool CAssetTransfer::ContextualCheckAgainstVerifyString(CAssetsCache *assetCache, const std::string& address, int nCandidateHeight, std::string& strError) const
 {
     // Get the verifier string
     CNullAssetTxVerifierString verifier;
@@ -1269,7 +1269,7 @@ bool CAssetTransfer::ContextualCheckAgainstVerifyString(CAssetsCache *assetCache
         return false;
     }
 
-    if (!ContextualCheckVerifierString(assetCache, verifier.verifier_string, address, strError))
+    if (!ContextualCheckVerifierString(assetCache, nCandidateHeight, verifier.verifier_string, address, strError))
         return false;
 
     return true;
@@ -1777,6 +1777,22 @@ bool CAssetsCache::RemoveTransfer(const CAssetTransfer &transfer, const std::str
     return true;
 }
 
+// Keep each changed child in exactly one bucket in each layer.
+static void SetPendingChild(CAssetsCache& cache, const CAssetCacheRootQualifierChecker& key,
+                            const std::string& name, bool present)
+{
+    auto& added = cache.mapRootQualifierAddressesAdd;
+    auto& removed = cache.mapRootQualifierAddressesRemove;
+    auto& opposite = present ? removed : added;
+    auto it = opposite.find(key);
+    if (it != opposite.end()) {
+        it->second.erase(name);
+        if (it->second.empty())
+            opposite.erase(it);
+    }
+    (present ? added : removed)[key].insert(name);
+}
+
 //! Changes Memory Only, this only called when adding a block to the chain
 bool CAssetsCache::AddQualifierAddress(const std::string& assetName, const std::string& address, const QualifierType type)
 {
@@ -1795,15 +1811,8 @@ bool CAssetsCache::AddQualifierAddress(const std::string& assetName, const std::
         setNewQualifierAddressToAdd.erase(newQualifier);
     }
 
-    if (IsAssetNameASubQualifier(assetName)) {
-        if (type == QualifierType::ADD_QUALIFIER) {
-            mapRootQualifierAddressesAdd[CAssetCacheRootQualifierChecker(GetParentName(assetName), address)].insert(assetName);
-            mapRootQualifierAddressesRemove[CAssetCacheRootQualifierChecker(GetParentName(assetName), address)].erase(assetName);
-        } else {
-            mapRootQualifierAddressesRemove[CAssetCacheRootQualifierChecker(GetParentName(assetName), address)].insert(assetName);
-            mapRootQualifierAddressesAdd[CAssetCacheRootQualifierChecker(GetParentName(assetName), address)].erase(assetName);
-        }
-    }
+    if (IsAssetNameASubQualifier(assetName))
+        SetPendingChild(*this, {GetParentName(assetName), address}, assetName, type == QualifierType::ADD_QUALIFIER);
 
     setNewQualifierAddressToAdd.insert(newQualifier);
 
@@ -1828,17 +1837,8 @@ bool CAssetsCache::RemoveQualifierAddress(const std::string& assetName, const st
         setNewQualifierAddressToRemove.erase(newQualifier);
     }
 
-    if (IsAssetNameASubQualifier(assetName)) {
-        if (type == QualifierType::ADD_QUALIFIER) {
-            // When undoing a add, we want to remove it
-            mapRootQualifierAddressesRemove[CAssetCacheRootQualifierChecker(GetParentName(assetName), address)].insert(assetName);
-            mapRootQualifierAddressesAdd[CAssetCacheRootQualifierChecker(GetParentName(assetName), address)].erase(assetName);
-        } else {
-            // When undoing a remove, we want to add it
-            mapRootQualifierAddressesAdd[CAssetCacheRootQualifierChecker(GetParentName(assetName), address)].insert(assetName);
-            mapRootQualifierAddressesRemove[CAssetCacheRootQualifierChecker(GetParentName(assetName), address)].erase(assetName);
-        }
-    }
+    if (IsAssetNameASubQualifier(assetName))
+        SetPendingChild(*this, {GetParentName(assetName), address}, assetName, type == QualifierType::REMOVE_QUALIFIER);
 
     setNewQualifierAddressToRemove.insert(newQualifier);
 
@@ -2459,7 +2459,7 @@ bool CAssetsCache::WriteCacheToPendingBatches()
                     dirty = true;
                     message = "_Failed Writing address qualifier to database";
                 }
-                if (fAssetIndex & !dirty) {
+                if (fAssetIndex && !dirty) {
                     if (!prestricteddb->WriteQualifierAddress(newQualifierAddress.address, newQualifierAddress.assetName))
                     {
                         dirty = true;
@@ -2481,7 +2481,7 @@ bool CAssetsCache::WriteCacheToPendingBatches()
                     dirty = true;
                     message = "_Failed undoing a removal of a address qualifier  from database";
                 }
-                if (fAssetIndex & !dirty) {
+                if (fAssetIndex && !dirty) {
                     if (!prestricteddb->WriteQualifierAddress(undoQualifierAddress.address, undoQualifierAddress.assetName))
                     {
                         dirty = true;
@@ -2978,17 +2978,13 @@ bool CAssetsCache::Flush()
             passets->setNewSelfRestrictionToRemove.insert(item);
         }
 
-        for (auto &item : mapRootQualifierAddressesAdd) {
-            for (auto asset : item.second) {
-                passets->mapRootQualifierAddressesAdd[item.first].insert(asset);
-            }
-        }
+        for (const auto& item : mapRootQualifierAddressesAdd)
+            for (const auto& child : item.second)
+                SetPendingChild(*passets, item.first, child, true);
 
-        for (auto &item : mapRootQualifierAddressesRemove) {
-            for (auto asset : item.second) {
-                passets->mapRootQualifierAddressesAdd[item.first].insert(asset);
-            }
-        }
+        for (const auto& item : mapRootQualifierAddressesRemove)
+            for (const auto& child : item.second)
+                SetPendingChild(*passets, item.first, child, false);
 
         return true;
 
@@ -4711,7 +4707,8 @@ bool CreateTransferAssetTransaction(CWallet* pwallet, const CCoinControl& coinCo
         }
 
         // If the asset is a restricted asset, check the verifier script
-        if(IsAssetNameAnRestricted(asset_name)) {
+        if (IsAssetNameAnRestricted(asset_name)) {
+            LOCK(cs_main);
             std::string strError = "";
 
             // Check for global restriction
@@ -4720,7 +4717,7 @@ bool CreateTransferAssetTransaction(CWallet* pwallet, const CCoinControl& coinCo
                 return false;
             }
 
-            if (!transfer.first.ContextualCheckAgainstVerifyString(passets, address, strError)) {
+            if (!transfer.first.ContextualCheckAgainstVerifyString(passets, address, chainActive.Height() + 1, strError)) {
                 error = std::make_pair(RPC_INVALID_PARAMETER, strError);
                 return false;
             }
@@ -4754,6 +4751,7 @@ bool CreateTransferAssetTransaction(CWallet* pwallet, const CCoinControl& coinCo
 
     // If assetTxData is not nullptr, the user wants to add some OP_XNA_ASSET data transactions into the transaction
     if (nullAssetTxData) {
+        LOCK(cs_main);
         std::string strError = "";
         int nAddTagCount = 0;
         for (auto pair : *nullAssetTxData) {
@@ -4763,8 +4761,12 @@ bool CreateTransferAssetTransaction(CWallet* pwallet, const CCoinControl& coinCo
                 return false;
 
             if (IsAssetNameAQualifier(pair.first.asset_name)) {
-                if (!VerifyQualifierChange(*passets, pair.first, pair.second, strError)) {
+                if (!VerifyQualifierChange(*passets, pair.first, pair.second, chainActive.Height() + 1, strError)) {
                     error = std::make_pair(RPC_INVALID_REQUEST, strError);
+                    return false;
+                }
+                if (!pair.first.flag && !passets->CheckForAddressExactQualifier(pair.first.asset_name, pair.second)) {
+                    error = std::make_pair(RPC_INVALID_REQUEST, _("Only a directly assigned tag can be removed. Remove the subqualifier that grants it."));
                     return false;
                 }
                 if (pair.first.flag == (int)QualifierType::ADD_QUALIFIER)
@@ -5133,100 +5135,99 @@ bool CAssetsCache::GetAssetVerifierStringIfExists(const std::string &name, CNull
     return false;
 }
 
-bool CAssetsCache::CheckForAddressQualifier(const std::string &qualifier_name, const std::string& address, bool fSkipTempCache)
+// A pending absence shadows both a cached positive and a stored row. During
+// block validation only the parent view is visible, regardless of transaction order.
+static bool PendingQualifier(const CAssetsCache* local, const CAssetCacheQualifierAddress& key, bool& present)
 {
-    /** There are circumstances where a blocks transactions could be removing or adding a qualifier to an address,
-     * While at the same time a transaction is added to the same block that is trying to transfer to the same address.
-     * Depending on the ordering of these two transactions. The qualifier database used to verify the validity of the
-     * transactions could be different.
-     * To fix this all restricted asset transfer validation checks will use only the latest connect block tips caches
-     * and databases to validate it. This allows for asset transfers and address qualifier transactions to be added in the same block
-     * without failing validation
-    **/
-
-    // Create cache object that will be used to check the dirty caches
-    CAssetCacheQualifierAddress cachedQualifierAddress(qualifier_name, address, QualifierType::ADD_QUALIFIER);
-
-    // Check the dirty caches first and see if it was recently added or removed
-    auto setIterator = setNewQualifierAddressToRemove.find(cachedQualifierAddress);
-    if (!fSkipTempCache &&setIterator != setNewQualifierAddressToRemove.end()) {
-        // Undoing a remove qualifier command, means that we are adding the qualifier to the address
-        return setIterator->type == QualifierType::REMOVE_QUALIFIER;
-    }
-
-
-    // This cache comes before the one it is layered on: what it added is not
-    // hidden by what the cache below removed
-    setIterator = setNewQualifierAddressToAdd.find(cachedQualifierAddress);
-    if (!fSkipTempCache && setIterator != setNewQualifierAddressToAdd.end()) {
-        // Return true if we are adding the qualifier, and false if we are removing it
-        return setIterator->type == QualifierType::ADD_QUALIFIER;
-    }
-
-
-    setIterator = passets->setNewQualifierAddressToRemove.find(cachedQualifierAddress);
-    if (setIterator != passets->setNewQualifierAddressToRemove.end()) {
-        // Undoing a remove qualifier command, means that we are adding the qualifier to the address
-        return setIterator->type == QualifierType::REMOVE_QUALIFIER;
-    }
-
-    setIterator = passets->setNewQualifierAddressToAdd.find(cachedQualifierAddress);
-    if (setIterator != passets->setNewQualifierAddressToAdd.end()) {
-        if (setIterator->type == QualifierType::ADD_QUALIFIER) {
+    for (const CAssetsCache* layer : {local, static_cast<const CAssetsCache*>(passets)}) {
+        if (!layer)
+            continue;
+        auto undo = layer->setNewQualifierAddressToRemove.find(key);
+        if (undo != layer->setNewQualifierAddressToRemove.end()) {
+            present = undo->type == QualifierType::REMOVE_QUALIFIER;
             return true;
-        } else {
-            // BUG FIX:
-            // This scenario can occur if a tag #TAG is removed from an address in a block, then in a later block
-            // #TAG/#SECOND is added to the address.
-            // If a database event hasn't occurred yet the in memory caches will find that #TAG should be removed from the
-            // address and would normally fail this check. Now we can check for the exact condition where a subqualifier
-            // was added later.
-
-            auto tempChecker = CAssetCacheRootQualifierChecker(qualifier_name, address);
-            if (passets->mapRootQualifierAddressesAdd.count(tempChecker)) {
-                if (passets->mapRootQualifierAddressesAdd.at(tempChecker).size()) {
-                    return true;
-                }
-            }
-
-            return false;
         }
-    }
-
-    auto tempChecker = CAssetCacheRootQualifierChecker(qualifier_name, address);
-    if (!fSkipTempCache && mapRootQualifierAddressesAdd.count(tempChecker)){
-        if (mapRootQualifierAddressesAdd.at(tempChecker).size()) {
+        auto change = layer->setNewQualifierAddressToAdd.find(key);
+        if (change != layer->setNewQualifierAddressToAdd.end()) {
+            present = change->type == QualifierType::ADD_QUALIFIER;
             return true;
         }
     }
-
-    if (passets->mapRootQualifierAddressesAdd.count(tempChecker)) {
-        if (passets->mapRootQualifierAddressesAdd.at(tempChecker).size()) {
-            return true;
-        }
-    }
-
-    // Check the cache, if it doesn't exist in the cache. Try and read it from database
-    if (passetsQualifierCache) {
-        if (passetsQualifierCache->Exists(cachedQualifierAddress.GetHash().GetHex())) {
-            return true;
-        }
-    }
-
-    if (prestricteddb) {
-        // Check for exact qualifier, and add to cache if it exists
-        if (prestricteddb->ReadAddressQualifier(address, qualifier_name)) {
-            passetsQualifierCache->Put(cachedQualifierAddress.GetHash().GetHex(), 1);
-            return true;
-        }
-
-        // Look for sub qualifiers
-        if (prestricteddb->CheckForAddressRootQualifier(address, qualifier_name)){
-            return true;
-        }
-    }
-
     return false;
+}
+
+bool CAssetsCache::CheckForAddressExactQualifier(const std::string& name, const std::string& address, bool skipLocal) const
+{
+    CAssetCacheQualifierAddress key(name, address, QualifierType::ADD_QUALIFIER);
+    bool present;
+    if (PendingQualifier(skipLocal || this == passets ? nullptr : this, key, present))
+        return present;
+    const auto hash = key.GetHash().GetHex();
+    if (passetsQualifierCache && passetsQualifierCache->Exists(hash))
+        return true;
+    if (!prestricteddb || !prestricteddb->ReadAddressQualifier(address, name))
+        return false;
+    if (passetsQualifierCache)
+        passetsQualifierCache->Put(hash, 1);
+    return true;
+}
+
+bool CAssetsCache::GetSubQualifierIssueHeight(const std::string& name, int& issued)
+{
+    CNewAsset asset;
+    uint256 block;
+    if (!GetAssetMetaDataIfExists(name, asset, issued, block))
+        return false;
+    if (asset.strName != name || issued <= 0 || block.IsNull())
+        throw dbwrapper_error("Invalid subqualifier issuance metadata for " + name);
+    return true;
+}
+
+bool CAssetsCache::IsRetiredSubQualifier(const std::string& name, int height, bool skipLocal)
+{
+    const auto& params = GetParams().GetConsensus();
+    if (!params.IsQualifierRemoveExactActive(height) || !IsAssetNameASubQualifier(name))
+        return false;
+
+    // Called only for a known asset or a stored assignment. A missing issue
+    // record cannot safely decide either a positive or a negated verifier.
+    int issued;
+    CAssetsCache* view = skipLocal ? passets : this;
+    if (!view || !view->GetSubQualifierIssueHeight(name, issued))
+        throw dbwrapper_error("Missing subqualifier issuance metadata for " + name);
+    return issued < params.nQualifierRemoveExactHeight;
+}
+
+bool CAssetsCache::HasQualifierChild(const std::string& root, const std::string& address, int height, bool skipLocal)
+{
+    const CAssetsCache* local = skipLocal || this == passets ? nullptr : this;
+    const CAssetCacheRootQualifierChecker group(root, address);
+    const auto eligible = [&](const std::string& name) {
+        bool present;
+        if (PendingQualifier(local, {name, address, QualifierType::ADD_QUALIFIER}, present) && !present)
+            return false;
+        return !IsRetiredSubQualifier(name, height, skipLocal);
+    };
+    for (const CAssetsCache* layer : {local, static_cast<const CAssetsCache*>(passets)}) {
+        if (!layer)
+            continue;
+        auto it = layer->mapRootQualifierAddressesAdd.find(group);
+        if (it != layer->mapRootQualifierAddressesAdd.end())
+            for (const auto& child : it->second)
+                if (eligible(child))
+                    return true;
+    }
+    if (!prestricteddb)
+        return false;
+    std::unique_ptr<CDBIterator> cursor(prestricteddb->NewIterator());
+    return CRestrictedDB::HasMatchingChild(*cursor, address, root, eligible);
+}
+
+bool CAssetsCache::CheckForAddressQualifier(const std::string& name, const std::string& address, int height, bool skipLocal)
+{
+    if (CheckForAddressExactQualifier(name, address, skipLocal))
+        return !IsRetiredSubQualifier(name, height, skipLocal);
+    return IsAssetNameAQualifier(name, true) && HasQualifierChild(name, address, height, skipLocal);
 }
 
 
@@ -5584,14 +5585,57 @@ bool VerifyNullAssetDataFlag(const int& flag, std::string& strError)
     return true;
 }
 
-bool VerifyQualifierChange(CAssetsCache& cache, const CNullAssetTxData& data, const std::string& address, std::string& strError)
+bool HasOnlyExactQualifierRemovals(const CTransaction& tx, const CAssetsCache& cache, int height)
+{
+    if (GetParams().GetConsensus().IsQualifierRemoveExactActive(height))
+        return true; // Already enforced by CheckTxAssets.
+    for (const auto& out : tx.vout) {
+        CNullAssetTxData data;
+        std::string address;
+        if (out.scriptPubKey.IsNullAssetTxDataScript() && AssetNullDataFromScript(out.scriptPubKey, data, address) &&
+            !data.flag && IsAssetNameAQualifier(data.asset_name, true) &&
+            !cache.CheckForAddressExactQualifier(data.asset_name, address, true))
+            return false;
+    }
+    return true;
+}
+
+bool VerifyQualifierChange(CAssetsCache& cache, const CNullAssetTxData& data, const std::string& address, int nCandidateHeight, std::string& strError, const CTxMemPool* pendingIssues)
 {
     // Check the flag
     if (!VerifyNullAssetDataFlag(data.flag, strError))
         return false;
 
-    // Check to make sure we only allow changes to the current status
-    bool fHasQualifier = cache.CheckForAddressQualifier(data.asset_name, address, true);
+    const auto& params = GetParams().GetConsensus();
+    if (params.IsQualifierRemoveExactActive(nCandidateHeight) && IsAssetNameASubQualifier(data.asset_name)) {
+        // Authority may come from an issuance spent later in the same
+        // block. Only membership below is restricted to the parent state.
+        // CheckIfAssetExists assumes every name exists during -reindex.
+        int issued;
+        if (cache.GetSubQualifierIssueHeight(data.asset_name, issued)) {
+            if (issued < params.nQualifierRemoveExactHeight) {
+                strError = "bad-txns-null-data-retired-subqualifier";
+                return false;
+            }
+        } else {
+            // Only admission and mempool rechecks can see unconfirmed
+            // issuances. The matching transfer must still pass CheckTxAssets.
+            bool pending = false;
+            if (pendingIssues) {
+                LOCK(pendingIssues->cs);
+                pending = pendingIssues->mapAssetToHash.count(data.asset_name) != 0;
+            }
+            if (!pending) {
+                strError = "bad-txns-null-data-unknown-subqualifier";
+                return false;
+            }
+        }
+    }
+
+    const bool exact = !data.flag && params.IsQualifierRemoveExactActive(nCandidateHeight);
+    const bool fHasQualifier = exact
+        ? cache.CheckForAddressExactQualifier(data.asset_name, address, true)
+        : cache.CheckForAddressQualifier(data.asset_name, address, nCandidateHeight, true);
     QualifierType type = data.flag ? QualifierType::ADD_QUALIFIER : QualifierType::REMOVE_QUALIFIER;
     if (type == QualifierType::ADD_QUALIFIER) {
         if (fHasQualifier) {
@@ -5772,7 +5816,7 @@ bool CheckVerifierAssetTxOut(const CTxOut& txout, std::string& strError)
     return true;
 }
 ///////////////
-bool ContextualCheckNullAssetTxOut(const CTxOut& txout, const CTransaction* tx, const CCoinsViewCache& inputs, CAssetsCache* assetCache, std::string& strError, std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData)
+bool ContextualCheckNullAssetTxOut(const CTxOut& txout, const CTransaction* tx, const CCoinsViewCache& inputs, CAssetsCache* assetCache, int nCandidateHeight, std::string& strError, std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData, const CTxMemPool* pendingIssues)
 {
     // Get the data from the script
     CNullAssetTxData data;
@@ -5785,7 +5829,7 @@ bool ContextualCheckNullAssetTxOut(const CTxOut& txout, const CTransaction* tx, 
     // Validate the tx data against the cache, and database
     if (assetCache) {
         if (IsAssetNameAQualifier(data.asset_name)) {
-            if (!VerifyQualifierChange(*assetCache, data, address, strError)) {
+            if (!VerifyQualifierChange(*assetCache, data, address, nCandidateHeight, strError, pendingIssues)) {
                 return false;
             }
 
@@ -5906,7 +5950,7 @@ bool ContextualCheckGlobalAssetTxOut(const CTxOut& txout, CAssetsCache* assetCac
     return true;
 }
 
-bool ContextualCheckVerifierAssetTxOut(const CTxOut& txout, CAssetsCache* assetCache, std::string& strError)
+bool ContextualCheckVerifierAssetTxOut(const CTxOut& txout, CAssetsCache* assetCache, int nCandidateHeight, std::string& strError)
 {
     CNullAssetTxVerifierString verifier;
     if (!AssetNullVerifierDataFromScript(txout.scriptPubKey, verifier)) {
@@ -5918,7 +5962,7 @@ bool ContextualCheckVerifierAssetTxOut(const CTxOut& txout, CAssetsCache* assetC
         std::string strError = "";
         std::string address = "";
         std::string strVerifier = verifier.verifier_string;
-        if (!ContextualCheckVerifierString(assetCache, strVerifier, address, strError))
+        if (!ContextualCheckVerifierString(assetCache, nCandidateHeight, strVerifier, address, strError))
             return false;
     }
 
@@ -5926,6 +5970,12 @@ bool ContextualCheckVerifierAssetTxOut(const CTxOut& txout, CAssetsCache* assetC
 }
 
 bool ContextualCheckVerifierString(CAssetsCache* cache, const std::string& verifier, const std::string& check_address, std::string& strError, ErrorReport* errorReport)
+{
+    LOCK(cs_main);
+    return ContextualCheckVerifierString(cache, chainActive.Height() + 1, verifier, check_address, strError, errorReport);
+}
+
+bool ContextualCheckVerifierString(CAssetsCache* cache, int nCandidateHeight, const std::string& verifier, const std::string& check_address, std::string& strError, ErrorReport* errorReport)
 {
     // If verifier is set to true, return true
     if (verifier == "true")
@@ -5963,7 +6013,7 @@ bool ContextualCheckVerifierString(CAssetsCache* cache, const std::string& verif
         std::string search = QUALIFIER_CHAR + qualifier;
 
         // Check to see if the address contains the qualifier
-        bool has_qualifier = cache->CheckForAddressQualifier(search, check_address, true);
+        bool has_qualifier = cache->CheckForAddressQualifier(search, check_address, nCandidateHeight, true);
 
         // Add the true or false value into the vals
         vals.insert(std::make_pair(qualifier, has_qualifier));
@@ -6001,7 +6051,7 @@ bool ContextualCheckVerifierString(CAssetsCache* cache, const std::string& verif
     }
 }
 
-bool ContextualCheckTransferAsset(CAssetsCache* assetCache, const CAssetTransfer& transfer, const std::string& address, std::string& strError)
+bool ContextualCheckTransferAsset(CAssetsCache* assetCache, const CAssetTransfer& transfer, const std::string& address, int nCandidateHeight, std::string& strError)
 {
     strError = "";
     AssetType assetType;
@@ -6059,8 +6109,7 @@ bool ContextualCheckTransferAsset(CAssetsCache* assetCache, const CAssetTransfer
         }
 
 
-        std::string strError = "";
-        if (!transfer.ContextualCheckAgainstVerifyString(assetCache, address, strError)) {
+        if (!transfer.ContextualCheckAgainstVerifyString(assetCache, address, nCandidateHeight, strError)) {
             error("%s : %s", __func__, strError);
             return false;
         }
@@ -6256,6 +6305,12 @@ bool CheckReissueAsset(const CReissueAsset& asset, std::string& strError)
 
 bool ContextualCheckReissueAsset(CAssetsCache* assetCache, const CReissueAsset& reissue_asset, std::string& strError, const CTransaction& tx)
 {
+    LOCK(cs_main);
+    return ContextualCheckReissueAsset(assetCache, reissue_asset, strError, tx, chainActive.Height() + 1);
+}
+
+bool ContextualCheckReissueAsset(CAssetsCache* assetCache, const CReissueAsset& reissue_asset, std::string& strError, const CTransaction& tx, int nCandidateHeight)
+{
     // We are using this just to get the strAddress
     CReissueAsset reissue;
     std::string strAddress;
@@ -6325,7 +6380,7 @@ bool ContextualCheckReissueAsset(CAssetsCache* assetCache, const CReissueAsset& 
             if (fNotFound) {
                 CNullAssetTxVerifierString current_verifier;
                 if (assetCache->GetAssetVerifierStringIfExists(reissue_asset.strName, current_verifier)) {
-                    if (!ContextualCheckVerifierString(assetCache, current_verifier.verifier_string, strAddress, strError))
+                    if (!ContextualCheckVerifierString(assetCache, nCandidateHeight, current_verifier.verifier_string, strAddress, strError))
                         return false;
                 } else {
                     // This should happen, but if it does. The wallet needs to shutdown,
@@ -6335,7 +6390,7 @@ bool ContextualCheckReissueAsset(CAssetsCache* assetCache, const CReissueAsset& 
                     return false;
                 }
             } else {
-                if (!ContextualCheckVerifierString(assetCache, new_verifier.verifier_string, strAddress, strError))
+                if (!ContextualCheckVerifierString(assetCache, nCandidateHeight, new_verifier.verifier_string, strAddress, strError))
                     return false;
             }
         }

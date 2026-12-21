@@ -6,6 +6,8 @@
 
 #include "txmempool.h"
 
+#include "chainparams.h"
+
 #include "consensus/consensus.h"
 #include "consensus/tx_verify.h"
 #include "consensus/validation.h"
@@ -727,6 +729,7 @@ void CTxMemPool::removeUnchecked(txiter it, MemPoolRemovalReason reason)
                     mapAddressAddedTag.erase(item);
             }
         }
+        mapHashToAddressAddedTag.erase(hash);
     }
 
     if (mapHashToAddressRemoveTag.count(hash)) {
@@ -737,6 +740,7 @@ void CTxMemPool::removeUnchecked(txiter it, MemPoolRemovalReason reason)
                     mapAddressRemoveTag.erase(item);
             }
         }
+        mapHashToAddressRemoveTag.erase(hash);
     }
     /** XNA END */
 }
@@ -833,15 +837,18 @@ void CTxMemPool::removeForReorg(const CCoinsViewCache *pcoins, unsigned int nMem
             }
         }
         // A disconnected tag, verifier update or unfreeze can invalidate an
-        // otherwise final transfer. Restrict this check to indexed restricted
-        // assets; remove their descendants together after finishing the walk.
+        // otherwise final transfer or tag command. Remove descendants
+        // together after finishing the walk.
         if (passets && AreRestrictedAssetsDeployed() &&
-            (mapHashVerifierChanged.count(tx.GetHash()) ||
+            (mapHashToAddressAddedTag.count(tx.GetHash()) ||
+             mapHashToAddressRemoveTag.count(tx.GetHash()) ||
+             mapHashVerifierChanged.count(tx.GetHash()) ||
              mapHashMarkedGlobalFrozen.count(tx.GetHash()))) {
             CValidationState state;
             std::vector<std::pair<std::string, uint256>> reissues;
             if (!Consensus::CheckTxAssets(tx, state, assetView, passets,
-                                         nMemPoolHeight, false, reissues))
+                                         nMemPoolHeight, false, reissues) ||
+                !HasOnlyExactQualifierRemovals(tx, *passets, nMemPoolHeight))
                 txToRemove.insert(it);
         }
         // Reference inputs must remain confirmed and uncontested after a reorg.
@@ -1074,7 +1081,8 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
         CValidationState state;
         std::vector<std::pair<std::string, uint256>> reissues;
         return Consensus::CheckTxAssets(tx, state, assetView, passets,
-                                       nBlockHeight + 1, false, reissues);
+                                       nBlockHeight + 1, false, reissues) &&
+               HasOnlyExactQualifierRemovals(tx, *passets, nBlockHeight + 1);
     };
 
     std::vector<const CTxMemPoolEntry*> entries;
@@ -1116,18 +1124,42 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
         }
     }
 
-    for (auto it : connectedBlockData.newQualifiersToAdd) {
-        if (mapAddressesQualifiersChanged.count(it.address)) {
-            for (auto hash : mapAddressesQualifiersChanged.at(it.address)) {
-                indexed_transaction_set::iterator i = mapTx.find(hash);
-                if (i != mapTx.end()) {
-                    if (!setAlreadyRemoving.count(hash) && !assetsStillValid(i->GetTx())) {
-                        entries.push_back(&*i);
-                        trans.emplace_back(i->GetTx());
-                        setAlreadyRemoving.insert(hash);
-                    }
-                }
-            }
+    // A changed child can invalidate its parent's pending ADD. Collect the
+    // affected hashes first, as recursive removal modifies all these indexes.
+    std::set<uint256> qualifierCandidates;
+    const auto collectPair = [&](const std::string& address, const std::string& tag) {
+        for (const auto* index : {&mapAddressAddedTag, &mapAddressRemoveTag}) {
+            auto it = index->find({address, tag});
+            if (it != index->end())
+                qualifierCandidates.insert(it->second.begin(), it->second.end());
+        }
+    };
+    for (const auto& change : connectedBlockData.newQualifiersToAdd) {
+        auto it = mapAddressesQualifiersChanged.find(change.address);
+        if (it != mapAddressesQualifiersChanged.end())
+            qualifierCandidates.insert(it->second.begin(), it->second.end());
+        collectPair(change.address, change.assetName);
+        if (IsAssetNameASubQualifier(change.assetName))
+            collectPair(change.address, GetParentName(change.assetName));
+    }
+    const auto& params = GetParams().GetConsensus();
+    if (!params.IsQualifierRemoveExactActive(nBlockHeight) && params.IsQualifierRemoveExactActive(nBlockHeight + 1)) {
+        // Eligibility also changes across an empty block at H-1.
+        for (const auto& item : mapHashToAddressAddedTag)
+            qualifierCandidates.insert(item.first);
+        for (const auto& item : mapHashToAddressRemoveTag)
+            qualifierCandidates.insert(item.first);
+        for (const auto& item : mapHashQualifiersChanged)
+            qualifierCandidates.insert(item.first);
+        for (const auto& item : mapHashMarkedGlobalFrozen)
+            qualifierCandidates.insert(item.first);
+    }
+    for (const auto& hash : qualifierCandidates) {
+        auto i = mapTx.find(hash);
+        if (i != mapTx.end() && !setAlreadyRemoving.count(hash) && !assetsStillValid(i->GetTx())) {
+            entries.push_back(&*i);
+            trans.emplace_back(i->GetTx());
+            setAlreadyRemoving.insert(hash);
         }
     }
 

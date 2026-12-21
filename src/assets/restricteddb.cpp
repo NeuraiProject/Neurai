@@ -183,27 +183,37 @@ bool CRestrictedDB::GetQualifierAddresses(std::string& qualifier, std::vector<st
     return true;
 }
 
-bool CRestrictedDB::CheckForAddressRootQualifier(const std::string& address, const std::string& qualifier)
+bool CRestrictedDB::HasMatchingChild(CDBIterator& cursor, const std::string& address,
+                                      const std::string& root, const std::function<bool(const std::string&)>& matches)
 {
-    std::unique_ptr<CDBIterator> pcursor(NewIterator());
-
-    pcursor->Seek(std::make_pair(ADDRESS_QULAIFIER_FLAG, std::make_pair(address, qualifier)));
-
-    // Load all qualifiers related to that given address
-    while (pcursor->Valid()) {
+    // Strings are length-prefixed. Children of a root need not be consecutive.
+    const std::string prefix = root + "/";
+    cursor.Seek(std::make_pair(ADDRESS_QULAIFIER_FLAG, std::make_pair(address, std::string())));
+    bool found = false;
+    while (cursor.Valid()) {
         boost::this_thread::interruption_point();
-        std::pair<char, std::pair<std::string, std::string> > key;
-        if (pcursor->GetKey(key) && key.first == ADDRESS_QULAIFIER_FLAG && key.second.first == address) {
-            if (key.second.second == qualifier || key.second.second.rfind(std::string(qualifier + "/"), 0) == 0) {
-                return true;
-            }
-            pcursor->Next();
-        } else {
+        std::pair<char, std::string> group;
+        char table;
+        if (!cursor.GetKey(table))
+            throw dbwrapper_error("Cannot decode qualifier table");
+        if (table != ADDRESS_QULAIFIER_FLAG)
+            break;
+        if (!cursor.GetKey(group))
+            throw dbwrapper_error("Cannot decode qualifier address");
+        if (group.second != address)
+            break;
+        std::pair<char, std::pair<std::string, std::string>> key;
+        if (!cursor.GetKey(key))
+            throw dbwrapper_error("Cannot decode address qualifier");
+        const auto& tag = key.second.second;
+        if (tag.compare(0, prefix.size(), prefix) == 0 && matches(tag)) {
+            found = true;
             break;
         }
+        cursor.Next();
     }
-
-    return false;
+    cursor.CheckStatus();
+    return found;
 }
 
 bool CRestrictedDB::GetAddressQualifiers(std::string& address, std::vector<std::string>& qualifiers)

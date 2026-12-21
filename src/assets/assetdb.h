@@ -6,11 +6,14 @@
 #ifndef NEURAI_ASSETDB_H
 #define NEURAI_ASSETDB_H
 
+#include "amount.h"
 #include "fs.h"
 #include "serialize.h"
 
 #include <string>
 #include <map>
+#include <set>
+#include <vector>
 #include <dbwrapper.h>
 
 const int8_t ASSET_UNDO_INCLUDES_VERIFIER_STRING = -1;
@@ -82,6 +85,11 @@ struct CDepinRestrictionUndo
     }
 };
 
+// One entry per distinct pre-activation root removal. Use a byte so the
+// reader can reject non-boolean values before applying any changes.
+using QualifierPair = std::pair<std::string, std::string>;
+using QualifierUndo = std::vector<std::pair<QualifierPair, uint8_t>>;
+
 /** Access to the block database (blocks/index/) */
 class CAssetsDB : public CDBWrapper
 {
@@ -96,6 +104,9 @@ public:
     bool WriteAssetAddressQuantity(const std::string& assetName, const std::string& address, const CAmount& quantity);
     bool WriteAddressAssetQuantity( const std::string& address, const std::string& assetName, const CAmount& quantity);
     bool WriteBlockUndoAssetData(const uint256& blockhash, const std::vector<std::pair<std::string, CBlockAssetUndo> >& assetUndoData);
+    bool WriteQualifierUndo(const uint256& hash, const QualifierUndo& undo);
+    bool ReadQualifierUndo(const uint256& hash, const std::set<QualifierPair>& expected,
+                           QualifierUndo& undo, bool& found) const;
     bool WriteBlockUndoDepinRestrictions(const uint256& blockhash, const std::vector<CDepinRestrictionUndo>& depinUndoData);
 
     // Read from database functions

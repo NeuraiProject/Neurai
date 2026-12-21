@@ -174,13 +174,13 @@ bool ContextualBothWays(const TxFixture& fixture, unsigned int nullDataOut, std:
     CAssetsCache cacheWithout;
     std::string errorWithout;
     const bool without = ContextualCheckNullAssetTxOut(tx.vout[nullDataOut], &tx, fixture.view,
-                                                       &cacheWithout, errorWithout);
+                                                       &cacheWithout, 0, errorWithout);
 
     fAssetIndex = true;
     CAssetsCache cacheWith;
     std::string errorWith;
     const bool with = ContextualCheckNullAssetTxOut(tx.vout[nullDataOut], &tx, fixture.view,
-                                                    &cacheWith, errorWith);
+                                                    &cacheWith, 0, errorWith);
 
     fAssetIndex = saved;
 

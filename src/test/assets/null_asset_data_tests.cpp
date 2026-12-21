@@ -197,7 +197,7 @@ BOOST_FIXTURE_TEST_SUITE(null_asset_data_contextual_tests, DePINContextualTestin
         cache.mapAssetsAddressAmount[std::make_pair(assetName + OWNER_TAG, ownerChangeAddress)] = OWNER_ASSET_AMOUNT;
 
         std::string error;
-        BOOST_CHECK_MESSAGE(ContextualCheckNullAssetTxOut(tx.vout[1], &tx, coinsView, &cache, error),
+        BOOST_CHECK_MESSAGE(ContextualCheckNullAssetTxOut(tx.vout[1], &tx, coinsView, &cache, 0, error),
                             "DEPIN owner freeze PQ contextual check failed: " + error);
         BOOST_CHECK(error.empty());
         BOOST_CHECK_EQUAL(TxContainsDEPINOwnerTokenTransfer(tx, assetName), true);
@@ -241,7 +241,7 @@ BOOST_FIXTURE_TEST_SUITE(null_asset_data_contextual_tests, DePINContextualTestin
         passets->setNewRestrictedAddressToAdd.insert(CAssetCacheRestrictedAddress(assetName, targetAddress, RestrictedType::FREEZE_ADDRESS));
 
         std::string error;
-        BOOST_CHECK_MESSAGE(ContextualCheckNullAssetTxOut(tx.vout[1], &tx, coinsView, &cache, error),
+        BOOST_CHECK_MESSAGE(ContextualCheckNullAssetTxOut(tx.vout[1], &tx, coinsView, &cache, 0, error),
                             "DEPIN owner unfreeze PQ contextual check failed: " + error);
         BOOST_CHECK(error.empty());
     }
@@ -270,7 +270,7 @@ BOOST_FIXTURE_TEST_SUITE(null_asset_data_contextual_tests, DePINContextualTestin
 
         CAssetsCache cache;
         std::string error;
-        BOOST_CHECK_MESSAGE(ContextualCheckNullAssetTxOut(tx.vout[0], &tx, coinsView, &cache, error),
+        BOOST_CHECK_MESSAGE(ContextualCheckNullAssetTxOut(tx.vout[0], &tx, coinsView, &cache, 0, error),
                             "DEPIN self-revoke PQ contextual check failed: " + error);
         BOOST_CHECK(error.empty());
         BOOST_CHECK_EQUAL(TxContainsDEPINOwnerTokenTransfer(tx, assetName), false);

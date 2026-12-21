@@ -22,6 +22,7 @@ static const char ASSET_ADDRESS_QUANTITY_FLAG = 'B';
 static const char ADDRESS_ASSET_QUANTITY_FLAG = 'C';
 static const char MY_ASSET_FLAG = 'M';
 static const char BLOCK_ASSET_UNDO_DATA = 'U';
+static const char BLOCK_QUALIFIER_UNDO_DATA = 'J';
 static const char BLOCK_DEPIN_RESTRICTION_UNDO_DATA = 'D';
 static const char MEMPOOL_REISSUED_TX = 'Z';
 static const char BEST_BLOCK_FLAG = 'H';
@@ -125,6 +126,31 @@ bool CAssetsDB::ReadBlockUndoAssetData(const uint256 &blockhash, std::vector<std
            return Read(std::make_pair(BLOCK_ASSET_UNDO_DATA, blockhash), assetUndoData);
 
     // If it doesn't exist, we just return true because we don't want to fail just because it didn't exist in the db
+    return true;
+}
+
+bool CAssetsDB::WriteQualifierUndo(const uint256& hash, const QualifierUndo& undo)
+{
+    return Write(std::make_pair(BLOCK_QUALIFIER_UNDO_DATA, hash), undo);
+}
+
+bool CAssetsDB::ReadQualifierUndo(const uint256& hash, const std::set<QualifierPair>& expected,
+                                  QualifierUndo& undo, bool& found) const
+{
+    const auto key = std::make_pair(BLOCK_QUALIFIER_UNDO_DATA, hash);
+    undo.clear();
+    found = Exists(key);
+    if (!found)
+        return true;
+    QualifierUndo rows;
+    if (!Read(key, rows, /*exact=*/true) || rows.size() != expected.size())
+        return false;
+    auto pair = expected.begin();
+    for (const auto& row : rows) {
+        if (row.first != *pair++ || row.second > 1)
+            return false;
+    }
+    undo.swap(rows);
     return true;
 }
 

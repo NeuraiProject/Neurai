@@ -298,6 +298,7 @@ height revalidates the mempool.
 | Poseidon work budget: at most 200,000 permutations per block (20,000 per standard transaction) | — | not scheduled | 10 | 0, `-poseidonworkheight` |
 | Asset payload marker `rvn` → `xna` for new asset outputs; existing `rvn` outputs stay spendable | NIP-040 | not scheduled | 10 | 1, `-nip040height` |
 | DEPIN transfer state (open, close, seal) | — | not scheduled | 10 | 1, `-depinstateheight` |
+| [Qualifier and subqualifier rules](#qualifiers-at-the-positronic-upgrade) | — | not scheduled | 10 | 0, `-qualifierremoveexactheight` |
 | No-RBF sequence rule: every non-coinbase input uses sequence `0xffffffff`, `0xfffffffe` or, in a version 2 or 3 transaction, a BIP 68 relative lock; a value that only signals BIP 125 replaceability makes the transaction invalid (`bad-txns-rbf-sequence`). See [No-RBF sequence rule](#no-rbf-sequence-rule) | — | not scheduled | 10 | 0, `-rbfbanheight` |
 | Consensus cleanup covering block times, legacy signature operations and 64-byte transactions | BIP-54 adaptation | not scheduled | 100,000 | 0, `-consensuscleanupheight` |
 | Block time 60 s → 30 s, subsidy halved with the halving interval doubled to 28,800 blocks (from the 3,000 XNA tranche on, half the reward of the tranche below: 1,000, 500, 250 and 125 XNA), 120-block reorganization limit, block version bit `0x40000000` required from the activation height and refused below it | NIP-028 | not scheduled | 10 | not scheduled, `-blocktimereductionheight` |
@@ -310,6 +311,17 @@ SCRIPT_VERIFY_ZKVERIFY "NIP-018". Profile 03 (C6) is not described in
 covenants.md. -->
 
 ### Asset state fixes
+
+#### Qualifiers at the Positronic upgrade
+
+Upgrade nodes before Positronic. From activation, removing a tag requires a
+direct assignment. Subqualifiers issued before activation remain transferable
+but lose their tagging authority. Their existing tags stop granting membership.
+
+Issuers should review access rules and, where needed, use direct root
+assignments or new subqualifiers issued at or after activation.
+
+#### Other asset state fixes
 
 - **Block validity no longer depends on pending reissues.** "One pending
   reissue per asset" is mempool policy, but block validation consulted the same

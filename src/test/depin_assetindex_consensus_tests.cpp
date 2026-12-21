@@ -169,7 +169,7 @@ Verdict CheckNullData(const FreezeTx& fixture)
     CAssetsCache cache;
     Verdict v;
     v.ok = ContextualCheckNullAssetTxOut(fixture.tx.vout[FreezeTx::kNullDataOut], &fixture.tx,
-                                         fixture.view, &cache, v.error);
+                                         fixture.view, &cache, 0, v.error);
     return v;
 }
 

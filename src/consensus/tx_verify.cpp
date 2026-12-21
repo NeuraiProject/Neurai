@@ -1066,13 +1066,14 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
                                      "bad-tx-null-asset-data-before-restricted-assets-activated");
 
                 if (txout.scriptPubKey.IsNullAssetTxDataScript()) {
-                    if (!ContextualCheckNullAssetTxOut(txout, &tx, inputs, assetCache, strError, myNullAssetData))
+                    if (!ContextualCheckNullAssetTxOut(txout, &tx, inputs, assetCache, nCandidateHeight, strError,
+                                                       myNullAssetData, fUnconfirmedAssets ? &mempool : nullptr))
                         return state.DoS(100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
                 } else if (txout.scriptPubKey.IsNullGlobalRestrictionAssetTxDataScript()) {
                     if (!ContextualCheckGlobalAssetTxOut(txout, assetCache, nCandidateHeight, strError))
                         return state.DoS(100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
                 } else if (txout.scriptPubKey.IsNullAssetVerifierTxDataScript()) {
-                    if (!ContextualCheckVerifierAssetTxOut(txout, assetCache, strError))
+                    if (!ContextualCheckVerifierAssetTxOut(txout, assetCache, nCandidateHeight, strError))
                         return state.DoS(100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
                 } else {
                     return state.DoS(100, false, REJECT_INVALID, "bad-tx-null-asset-data-unknown-type", false, "", tx.GetHash());
@@ -1086,7 +1087,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             if (!TransferAssetFromScript(txout.scriptPubKey, transfer, address))
                 return state.DoS(100, false, REJECT_INVALID, "bad-tx-asset-transfer-bad-deserialize", false, "", tx.GetHash());
 
-            if (!ContextualCheckTransferAsset(assetCache, transfer, address, strError))
+            if (!ContextualCheckTransferAsset(assetCache, transfer, address, nCandidateHeight, strError))
                 return state.DoS(100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
 
             // DEPIN assets: the soulbound rule, decided per asset on the
@@ -1234,7 +1235,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
                 error("%s : Failed to get new asset from transaction: %s", __func__, tx.GetHash().GetHex());
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-reissue-serialzation-failed", false, "", tx.GetHash());
             }
-            if (!ContextualCheckReissueAsset(assetCache, reissue_asset, strError, tx))
+            if (!ContextualCheckReissueAsset(assetCache, reissue_asset, strError, tx, nCandidateHeight))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-reissue-contextual-" + strError, false, "", tx.GetHash());
         } else if (tx.IsNewUniqueAsset()) {
             if (!ContextualCheckUniqueAssetTx(assetCache, strError, tx))
@@ -1282,7 +1283,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-restricted-verifier-search-" + strError, false, "", tx.GetHash());
 
             // Check the verifier string against the destination address
-            if (!ContextualCheckVerifierString(assetCache, verifier.verifier_string, strAddress, strError))
+            if (!ContextualCheckVerifierString(assetCache, nCandidateHeight, verifier.verifier_string, strAddress, strError))
                 return state.DoS(100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
 
         } else {

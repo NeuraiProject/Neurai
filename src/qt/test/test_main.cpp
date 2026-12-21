@@ -125,7 +125,7 @@ int main(int argc, char *argv[])
     if (positronicOnly) {
         Q_INIT_RESOURCE(neurai);
         WalletTests wallet;
-        fInvalid = QTest::qExec(&wallet, QStringList{"test_neurai-qt", "positronicWalletSetup"}) != 0;
+        fInvalid = QTest::qExec(&wallet, QStringList{"test_neurai-qt", "positronicWalletSetup", "qualifierPreflight"}) != 0;
     } else {
         SilentPaymentTests test6;
         if (QTest::qExec(&test6) != 0) fInvalid = true;

@@ -45,7 +45,17 @@ class AssetStateRecoveryTest(NeuraiTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
         self.num_nodes = 2
-        self.extra_args = [['-assetindex']] * self.num_nodes
+
+    def add_options(self, parser):
+        parser.add_option("--legacy-qualifier", action="store_true", default=False,
+                          help="Exercise pre-activation root undo during partial flush recovery")
+
+    def setup_network(self):
+        args = ['-assetindex']
+        if self.options.legacy_qualifier:
+            args.append('-qualifierremoveexactheight=1000')
+        self.extra_args = [args[:] for _ in range(self.num_nodes)]
+        super().setup_network()
 
     # ----------------------------------------------------------------- helpers
     def verifier_of(self, node, asset):

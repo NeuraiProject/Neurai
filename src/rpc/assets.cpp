@@ -2189,7 +2189,9 @@ UniValue removetagfromaddress(const JSONRPCRequest& request)
         throw std::runtime_error(
                 "removetagfromaddress tag_name to_address (change_address) (asset_data)\n"
                 + RestrictedActivationWarning() +
-                "\nRemove a tag from a address\n"
+                "\nRemove a directly assigned tag. Wallet and relay policy require an exact assignment immediately.\n"
+                "At activation blocks also require an exact assignment and reject changes to pre-activation children.\n"
+                "Removing a root leaves eligibility from qualifying children intact.\n"
 
                 "\nArguments:\n"
                 "1. \"tag_name\"            (string, required) the name of the tag you are removing from the address\n"
@@ -2328,7 +2330,7 @@ UniValue listtagsforaddress(const JSONRPCRequest &request)
         throw std::runtime_error(
                 "listtagsforaddress address\n"
                 + RestrictedActivationWarning() +
-                "\nList all tags assigned to an address\n"
+                "\nList direct assignments, including retired subqualifiers. Use checkaddresstag for current eligibility.\n"
 
                 "\nArguments:\n"
                 "1. \"address\"          (string, required) the address to list tags for\n"
@@ -2375,7 +2377,7 @@ UniValue listaddressesfortag(const JSONRPCRequest& request)
         throw std::runtime_error(
                 "listaddressesfortag tag_name\n"
                 + RestrictedActivationWarning() +
-                "\nList all addresses that have been assigned a given tag\n"
+                "\nList addresses with this exact stored assignment, including retired subqualifiers. Requires -assetindex.\n"
 
                 "\nArguments:\n"
                 "1. \"tag_name\"          (string, required) the tag asset name to search for\n"
@@ -2541,11 +2543,13 @@ UniValue getverifierstring(const JSONRPCRequest& request)
 
 UniValue checkaddresstag(const JSONRPCRequest& request)
 {
+    LOCK(cs_main);
     if (request.fHelp || !AreRestrictedAssetsDeployed() || request.params.size() != 2)
         throw std::runtime_error(
                 "checkaddresstag address tag_name\n"
                 + RestrictedActivationWarning() +
-                "\nChecks to see if an address has the given tag\n"
+                "\nCheck effective eligibility at the active tip. A qualifying child also grants its root.\n"
+                "After activation, children issued before the cutoff grant no permissions. The listing RPCs show stored assignments.\n"
 
                 "\nArguments:\n"
                 "1. \"address\"          (string, required) the XNA address to search\n"
@@ -2577,7 +2581,7 @@ UniValue checkaddresstag(const JSONRPCRequest& request)
     if (!IsValidDestination(dest))
         throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Not valid XNA address: ") + address);
 
-    return passets->CheckForAddressQualifier(qualifier_name, address);
+    return passets->CheckForAddressQualifier(qualifier_name, address, chainActive.Height());
 }
 
 UniValue checkaddressrestriction(const JSONRPCRequest& request)

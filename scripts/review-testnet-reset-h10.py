@@ -246,7 +246,7 @@ def main():
             'zk_verify', 'zk_public_tree', 'zk_portable_tree', 'poseidon_work',
             'authscript_budget', 'asset_message', 'input_field', 'authscript_tree',
             'merkle_poseidon', 'asset_auth', 'asset_marker', 'depin_transfer_state',
-            'no_rbf', 'block_time_reduction',
+            'no_rbf', 'block_time_reduction', 'qualifier_remove_exact',
         ), H)
         expected['consensus_cleanup'] = 100000
         # Only builds with Seldon expose this rule. Testnet has no height for it yet.

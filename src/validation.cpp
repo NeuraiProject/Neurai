@@ -869,6 +869,9 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
                 return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                              FormatStateMessage(state));
 
+            if (passets && !HasOnlyExactQualifierRemovals(tx, *passets, nSpendHeight))
+                return state.Invalid(false, REJECT_NONSTANDARD, "nonstandard-inherited-qualifier-removal");
+
             BuildDepinTxContext(tx, view, GetCurrentAssetCache(), mapDepinCtx);
             GetDepinStateOperations(tx, setDepinStateOps);
             GetDepinOwnerAddressOperations(tx, setDepinOwnerOps);
@@ -2606,6 +2609,7 @@ enum DisconnectResult
 {
     DISCONNECT_OK,      // All good.
     DISCONNECT_UNCLEAN, // Rolled back, but UTXO set was inconsistent with block.
+    DISCONNECT_LEGACY_AMBIGUOUS, // No saved exact tag bit. Nothing was changed.
     DISCONNECT_FAILED   // Something else went wrong.
 };
 
@@ -2662,11 +2666,27 @@ int ApplyTxInUndo(Coin&& undo, CCoinsViewCache& view, const COutPoint& out, CAss
     return fClean ? DISCONNECT_OK : DISCONNECT_UNCLEAN;
 }
 
-/** Undo the effects of this block (with given index) on the UTXO set represented by coins.
- *  When FAILED is returned, view is left in an indeterminate state.
- *  updateSpentIndex erases the block's spent index entries. Only DisconnectTip sets it:
- *  VerifyDB works on a scratch view, and ReplayBlocks must not erase entries that the
- *  new branch already rewrote before the interrupted flush. */
+// Below the cutoff a root removal may have been authorized by a child
+// alone. Only those commands need an explicit prior bit for disconnection.
+static std::set<QualifierPair> LegacyRootRemovals(const CBlock& block, int height)
+{
+    std::set<QualifierPair> pairs;
+    if (!GetParams().GetConsensus().IsQualifierRemoveExactActive(height)) {
+        for (const auto& tx : block.vtx) {
+            for (const auto& out : tx->vout) {
+                if (!out.scriptPubKey.IsNullAssetTxDataScript())
+                    continue;
+                CNullAssetTxData data;
+                std::string address;
+                if (AssetNullDataFromScript(out.scriptPubKey, data, address) && !data.flag &&
+                    IsAssetNameAQualifier(data.asset_name, true))
+                    pairs.emplace(data.asset_name, address);
+            }
+        }
+    }
+    return pairs;
+}
+
 /** The (DEPIN asset, address) pairs whose restriction state a transaction
  *  changes: owner freezes and unfreezes, and holder self-revocations. */
 static void GetDepinRestrictionPairs(const CTransaction& tx, std::set<std::pair<std::string, std::string>>& setPairs)
@@ -2760,6 +2780,11 @@ CIndexedOutput::CIndexedOutput(const CTxOut& out, int creationHeight) : amount(o
     amount = quantity;
 }
 
+/** Undo the effects of this block (with given index) on the UTXO set represented by coins.
+ *  When FAILED is returned, view is left in an indeterminate state.
+ *  updateSpentIndex erases the block's spent index entries. Only DisconnectTip sets it:
+ *  VerifyDB works on a scratch view, and ReplayBlocks must not erase entries that the
+ *  new branch already rewrote before the interrupted flush. */
 static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* pindex, CCoinsViewCache& view, CAssetsCache* assetsCache = nullptr, bool ignoreAddressIndex = false, bool databaseMessaging = true, bool updateSpentIndex = false)
 {
     // Undo the block under the activation context it was connected with, so
@@ -2791,6 +2816,26 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
     }
 
     /** XNA START */
+    std::set<QualifierPair> legacyRemovals;
+    QualifierUndo qualifierUndo;
+    bool haveQualifierUndo = false;
+    const auto qualifierFailure = [&](const std::string& reason) {
+        error("DisconnectBlock(): %s for block %s. Rebuild with %s", reason,
+              block.GetHash().ToString(), fPruneMode ? "-reindex" : "-reindex-chainstate");
+        return DISCONNECT_FAILED;
+    };
+    if (assetsCache && (assetsCache->nStateDatabases & ASSET_STATE_DB_RESTRICTED)) {
+        legacyRemovals = LegacyRootRemovals(block, pindex->nHeight);
+        if (!legacyRemovals.empty()) {
+            try {
+                if (!passetsdb || !passetsdb->ReadQualifierUndo(block.GetHash(), legacyRemovals, qualifierUndo, haveQualifierUndo))
+                    return qualifierFailure("Invalid qualifier undo record");
+            } catch (const dbwrapper_error& e) {
+                return qualifierFailure(e.what());
+            }
+        }
+    }
+
     // DEPIN: the restriction state each changed (asset, address) had before the
     // block, checked before anything is undone. Without a record that lists
     // exactly the block's pairs the state cannot be rebuilt: fail rather than
@@ -2827,8 +2872,44 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
     std::vector<std::pair<CAddressUnspentKey, CAddressUnspentValue> > addressUnspentIndex;
     std::vector<std::pair<CSpentIndexKey, CSpentIndexValue> > spentIndex;
 
-    // undo transactions in reverse order
+    // Reuse the scratch cache for the only legacy case that needs inference.
+    // Reverse the block's child changes here, before touching coins, indexes
+    // or wallet messages. A child in the parent makes the exact bit unknowable.
     CAssetsCache tempCache(*assetsCache);
+    if (!haveQualifierUndo && !legacyRemovals.empty()) {
+        if (!prestricteddb || !passets)
+            return qualifierFailure("Missing parent qualifier view");
+        try {
+            for (auto tx = block.vtx.rbegin(); tx != block.vtx.rend(); ++tx) {
+                for (const auto& out : (*tx)->vout) {
+                    if (!out.scriptPubKey.IsNullAssetTxDataScript())
+                        continue;
+                    CNullAssetTxData data;
+                    std::string address;
+                    if (!AssetNullDataFromScript(out.scriptPubKey, data, address))
+                        return qualifierFailure("Unreadable qualifier command");
+                    if (IsAssetNameASubQualifier(data.asset_name) &&
+                        !tempCache.RemoveQualifierAddress(data.asset_name, address,
+                            data.flag ? QualifierType::ADD_QUALIFIER : QualifierType::REMOVE_QUALIFIER))
+                        return qualifierFailure("Cannot restore parent subqualifiers");
+                }
+            }
+            for (const auto& pair : legacyRemovals) {
+                if (tempCache.HasQualifierChild(pair.first, pair.second, pindex->nHeight)) {
+                    LogPrintf("Ambiguous legacy qualifier removal for block %s at height %d. "
+                              "Rebuild with %s before disconnecting this block.\n",
+                              block.GetHash().ToString(), pindex->nHeight,
+                              fPruneMode ? "-reindex" : "-reindex-chainstate");
+                    return DISCONNECT_LEGACY_AMBIGUOUS;
+                }
+                qualifierUndo.emplace_back(pair, 1);
+            }
+        } catch (const dbwrapper_error& e) {
+            return qualifierFailure(e.what());
+        }
+    }
+
+    // Undo transactions in reverse order.
     for (int i = block.vtx.size() - 1; i >= 0; i--) {
         const CTransaction &tx = *(block.vtx[i]);
         uint256 hash = tx.GetHash();
@@ -3074,6 +3155,8 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
 
                             // Handle adding qualifiers to addresses
                             if (type == AssetType::QUALIFIER || type == AssetType::SUB_QUALIFIER) {
+                                if (!data.flag && legacyRemovals.count({data.asset_name, address}))
+                                    continue; // Restore this pair once after reversing all child changes.
                                 if (!assetsCache->RemoveQualifierAddress(data.asset_name, address, data.flag ? QualifierType::ADD_QUALIFIER : QualifierType::REMOVE_QUALIFIER)) {
                                     error("%s : Failed to remove qualifier from address, Qualifier : %s, Flag Removing : %d, Address : %s",
                                           __func__, data.asset_name, data.flag, address);
@@ -3156,6 +3239,12 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
 
 
     /** XNA START */
+    for (const auto& row : qualifierUndo) {
+        if (!assetsCache->RemoveQualifierAddress(row.first.first, row.first.second,
+                row.second ? QualifierType::REMOVE_QUALIFIER : QualifierType::ADD_QUALIFIER))
+            return qualifierFailure("Cannot restore qualifier assignment");
+    }
+
     // DEPIN: restore the recorded state. Reversing each operation instead would
     // bring back restrictions the pair never had, since an owner unfreeze
     // clears both kinds.
@@ -3553,6 +3642,13 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     // it. This is the state before the block in every caller, including
     // VerifyDB, whose cache already holds the blocks it disconnected.
     // DisconnectBlock restores exactly this state.
+    QualifierUndo qualifierUndo;
+    if (assetsCache && !fJustCheck && !ignoreAddressIndex) {
+        // VerifyDB reconnects into a scratch view with ignoreAddressIndex.
+        for (const auto& pair : LegacyRootRemovals(block, pindex->nHeight))
+            qualifierUndo.emplace_back(pair, assetsCache->CheckForAddressExactQualifier(pair.first, pair.second));
+    }
+
     std::vector<CDepinRestrictionUndo> vDepinRestrictionUndo;
     if (assetsCache) {
         std::set<std::pair<std::string, std::string>> setDepinPairs;
@@ -3905,6 +4001,8 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         if (!passetsdb->WriteBlockUndoAssetData(block.GetHash(), vUndoAssetData))
             return AbortNode(state, "Failed to write asset undo data");
     }
+    if (!qualifierUndo.empty() && !passetsdb->WriteQualifierUndo(block.GetHash(), qualifierUndo))
+        return AbortNode(state, "Failed to write qualifier undo data");
     if (!vDepinRestrictionUndo.empty()) {
         if (!passetsdb->WriteBlockUndoDepinRestrictions(block.GetHash(), vDepinRestrictionUndo))
             return AbortNode(state, "Failed to write DEPIN restriction undo data");
@@ -4419,7 +4517,12 @@ bool static DisconnectTip(CValidationState& state, const CChainParams& chainpara
         CAssetsCache assetCache;
 
         assert(view.GetBestBlock() == pindexDelete->GetBlockHash());
-        if (DisconnectBlock(block, pindexDelete, view, &assetCache, /*ignoreAddressIndex=*/false, /*databaseMessaging=*/true, /*updateSpentIndex=*/true) != DISCONNECT_OK)
+        const auto result = DisconnectBlock(block, pindexDelete, view, &assetCache, /*ignoreAddressIndex=*/false,
+                                            /*databaseMessaging=*/true, /*updateSpentIndex=*/true);
+        if (result == DISCONNECT_LEGACY_AMBIGUOUS)
+            return state.Error(strprintf("Ambiguous legacy qualifier removal for block %s. Rebuild with %s",
+                                         pindexDelete->GetBlockHash().ToString(), fPruneMode ? "-reindex" : "-reindex-chainstate"));
+        if (result != DISCONNECT_OK)
             return error("DisconnectTip(): DisconnectBlock %s failed", pindexDelete->GetBlockHash().ToString());
         // A registration that leaves the active chain changes the PQ directory
         depinMembershipChanged = DepinMembershipAffected(assetCache) ||
@@ -6719,7 +6822,7 @@ CVerifyDB::~CVerifyDB()
     uiInterface.ShowProgress("", 100, false);
 }
 
-bool CVerifyDB::VerifyDB(const CChainParams& chainparams, CCoinsView *coinsview, int nCheckLevel, int nCheckDepth)
+bool CVerifyDB::VerifyDB(const CChainParams& chainparams, CCoinsView *coinsview, int nCheckLevel, int nCheckDepth, bool startup)
 {
     LOCK(cs_main);
     if (chainActive.Tip() == nullptr || chainActive.Tip()->pprev == nullptr)
@@ -6782,6 +6885,14 @@ bool CVerifyDB::VerifyDB(const CChainParams& chainparams, CCoinsView *coinsview,
         if (nCheckLevel >= 3 && pindex == pindexState && (coins.DynamicMemoryUsage() + pcoinsTip->DynamicMemoryUsage()) <= nCoinCacheUsage) {
             assert(coins.GetBestBlock() == pindex->GetBlockHash());
             DisconnectResult res = DisconnectBlock(block, pindex, coins, &assetCache, true, false);
+            if (res == DISCONNECT_LEGACY_AMBIGUOUS) {
+                if (!startup)
+                    return false;
+                // Keep checking older block and undo data at levels 0-2.
+                // Level 4 reconnects only the blocks we actually disconnected.
+                LogPrintf("VerifyDB(): limiting startup disconnect checks at height %d (missing legacy qualifier history)\n", pindex->nHeight);
+                continue;
+            }
             if (res == DISCONNECT_FAILED) {
                 return error("VerifyDB(): *** irrecoverable inconsistency in block data at %d, hash=%s", pindex->nHeight, pindex->GetBlockHash().ToString());
             }
@@ -6910,8 +7021,10 @@ bool ReplayBlocks(const CChainParams& params, CCoinsView* view)
             LogPrintf("Rolling back %s (%i)\n", pindexOld->GetBlockHash().ToString(), pindexOld->nHeight);
             // The asset changes of the disconnection are dropped with this cache
             CAssetsCache assetsCacheDiscarded;
+            // Coin replay discards asset changes. Restricted state is recovered separately.
+            assetsCacheDiscarded.nStateDatabases = ASSET_STATE_DB_ASSETS;
             DisconnectResult res = DisconnectBlock(block, pindexOld, cache, &assetsCacheDiscarded);
-            if (res == DISCONNECT_FAILED) {
+            if (res != DISCONNECT_OK && res != DISCONNECT_UNCLEAN) {
                 return error("RollbackBlock(): DisconnectBlock failed at %d, hash=%s", pindexOld->nHeight, pindexOld->GetBlockHash().ToString());
             }
             // If DISCONNECT_UNCLEAN is returned, it means a non-existing UTXO was deleted, or an existing UTXO was
@@ -7079,7 +7192,8 @@ bool AssetStateStepBack(const CBlockIndex* pindex, unsigned int nDatabase, const
 
     CAssetsCache cache;
     cache.nStateDatabases = nDatabase;
-    if (DisconnectBlock(block, pindex, viewScratch, &cache, /*ignoreAddressIndex=*/true, /*databaseMessaging=*/false) == DISCONNECT_FAILED) {
+    const auto result = DisconnectBlock(block, pindex, viewScratch, &cache, /*ignoreAddressIndex=*/true, /*databaseMessaging=*/false);
+    if (result != DISCONNECT_OK && result != DISCONNECT_UNCLEAN) {
         strError = strprintf("failed to undo block %s (height %d)", pindex->GetBlockHash().ToString(), pindex->nHeight);
         return false;
     }

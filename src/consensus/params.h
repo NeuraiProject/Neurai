@@ -277,6 +277,10 @@ struct Params {
      *  -consensuscleanupheight), POSITRONIC_HEIGHT on mainnet. */
     int nConsensusCleanupHeight{std::numeric_limits<int>::max()};
     bool IsConsensusCleanupActive(int nHeight) const { return IsHeightActive(nHeight, nConsensusCleanupHeight); }
+
+    // Exact root removals and the issuance cutoff for subqualifier authority share one boundary.
+    int nQualifierRemoveExactHeight{NO_ACTIVATION_HEIGHT};
+    bool IsQualifierRemoveExactActive(int nHeight) const { return IsHeightActive(nHeight, nQualifierRemoveExactHeight); }
     /** Enable the height-based shortcut in AreAssetsDeployed()/IsRip5Active()
      *  (assets/RIP5 active once the tip reaches nAssetActivationHeight /
      *  nMessagingActivationBlock). This is meant for fresh test networks. On
@@ -412,6 +416,7 @@ inline constexpr PositronicRule POSITRONIC_RULES[] = {
     {"asset_marker", &Params::nAssetMarkerNip040Height},          // NIP-040: rvn->xna marker migration
     {"depin_transfer_state", &Params::nDepinTransferStateHeight}, // DEPIN transfer state (OPEN/CLOSE/SEAL)
     {"no_rbf", &Params::nNoRbfHeight},                            // no-RBF sequence rule
+    {"qualifier_remove_exact", &Params::nQualifierRemoveExactHeight},
     {"consensus_cleanup", &Params::nConsensusCleanupHeight},      // BIP-54 port: block time, legacy sigops, 64-byte transactions
 #ifdef ENABLE_SELDON
     {"seldon_v1", &Params::nSeldonHeight},
