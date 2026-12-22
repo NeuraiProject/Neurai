@@ -31,6 +31,12 @@ class Bip44Test(NeuraiTestFramework):
 
     def run_test(self):
         nodes = self.nodes
+        self.stop_node(5)
+        for _ in range(2):
+            self.assert_start_raises_init_error(
+                5, ["-wallet=invalid.dat", "-bip44=1", "-mnemonic=invalid words"],
+                "Invalid mnemonic. Check the recovery words and checksum.")
+        self.start_node(5, self.extra_args[5])
 
         # BIP39 list should contain 2048 words
         assert_equal(len(bip39_english), 2048)
@@ -56,8 +62,8 @@ class Bip44Test(NeuraiTestFramework):
         assert_does_not_contain(str(nodes[3].getmywords()), 'passphrase') # Passphrase does not exist
 
         # Nodes 4 & 5 are not BIP44 and should not have 12-words or passphrase
-        assert_raises_rpc_error(-4, "Wallet doesn't have 12 words.", nodes[4].getmywords)
-        assert_raises_rpc_error(-4, "Wallet doesn't have 12 words.", nodes[5].getmywords)
+        assert_raises_rpc_error(-4, "This wallet does not have mnemonic recovery words.", nodes[4].getmywords)
+        assert_raises_rpc_error(-4, "This wallet does not have mnemonic recovery words.", nodes[5].getmywords)
 
         # Cannot change from a non-BIP44 to a BIP44 wallet
         self.log.info("Testing that BIP-44 wallets are intransigent")
@@ -65,8 +71,8 @@ class Bip44Test(NeuraiTestFramework):
         self.stop_node(5)
         self.start_node(4, extra_args=['-bip44=1', '-mnemonicpassphrase=test4'])
         self.start_node(5, extra_args=['-bip44=1', '-mnemonic=' + MNEMONIC_0, '-mnemonicpassphrase=' + MNEMONIC_PASS_0])
-        assert_raises_rpc_error(-4, "Wallet doesn't have 12 words.", nodes[4].getmywords)
-        assert_raises_rpc_error(-4, "Wallet doesn't have 12 words.", nodes[5].getmywords)
+        assert_raises_rpc_error(-4, "This wallet does not have mnemonic recovery words.", nodes[4].getmywords)
+        assert_raises_rpc_error(-4, "This wallet does not have mnemonic recovery words.", nodes[5].getmywords)
 
         # Try to add a passphrase to an existing bip44 wallet (should not add passphrase)
         self.stop_node(3)

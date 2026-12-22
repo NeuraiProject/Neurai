@@ -1390,7 +1390,7 @@ void CHDChain::SetSeedFromSeedId()
 
 bool CHDChain::SetMnemonic(const SecureString& ssMnemonic, const SecureString& ssMnemonicPassphrase, SecureVector& vchSeed)
 {
-    SecureString ssMnemonicTmp = ssMnemonic;
+    SecureString ssMnemonicTmp = CMnemonic::NormalizeWords(ssMnemonic);
 
     // can't (re)set mnemonic if seed was already set
     if (!IsNull())
@@ -1403,7 +1403,7 @@ bool CHDChain::SetMnemonic(const SecureString& ssMnemonic, const SecureString& s
     }
     // NOTE: default mnemonic passphrase is an empty string
     if (!CMnemonic::Check(ssMnemonicTmp)) {
-        throw std::runtime_error("Invalid mnemonic. Check the word list and checksum.");
+        return false;
     }
 
     CMnemonic::ToSeed(ssMnemonicTmp, ssMnemonicPassphrase, vchSeed);

@@ -51,7 +51,7 @@ RUN apt-get install -y \
 
 WORKDIR /root
 
-RUN git clone --branch DePIN-Test --single-branch https://github.com/NeuraiProject/Neurai.git
+RUN git clone --branch positronic-upgrade-v1 --single-branch https://github.com/NeuraiProject/Neurai.git
 
 WORKDIR /root/Neurai/depends
 

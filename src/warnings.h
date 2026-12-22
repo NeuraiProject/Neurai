@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string>
 
+bool SetNewerPeerProtocolWarning(bool active);
 void SetMiscWarning(const std::string& strWarning);
 void SetfLargeWorkForkFound(bool flag);
 bool GetfLargeWorkForkFound();

@@ -12,6 +12,16 @@
 
 CCriticalSection cs_warnings;
 std::string strMiscWarning;
+static bool newerPeerProtocol = false;
+
+bool SetNewerPeerProtocolWarning(bool active)
+{
+    LOCK(cs_warnings);
+    if (newerPeerProtocol == active) return false;
+    newerPeerProtocol = active;
+    return true;
+}
+
 bool fLargeWorkForkFound = false;
 bool fLargeWorkInvalidChainFound = false;
 
@@ -55,6 +65,13 @@ std::string GetWarnings(const std::string& strFor)
 
     if (gArgs.GetBoolArg("-testsafemode", DEFAULT_TESTSAFEMODE))
         strStatusBar = strRPC = strGUI = "testsafemode enabled";
+
+    // A peer version is self-reported. Never use it to enter RPC safe mode.
+    if (newerPeerProtocol) {
+        strStatusBar = "Most outbound peers advertise a newer protocol. Check for a Neurai update.";
+        strGUI += (strGUI.empty() ? "" : uiAlertSeperator) +
+            _("Most outbound peers advertise a newer protocol. Check for a Neurai update.");
+    }
 
     // Misc warnings like out of disk space and clock is wrong
     if (strMiscWarning != "")

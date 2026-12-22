@@ -13,6 +13,7 @@
 #include <amount.h>
 #include <base58.h>
 #include <chainparams.h>
+#include <txmempool.h>
 
 #include "LibBoolEE.h"
 
@@ -251,6 +252,22 @@ BOOST_FIXTURE_TEST_SUITE(asset_tests, BasicTestingSetup)
         SelectParams(CBaseChainParams::REGTEST);
         BOOST_CHECK(IsAssetNameValid("&DEPINASSET", type));
         BOOST_CHECK(type == AssetType::DEPIN);
+    }
+
+    BOOST_AUTO_TEST_CASE(coin_uses_its_creation_context)
+    {
+        SelectParams(CBaseChainParams::MAIN);
+        UpdateUnifiedForkHeight(500);
+        const Coin before(CTxOut(), 499, false), after(CTxOut(), 500, false);
+        const Coin pending(CTxOut(), MEMPOOL_HEIGHT, false);
+        for (bool candidate : {false, true}) {
+            CStrictAuthScriptContext scope(candidate);
+            BOOST_CHECK(!before.StrictAssetContext());
+            BOOST_CHECK(after.StrictAssetContext());
+            BOOST_CHECK_EQUAL(pending.StrictAssetContext(), candidate);
+            BOOST_CHECK_EQUAL(IsStrictAuthScriptActiveInContext(), candidate);
+        }
+        SelectParams(CBaseChainParams::MAIN);
     }
 
     BOOST_AUTO_TEST_CASE(transfer_asset_coin_test)

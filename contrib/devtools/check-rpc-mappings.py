@@ -6,21 +6,10 @@
 """Check RPC argument consistency."""
 
 from collections import defaultdict
-import os
+from pathlib import Path
 import re
 import sys
 
-# Source files (relative to root) to scan for dispatch tables
-SOURCES = [
-    "src/rpc/server.cpp",
-    "src/rpc/blockchain.cpp",
-    "src/rpc/privacypool.cpp",
-    "src/rpc/mining.cpp",
-    "src/rpc/misc.cpp",
-    "src/rpc/net.cpp",
-    "src/rpc/rawtransaction.cpp",
-    "src/wallet/rpcwallet.cpp",
-]
 # Source file (relative to root) containing conversion mapping
 SOURCE_CLIENT = 'src/rpc/client.cpp'
 # Argument names that should be ignored in consistency checks
@@ -48,9 +37,9 @@ def process_commands(fname):
     in_rpcs = False
     with open(fname, "r") as f:
         for line in f:
-            line = line.rstrip()
+            line = line.split("//", 1)[0].strip()
             if not in_rpcs:
-                if re.match("static const CRPCCommand .*\[\] =", line):
+                if re.match(r"static const CRPCCommand \w+\[\]\s*=", line):
                     in_rpcs = True
             else:
                 if line.startswith('};'):
@@ -65,7 +54,7 @@ def process_commands(fname):
                     else:
                         args = []
                     cmds.append(RPCCommand(name, args))
-    assert not in_rpcs and cmds, "Something went wrong with parsing the C++ file: update the regexps"
+    assert not in_rpcs, "Something went wrong with parsing the C++ file: update the regexps"
     return cmds
 
 def process_mapping(fname):
@@ -74,7 +63,7 @@ def process_mapping(fname):
     in_rpcs = False
     with open(fname, "r") as f:
         for line in f:
-            line = line.rstrip()
+            line = line.split("//", 1)[0].strip()
             if not in_rpcs:
                 if line == 'static const CRPCConvertParam vRPCConvertParams[] =':
                     in_rpcs = True
@@ -92,12 +81,15 @@ def process_mapping(fname):
     return cmds
 
 def main():
-    root = sys.argv[1]
+    root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2]
 
     # Get all commands from dispatch tables
     cmds = []
-    for fname in SOURCES:
-        cmds += process_commands(os.path.join(root, fname))
+    for folder in ("rpc", "wallet"):
+        for fname in sorted((root / "src" / folder).glob("*.cpp")):
+            cmds += process_commands(fname)
+    if not cmds:
+        sys.exit("No RPC dispatch tables found")
 
     cmds_by_name = {}
     for cmd in cmds:
@@ -105,13 +97,17 @@ def main():
 
     # Get current convert mapping for client
     client = SOURCE_CLIENT
-    mapping = set(process_mapping(os.path.join(root, client)))
+    mapping = set(process_mapping(root / client))
 
     print('* Checking consistency between dispatch tables and vRPCConvertParams')
 
     # Check mapping consistency
     errors = 0
-    for (cmdname, argidx, argname) in mapping:
+    for (cmdname, argidx, argname) in sorted(mapping):
+        if cmdname not in cmds_by_name:
+            print("ERROR: %s is missing from dispatch tables" % cmdname, file=sys.stderr)
+            errors += 1
+            continue
         try:
             rargnames = cmds_by_name[cmdname].args[argidx].names
         except IndexError:

@@ -169,6 +169,7 @@ void ModalOverlay::showHide(bool hide, bool userRequested)
     animation->setStartValue(QPoint(0, hide ? 0 : this->height()));
     animation->setEndValue(QPoint(0, hide ? this->height() : 0));
     animation->setEasingCurve(QEasingCurve::OutQuad);
+    if (hide) connect(animation, &QAbstractAnimation::finished, this, [this] { if (!layerIsVisible) setVisible(false); });
     animation->start(QAbstractAnimation::DeleteWhenStopped);
     layerIsVisible = !hide;
 }

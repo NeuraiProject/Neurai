@@ -11,6 +11,7 @@
 #include "addressbookpage.h"
 #include "askpassphrasedialog.h"
 #include "neuraigui.h"
+#include "mnemonicdialog.h"
 #include "clientmodel.h"
 #include "guiutil.h"
 #include "optionsmodel.h"
@@ -450,27 +451,16 @@ void WalletView::unlockWallet()
 }
 void WalletView::getMyWords()
 {
-    // Create the box and set the default text.
-    QMessageBox box;
-    box.setWindowTitle(tr("Recovery information. (Will close after 5 min)"));
-    box.setText(tr("No words available."));
-    box.setStandardButtons(QMessageBox::Close);
-    box.button(QMessageBox::Close)->animateClick(); // Qt6: msec param removed
-
-    // Check for HD-wallet and set text if not HD-wallet.
-    if(!walletModel->hd44Enabled())
-        box.setText(tr("This wallet is not a HD wallet, words not supported."));
-
-    // Unlock wallet requested by wallet model
-    WalletView::unlockWallet();
-
-    // Make sure wallet is unlocked before trying to fetch the words.
-    // When unlocked, set the text to 12words and passphrase.
-    if (walletModel->getEncryptionStatus() != WalletModel::Locked)
-        box.setText(walletModel->getMyWords());
-
-    // Show the box
-    box.exec();
+    if (!walletModel) return;
+    if (walletModel->hd44Enabled()) {
+        // The password dialog runs its own event loop. Finish unlocking
+        // before starting the display timer, and never show a cancelled request.
+        auto unlock = walletModel->requestUnlock();
+        if (!unlock.isValid()) return;
+        MnemonicDialog::showRecoveryInformation(this, walletModel->getMyWords());
+        return;
+    }
+    MnemonicDialog::showRecoveryInformation(this, walletModel->getMyWords());
 }
 
 void WalletView::usedSendingAddresses()

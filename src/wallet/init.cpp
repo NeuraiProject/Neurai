@@ -31,8 +31,8 @@ std::string GetWalletHelpString(bool showDebug)
                                                                   "mining) are refused until the network activates them. In the GUI, the "
                                                                   "first-run wallet dialog offers the three types, preset to this value"),
                                                                   WalletAddressTypeName(DEFAULT_WALLET_ADDRESS_TYPE)));
-    strUsage += HelpMessageOpt("-bip44=<n>", strprintf(_("Sets the wallet to use/not use bip44 12-words, non-bip44=0 or bip44=1 (default: 1). "
-                                                                 "Note: By default 12-words will automatically be generated for you (random word selection). See -mnemonic and -mnemonicpassphrase "
+    strUsage += HelpMessageOpt("-bip44=<n>", strprintf(_("Use BIP44 recovery words, non-bip44=0 or bip44=1 (default: 1). "
+                                                                 "By default recovery words will automatically be generated for you (random word selection). See -mnemonic and -mnemonicpassphrase "
                                                                  "below to create a wallet using a specific word list (use an existing bip-44 wallet word-list), or use the RPC/CLI getmywords or "
                                                                  "dumpwallet to retrieve the auto-generated word-list. This flag is ignored if there is already an existing non-bip44 wallet. "
                                                                  "-bip44=0 is incompatible with -addresstype=pq and -addresstype=ecdsa: their keys derive from the BIP44 mnemonic seed.")));
@@ -45,8 +45,8 @@ std::string GetWalletHelpString(bool showDebug)
     strUsage += HelpMessageOpt("-keypool=<n>", strprintf(_("Set key pool size to <n> (default: %u)"), DEFAULT_KEYPOOL_SIZE));
     strUsage += HelpMessageOpt("-mintxfee=<amt>", strprintf(_("Fees (in %s/kB) smaller than this are considered zero fee for transaction creation (default: %s)"), CURRENCY_UNIT, FormatMoney(DEFAULT_TRANSACTION_MINFEE)));
     strUsage += HelpMessageOpt("-mixsilentpayments", strprintf(_("Let automatic coin selection combine received silent payments with each other or with other coins when nothing covers an amount on its own; spending them together links them on the blockchain (default: %u)"), DEFAULT_MIX_SILENT_PAYMENTS));
-    strUsage += HelpMessageOpt("-mnemonic=<word-list>", strprintf(_("A space separated list of 12-words used to import a bip44 wallet")));
-    strUsage += HelpMessageOpt("-mnemonicpassphrase=<passphrase>", strprintf(_("Passphrase securing your 12-word mnemonic word-list")));
+    strUsage += HelpMessageOpt("-mnemonic=<word-list>", strprintf(_("Space-separated recovery words for importing a BIP44 wallet")));
+    strUsage += HelpMessageOpt("-mnemonicpassphrase=<passphrase>", strprintf(_("Passphrase securing your recovery words")));
     strUsage += HelpMessageOpt("-paytxfee=<amt>", strprintf(_("Fee (in %s/kB) to add to transactions you send (default: %s)"), CURRENCY_UNIT, FormatMoney(payTxFee.GetFeePerK())));
     strUsage += HelpMessageOpt("-rescan", _("Rescan the block chain for missing wallet transactions on startup"));
     strUsage += HelpMessageOpt("-salvagewallet", _("Attempt to recover private keys from a corrupt wallet on startup"));

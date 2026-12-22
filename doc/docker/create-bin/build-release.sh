@@ -4,7 +4,7 @@ set -euo pipefail
 
 target=${1:?Missing target: linux, windows or macos}
 : "${REPOSITORY:=https://github.com/NeuraiProject/Neurai.git}"
-: "${BRANCH:=DePIN-Test}"
+: "${BRANCH:=positronic-upgrade-v1}"
 : "${BUILD_TYPE:=user}"
 : "${JOBS:=2}"
 case "$target" in linux|windows|macos) ;; *) echo "Invalid target: $target" >&2; exit 2 ;; esac
@@ -24,6 +24,10 @@ source_root=/src/neurai
 git clone --depth 1 --single-branch --branch "$BRANCH" -- "$REPOSITORY" "$source_root"
 if [[ -n "${SOURCE_COMMIT:-}" ]]; then
     if [[ $(git -C "$source_root" rev-parse HEAD) != "$SOURCE_COMMIT" ]]; then
+        if git -C "$source_root" show-ref --verify --quiet "refs/tags/$BRANCH"; then
+            echo "SOURCE_COMMIT does not match tag $BRANCH" >&2
+            exit 2
+        fi
         git -C "$source_root" fetch --depth 1 origin "$SOURCE_COMMIT"
     fi
     git -C "$source_root" checkout --detach "$SOURCE_COMMIT"
@@ -78,7 +82,7 @@ if [[ "$target" == linux && "$BUILD_TYPE" == user ]]; then
     # These recipes normally build shared libraries. Keep the overrides here,
     # and salt their cache: depends does not hash command-line config options.
     depends_options+=(
-        'HOST_ID_SALT=neurai-release-static-linux-v1'
+        'HOST_ID_SALT=neurai-release-static-jammy-gcc12-v2'
         'freetype_download_path=https://download-mirror.savannah.gnu.org/releases/freetype'
         'freetype_config_opts_linux=-DBUILD_SHARED_LIBS=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON'
         'expat_config_opts_linux=--enable-static --disable-shared --with-pic'
@@ -90,6 +94,9 @@ make -C depends -j"$JOBS" HOST="$host" PREFIX="$depends_prefix" \
     JOBS="$JOBS" DEBUG= NO_QT="$no_qt" \
     SOURCES_PATH=/cache/sources BASE_CACHE=/cache/built "${depends_options[@]}"
 
+export JOBS
+seldon_archive=$(build-seldon "$target")
+configure_options+=("--with-seldon=$seldon_archive")
 ./autogen.sh
 CONFIG_SITE="$depends_prefix/share/config.site" ./configure \
     "${configure_options[@]}" \
@@ -126,7 +133,7 @@ case "$target" in
             "$host-objdump" -p "$binary" > /tmp/neurai-imports.txt
             while read -r library; do
                 case "${library,,}" in
-                    api-ms-win-*.dll|ext-ms-win-*.dll|advapi32.dll|authz.dll|bcrypt.dll|\
+                    api-ms-win-*.dll|ext-ms-win-*.dll|advapi32.dll|authz.dll|bcrypt.dll|bcryptprimitives.dll|\
                     comctl32.dll|comdlg32.dll|crypt32.dll|d2d1.dll|d3d9.dll|d3d11.dll|\
                     d3d12.dll|dnsapi.dll|dwmapi.dll|dwrite.dll|dxgi.dll|gdi32.dll|\
                     imm32.dll|iphlpapi.dll|kernel32.dll|kernelbase.dll|mpr.dll|msvcrt.dll|\
@@ -148,12 +155,17 @@ case "$target" in
         ;;
 esac
 
+if [[ "$target" == windows && "$BUILD_TYPE" == user ]]; then
+    make deploy
+    install -m 755 ./*-setup.exe /binaries/
+fi
 cp COPYING /binaries/COPYING
 if [[ -d "$depends_prefix/share/licenses" ]]; then
     cp -R "$depends_prefix/share/licenses" /binaries/licenses
 fi
 {
     printf 'repository=%s\nbranch=%s\ncommit=%s\n' "$REPOSITORY" "$BRANCH" "$(git rev-parse HEAD)"
+    printf 'seldon_sha256=%s\n' "$(sha256sum "$seldon_archive" | cut -d' ' -f1)"
     printf 'target=%s\nhost=%s\nprofile=%s\ndebug=disabled\n' "$target" "$host" "$BUILD_TYPE"
     printf 'cflags=-Os -g0 -ffunction-sections -fdata-sections\n'
     if [[ "$target" == macos ]]; then printf 'minimum_macos=%s\n' "$OSX_MIN_VERSION"; fi

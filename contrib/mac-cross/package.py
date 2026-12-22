@@ -63,6 +63,8 @@ def main():
         for path, filename in [(gui, 'Neurai-Qt')] + [(path, path.name) for path in sources if path.name != 'test_neurai']:
             shutil.copy2(path, executable / filename)
         info = plistlib.loads((args.build / 'share/qt/Info.plist').read_bytes())
+        if info.get('LSArchitecturePriority') != [args.architecture]:
+            raise ValueError('Info.plist and the requested architecture disagree')
         if encoded_version(info['LSMinimumSystemVersion']) != minimum:
             raise ValueError('Info.plist and the Mach-O deployment target disagree')
         info['CFBundleDisplayName'] = 'Neurai'

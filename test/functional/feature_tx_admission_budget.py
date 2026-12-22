@@ -410,10 +410,14 @@ class TxAdmissionBudgetTest(NeuraiTestFramework):
         for parent in parents:
             self.advance(10)
             honest.send_message(MsgWitnessTx(parent))
-            # The orphans run after the parent enters the mempool, in the same
-            # message: wait until that message is fully processed.
+            # A pong confirms receipt, but the parent can still be queued
+            # behind work charged to the orphan sender. Refill only when the
+            # log confirms a deferral, keeping the same admission limits.
             honest.sync_with_ping(timeout=120)
-            assert parent.hash in node.getrawmempool()
+            if self.waits(parent):
+                self.advance(10)
+            wait_until(lambda: parent.hash in node.getrawmempool(),
+                       err_msg="admission of parent %s" % parent.hash, timeout=60)
         orphans = [tx for batch in batches for tx in batch]
 
         def counts():

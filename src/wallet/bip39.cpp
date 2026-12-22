@@ -23,6 +23,7 @@
  */
 
 #include <array>
+#include <boost/locale/utf.hpp>
 #include "wallet/bip39.h"
 #include "crypto/sha256.h"
 #include "random.h"
@@ -84,6 +85,57 @@ SecureString CMnemonic::FromData(const SecureVector& data, int len, int language
     }
 
     return mnemonic;
+}
+
+SecureString CMnemonic::NormalizeWords(const SecureString& words)
+{
+    // Canonical decompositions needed by our eight word lists. Keep the
+    // command-line path independent of Qt and reject malformed UTF-8.
+    using namespace boost::locale::utf;
+    using Utf8 = utf_traits<char>;
+    SecureString result;
+    auto put = [&](code_point c) { Utf8::encode(c, std::back_inserter(result)); };
+    auto pos = words.begin();
+    bool space = false;
+    while (pos != words.end()) {
+        auto c = Utf8::decode(pos, words.end());
+        if (c == illegal || c == incomplete) return {};
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == 0x3000) {
+            space = !result.empty();
+            continue;
+        }
+        if (space) put(' ');
+        space = false;
+        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        if (c >= 0x00c0 && c <= 0x00de) c += 0x20;
+        // Unicode Hangul syllable decomposition into leading, vowel and
+        // optional trailing Jamo (19 x 21 x 28 combinations).
+        if (c >= 0xac00 && c <= 0xd7a3) {
+            const unsigned int index = c - 0xac00;
+            put(0x1100 + index / 588);
+            put(0x1161 + index / 28 % 21);
+            if (index % 28) put(0x11a7 + index % 28);
+            continue;
+        }
+        switch (c) {
+        case U'á': put('a'); put(0x0301); break;
+        case U'è': put('e'); put(0x0300); break;
+        case U'é': put('e'); put(0x0301); break;
+        case U'í': put('i'); put(0x0301); break;
+        case U'ñ': put('n'); put(0x0303); break;
+        case U'ó': put('o'); put(0x0301); break;
+        case U'ú': put('u'); put(0x0301); break;
+        case U'が': case U'ぎ': case U'ぐ': case U'げ': case U'ご':
+        case U'ざ': case U'じ': case U'ず': case U'ぜ': case U'ぞ':
+        case U'だ': case U'ぢ': case U'づ': case U'で': case U'ど':
+        case U'ば': case U'び': case U'ぶ': case U'べ': case U'ぼ':
+            put(c - 1); put(0x3099); break;
+        case U'ぱ': case U'ぴ': case U'ぷ': case U'ぺ': case U'ぽ':
+            put(c - 2); put(0x309a); break;
+        default: put(c); break;
+        }
+    }
+    return result;
 }
 
 bool CMnemonic::Check(SecureString mnemonic, int languageSelected)
@@ -175,7 +227,7 @@ std::array<LanguageDetails, NUM_LANGUAGES_BIP39_SUPPORTED> CMnemonic::GetLanguag
 
 const char* const* CMnemonic::GetLanguageWords(int lang)
 {
-    if (lang >= 0 && lang <= NUM_LANGUAGES_BIP39_SUPPORTED) {
+    if (lang >= 0 && lang < NUM_LANGUAGES_BIP39_SUPPORTED) {
         return CMnemonic::GetLanguagesDetails()[lang].wordlist;
     }
 

@@ -42,6 +42,16 @@ void RPCNestedTests::rpcNestedTests()
 
     TestingSetup test;
 
+    auto schedule = GetParams().GetConsensus();
+    for (const auto& rule : Consensus::POSITRONIC_RULES)
+        schedule.*rule.height = Consensus::NO_ACTIVATION_HEIGHT;
+    QVERIFY(RPCConsole::forkStatus(schedule, 0).startsWith("Not scheduled"));
+    for (const auto& rule : Consensus::POSITRONIC_RULES) schedule.*rule.height = 500;
+    QVERIFY(RPCConsole::forkStatus(schedule, 499).contains("Tip inactive · Next block active"));
+    QVERIFY(RPCConsole::forkStatus(schedule, 500).contains("Height 500 · Blocks remaining 0 · Tip active"));
+    schedule.nConsensusCleanupHeight = 600;
+    QVERIFY(RPCConsole::forkStatus(schedule, 500).startsWith("Different heights by rule"));
+
     SetRPCWarmupFinished();
 
     std::string result;
@@ -75,9 +85,13 @@ void RPCNestedTests::rpcNestedTests()
     QVERIFY(result == result2);
 
     RPCConsole::RPCExecuteCommandLine(result, "getblock(getbestblockhash())[tx][0]", &filtered);
-    QVERIFY(result == "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b");
+    QVERIFY(result == GetParams().GenesisBlock().vtx.front()->GetHash().GetHex());
     QVERIFY(filtered == "getblock(getbestblockhash())[tx][0]");
 
+    RPCConsole::RPCParseCommandLine(result, "importsilentpaymentviewkey testkey", false, &filtered);
+    QVERIFY(filtered == "importsilentpaymentviewkey(…)");
+    RPCConsole::RPCParseCommandLine(result, "help(importsilentpaymentviewkey(testkey))", false, &filtered);
+    QVERIFY(filtered == "help(importsilentpaymentviewkey(…))");
     RPCConsole::RPCParseCommandLine(result, "importprivkey", false, &filtered);
     QVERIFY(filtered == "importprivkey(…)");
     RPCConsole::RPCParseCommandLine(result, "signmessagewithprivkey abc", false, &filtered);

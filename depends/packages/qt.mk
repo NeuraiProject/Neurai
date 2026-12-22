@@ -1,9 +1,9 @@
 PACKAGE=qt
-$(package)_version=6.8.3
+$(package)_version=6.8.6
 $(package)_download_path=https://download.qt.io/archive/qt/6.8/$($(package)_version)/submodules
-$(package)_suffix=everywhere-src-$($(package)_version).tar.xz
+$(package)_suffix=everywhere-opensource-src-$($(package)_version).tar.xz
 $(package)_file_name=qtbase-$($(package)_suffix)
-$(package)_sha256_hash=56001b905601bb9023d399f3ba780d7fa940f3e4861e496a7c490331f49e0b80
+$(package)_sha256_hash=6bfa041753e7106174ea0863c39e010f9adda2b49753896b47136fd752e7d893
 $(package)_dependencies=openssl
 $(package)_linux_dependencies=freetype fontconfig libxcb libxkbcommon libxcb_util libxcb_util_cursor libxcb_util_render libxcb_util_keysyms libxcb_util_image libxcb_util_wm libwayland wayland_protocols
 
@@ -20,13 +20,13 @@ $(package)_darwin_dependencies = macos_availability
 endif
 
 $(package)_qttranslations_file_name=qttranslations-$($(package)_suffix)
-$(package)_qttranslations_sha256_hash=c3c61d79c3d8fe316a20b3617c64673ce5b5519b2e45535f49bee313152fa531
+$(package)_qttranslations_sha256_hash=f934894cf304a5eb5887dc2d84678dcff3e3ec10a891bdd1587f9705ac4effe5
 
 $(package)_qttools_file_name=qttools-$($(package)_suffix)
-$(package)_qttools_sha256_hash=02a4e219248b94f1333df843d25763f35251c1074cdc4fb5bda67d340f8c8b3a
+$(package)_qttools_sha256_hash=f9d04ce3aada2230073ed914897553895234193f0a2947627ceb2dffd3c2677a
 
 $(package)_qtwayland_file_name=qtwayland-$($(package)_suffix)
-$(package)_qtwayland_sha256_hash=20fe385887d21190165a3180c17dcfc8b9a0e1da4ec76865b6334bdc709994b0
+$(package)_qtwayland_sha256_hash=f4ec076338e37e06c2746eedcfef7a236014f4e9cbb9907ac4606895d09b808d
 
 $(package)_extra_sources  = $($(package)_qttranslations_file_name)
 $(package)_extra_sources += $($(package)_qttools_file_name)
@@ -78,7 +78,6 @@ $(package)_pc_network_libs_darwin = -lQt6Network -lssl -lcrypto -framework Secur
 # run them on the build machine; same condition as native_qt in packages.mk.
 $(package)_native_tool_links = $(if $(filter $(host_arch)_$(host_os),$(build_arch)_$(build_os)),mkdir -p native/bin && ln -sf ../../libexec/moc native/bin/moc && ln -sf ../../libexec/rcc native/bin/rcc && ln -sf ../../libexec/uic native/bin/uic && ln -sf ../../bin/lrelease native/bin/lrelease && ln -sf ../../bin/lupdate native/bin/lupdate &&)
 
-# Qt 6.8.7 is commercial-only; 6.8.3 is the latest open-source LTS (March 2025).
 # Qt6 uses CMake instead of qmake.  All qmake -no-feature-* flags are replaced
 # with -DQT_FEATURE_xxx=OFF equivalents.
 
@@ -218,7 +217,7 @@ define $(package)_extract_cmds
   tar --no-same-owner --strip-components=1 -xf $($(package)_source_dir)/$($(package)_qtwayland_file_name) -C qtwayland
 endef
 
-# No patches are required for Qt 6.8.3.  All issues addressed by the Qt5 patches
+# No patches are required for Qt 6.8.6.  All issues addressed by the Qt5 patches
 # (qmake mkspecs, Android JNI, lrelease path, lib paths, endian headers, etc.)
 # are either fixed upstream in Qt6 or handled differently by CMake.
 define $(package)_preprocess_cmds

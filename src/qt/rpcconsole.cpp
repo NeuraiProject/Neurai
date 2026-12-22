@@ -16,6 +16,7 @@
 #include "guiutil.h"
 #include "platformstyle.h"
 #include "chainparams.h"
+#include "consensus/positronic.h"
 #include "netbase.h"
 #include "net_processing.h"
 #include "rpc/server.h"
@@ -79,6 +80,7 @@ namespace {
 // don't add private key handling cmd's to the history
 const QStringList historyFilter = QStringList()
     << "importprivkey"
+    << "importsilentpaymentviewkey"
     << "importmulti"
     << "signmessagewithprivkey"
     << "signrawtransaction"
@@ -618,7 +620,7 @@ void RPCConsole::setClientModel(ClientModel *model)
         connect(banAction24h, SIGNAL(triggered()), signalMapper, SLOT(map()));
         connect(banAction7d, SIGNAL(triggered()), signalMapper, SLOT(map()));
         connect(banAction365d, SIGNAL(triggered()), signalMapper, SLOT(map()));
-        connect(signalMapper, SIGNAL(mapped(int)), this, SLOT(banSelectedNode(int)));
+        connect(signalMapper, &QSignalMapper::mappedInt, this, &RPCConsole::banSelectedNode);
 
         // peer table context menu signals
         connect(ui->peerWidget, SIGNAL(customContextMenuRequested(const QPoint&)), this, SLOT(showPeersTableContextMenu(const QPoint&)));
@@ -890,10 +892,37 @@ void RPCConsole::setNetworkActive(bool networkActive)
     updateNetworkState();
 }
 
+QString RPCConsole::forkStatus(const Consensus::Params& params, int tip)
+{
+    const Consensus::PositronicStatus status(params, tip);
+    QString schedule;
+    if (!status.unified) {
+        schedule = tr("Different heights by rule");
+    } else if (status.activationHeight == Consensus::NO_ACTIVATION_HEIGHT) {
+        schedule = tr("Not scheduled");
+    } else {
+        schedule = tr("Height %1 · Blocks remaining %2")
+            .arg(status.activationHeight).arg(qMax(0, status.activationHeight - tip));
+    }
+    const auto state = [](bool active) { return active ? tr("active") : tr("inactive"); };
+    return tr("%1 · Tip %2 · Next block %3").arg(schedule, state(status.atTip), state(status.next));
+}
+
 void RPCConsole::setNumBlocks(int count, const QDateTime& blockDate, double nVerificationProgress, bool headers)
 {
     if (!headers) {
         ui->numberOfBlocks->setText(QString::number(count));
+        const auto& params = GetParams().GetConsensus();
+        ui->forkStatus->setText(forkStatus(params, count));
+        if (ui->forkStatus->toolTip().isEmpty()) {
+            QStringList heights;
+            for (const auto& rule : Consensus::POSITRONIC_RULES) {
+                const int height = params.*rule.height;
+                heights << QStringLiteral("%1  %2").arg(QString::fromLatin1(rule.name),
+                    height == Consensus::NO_ACTIVATION_HEIGHT ? tr("Not scheduled") : QString::number(height));
+            }
+            ui->forkStatus->setToolTip(heights.join('\n'));
+        }
         ui->lastBlockTime->setText(blockDate.toString());
     }
 }

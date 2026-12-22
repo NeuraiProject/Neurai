@@ -16,6 +16,11 @@
 #include "txmempool.h"
 #include "util.h"
 
+// The multi-horizon layout predates Neurai. Its reader uses the writer
+// version to select a decoder, even when the product number is lower.
+static constexpr int MULTI_HORIZON_VERSION = 149900;
+static constexpr int FEE_FILE_VERSION = CLIENT_VERSION < MULTI_HORIZON_VERSION ? MULTI_HORIZON_VERSION : CLIENT_VERSION;
+
 static constexpr double INF_FEERATE = 1e99;
 
 std::string StringForFeeEstimateHorizon(FeeEstimateHorizon horizon) {
@@ -415,7 +420,7 @@ void TxConfirmStats::Read(CAutoFile& filein, int nFileVersion, size_t numBuckets
     size_t maxConfirms, maxPeriods;
 
     // The current version will store the decay with each individual TxConfirmStats and also keep a scale factor
-    if (nFileVersion >= 149900) {
+    if (nFileVersion >= MULTI_HORIZON_VERSION) {
         filein >> decay;
         if (decay <= 0 || decay >= 1) {
             throw std::runtime_error("Corrupt estimates file. Decay must be between 0 and 1 (non-inclusive)");
@@ -447,7 +452,7 @@ void TxConfirmStats::Read(CAutoFile& filein, int nFileVersion, size_t numBuckets
         }
     }
 
-    if (nFileVersion >= 149900) {
+    if (nFileVersion >= MULTI_HORIZON_VERSION) {
         filein >> failAvg;
         if (maxPeriods != failAvg.size()) {
             throw std::runtime_error("Corrupt estimates file. Mismatch in confirms tracked for failures");
@@ -916,8 +921,8 @@ bool CBlockPolicyEstimator::Write(CAutoFile& fileout) const
 {
     try {
         LOCK(cs_feeEstimator);
-        fileout << 149900; // version required to read: 0.14.99 or later
-        fileout << CLIENT_VERSION; // version that wrote the file
+        fileout << MULTI_HORIZON_VERSION;
+        fileout << FEE_FILE_VERSION;
         fileout << nBestSeenHeight;
         if (BlockSpan() > HistoricalBlockSpan()/2) {
             fileout << firstRecordedHeight << nBestSeenHeight;
@@ -943,7 +948,7 @@ bool CBlockPolicyEstimator::Read(CAutoFile& filein)
         LOCK(cs_feeEstimator);
         int nVersionRequired, nVersionThatWrote;
         filein >> nVersionRequired >> nVersionThatWrote;
-        if (nVersionRequired > CLIENT_VERSION)
+        if (nVersionRequired > FEE_FILE_VERSION)
             return error("CBlockPolicyEstimator::Read(): up-version (%d) fee estimate file", nVersionRequired);
 
         // Read fee estimates file into temporary variables so existing data
@@ -951,7 +956,7 @@ bool CBlockPolicyEstimator::Read(CAutoFile& filein)
         unsigned int nFileBestSeenHeight;
         filein >> nFileBestSeenHeight;
 
-        if (nVersionThatWrote < 149900) {
+        if (nVersionThatWrote < MULTI_HORIZON_VERSION) {
             // Read the old fee estimates file for temporary use, but then discard.  Will start collecting data from scratch.
             // decay is stored before buckets in old versions, so pre-read decay and pass into TxConfirmStats constructor
             double tempDecay;

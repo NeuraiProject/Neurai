@@ -39,7 +39,7 @@ to build from source, see the build notes below for the required libraries.
 
 ### Need Help?
 
-- See the documentation at the [Neurai Wiki](https://neurai.wiki/wiki/Neurai_Wiki)
+- Read the [Neurai documentation](https://github.com/NeuraiProject/Neurai/tree/main/doc)
 for help and more information.
 - Ask for help on [Discord](https://discord.gg/j2WgJjgj8t), [Telegram](https://t.me/NeuraiDev) or [Reddit](https://www.reddit.com/r/Neurai/).
 
@@ -99,7 +99,7 @@ Node behaviour
 
 ### Resources
 - Discuss on chat [Discord](https://discord.gg/j2WgJjgj8t), [Telegram](https://t.me/NeuraiDev) or [Reddit](https://www.reddit.com/r/Neurai/).
-- Find out more on the [Neurai Wiki](https://neurai.wiki/wiki/Neurai_Wiki)
+- Find out more on the [Neurai documentation](https://github.com/NeuraiProject/Neurai/tree/main/doc)
 - Visit the project home [Neurai.org](https://neurai.org)
 
 ### Miscellaneous

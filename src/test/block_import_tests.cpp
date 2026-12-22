@@ -126,10 +126,26 @@ BOOST_AUTO_TEST_CASE(new_headers_check_pow_once)
     }
 }
 
-BOOST_AUTO_TEST_CASE(known_headers_still_check_block_pow)
+BOOST_AUTO_TEST_CASE(fully_verified_headers_reuse_block_pow)
+{
+    const auto block = Block();
+    const auto before = GetFullKawpowCheckCount();
+    AcceptHeader(block);
+    BOOST_CHECK_EQUAL(GetFullKawpowCheckCount() - before, 1U);
+    BOOST_REQUIRE(Import(block));
+    BOOST_CHECK_EQUAL(GetFullKawpowCheckCount() - before, 1U);
+    Connect(block);
+}
+
+BOOST_AUTO_TEST_CASE(known_header_without_memory_evidence_checks_pow)
 {
     const auto block = Block();
     AcceptHeader(block);
+    {
+        LOCK(cs_main);
+        BOOST_REQUIRE(Index(block)->fKawpowVerified);
+        Index(block)->fKawpowVerified = false;
+    }
     const auto before = GetFullKawpowCheckCount();
     BOOST_REQUIRE(Import(block));
     BOOST_CHECK_EQUAL(GetFullKawpowCheckCount() - before, 1U);
@@ -227,7 +243,7 @@ BOOST_AUTO_TEST_CASE(bad_merkle_root_allows_correct_body_to_be_retried)
         BOOST_CHECK(!(Index(block)->nStatus & (BLOCK_HAVE_DATA | BLOCK_FAILED_MASK)));
     }
     BOOST_REQUIRE(Import(block));
-    BOOST_CHECK_EQUAL(GetFullKawpowCheckCount() - before, 2U);
+    BOOST_CHECK_EQUAL(GetFullKawpowCheckCount() - before, 1U);
     Connect(block);
 }
 

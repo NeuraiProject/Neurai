@@ -459,30 +459,8 @@ std::string HelpMessage(HelpMessageMode mode)
 {
     const auto defaultBaseParams = CreateBaseChainParams(CBaseChainParams::MAIN);
     const auto testnetBaseParams = CreateBaseChainParams(CBaseChainParams::TESTNET);
-    const auto defaultChainParams = CreateChainParams(CBaseChainParams::MAIN);
-#ifdef ENABLE_SELDON
-    // Help runs before network selection. Use the fixed testnet genesis
-    // during this lookup and restore the process mode even on exceptions.
-    const auto testnetChainParams = [] {
-        struct RestoreNetwork {
-            BlockNetwork previous{bNetwork};
-            ~RestoreNetwork() { bNetwork = previous; }
-        } restore;
-        bNetwork.SetNetwork(CBaseChainParams::TESTNET);
-        return CreateChainParams(CBaseChainParams::TESTNET);
-    }();
-#else
-    const auto testnetChainParams = CreateChainParams(CBaseChainParams::TESTNET);
-#endif
-
-    // We want to make sure to set the correct values after we get the help values
-    if (bNetwork.fOnRegtest) {
-        CreateChainParams(CBaseChainParams::REGTEST);
-    } else if (bNetwork.fOnTestnet) {
-        CreateChainParams(CBaseChainParams::TESTNET);
-    } else {
-        CreateChainParams(CBaseChainParams::MAIN);
-    }
+    const auto defaultChainParams = CreateTemporaryChainParams(CBaseChainParams::MAIN);
+    const auto testnetChainParams = CreateTemporaryChainParams(CBaseChainParams::TESTNET);
 
     const bool showDebug = gArgs.GetBoolArg("-help-debug", false);
 
@@ -702,6 +680,9 @@ std::string HelpMessage(HelpMessageMode mode)
         strUsage += HelpMessageOpt("-consensuscleanupheight=<n>", "Override the consensus cleanup (BIP-54 port) activation height (regtest-only)");
         strUsage += HelpMessageOpt("-qualifierremoveexactheight=<n>", "Override the qualifier removal and subqualifier cutoff activation height (regtest-only)");
         strUsage += HelpMessageOpt("-minertemplatefailures=<n>", "Refuse the first <n> block templates the internal miner asks for (regtest-only)");
+        strUsage += HelpMessageOpt("-assetflushcrashheight=<n>", "Block height for the asset flush crash simulation (regtest-only)");
+        strUsage += HelpMessageOpt("-dbmaxfilesize=<n>", strprintf("Maximum database file size in MiB (default: %d)", DEFAULT_DB_MAX_FILE_SIZE));
+        strUsage += HelpMessageOpt("-genproclimit=<n>", strprintf("Limit the number of mining threads (default: %d)", DEFAULT_GENERATE_THREADS));
         strUsage += HelpMessageOpt("-assetflushcrashpoint=<n>", "Simulate a crash while writing (1: before the asset databases, 2: between them, at -assetflushcrashheight) or recovering (3) the asset state (regtest-only)");
     }
     strUsage += HelpMessageOpt("-debug=<category>", strprintf(_("Output debugging information (default: %u, supplying <category> is optional)"), 0) + ". " +
@@ -1871,6 +1852,8 @@ static std::string CheckDestinationIndexes(const CChainParams& params, CBlockTre
     if (!CCoinsViewDB::ReadIndexHeads(heads) || (heads.empty() && writeSchema))
         return _("Cannot determine the chainstate tip for the destination indexes");
 
+    const int64_t scanStart = GetTimeMicros();
+    size_t records = 0;
     for (const auto& head : heads) {
         CDiskBlockIndex block;
         if (!db.ReadIndexBlock(head, block))
@@ -1886,6 +1869,7 @@ static std::string CheckDestinationIndexes(const CChainParams& params, CBlockTre
             seldon::Record record;
             if (!seldon::Load(db, hash, record))
                 return strprintf(_("Missing or invalid Seldon checkpoint at height %d for the destination indexes"), block.nHeight);
+            ++records;
             if (block.nHeight == consensus.nSeldonHeight) break;
             const int parentHeight = block.nHeight - 1;
             hash = block.hashPrev;
@@ -1894,6 +1878,9 @@ static std::string CheckDestinationIndexes(const CChainParams& params, CBlockTre
         }
 #endif
     }
+    if (verifyCheckpoints)
+        LogPrintf("Destination indexes: checked %u Seldon checkpoints across %u heads in %.2f ms\n",
+                  records, heads.size(), (GetTimeMicros() - scanStart) / 1000.0);
     return {};
 }
 
@@ -2312,6 +2299,11 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     fullReindexRequired = true;
                     strLoadError = _("You need to rebuild the database using -reindex to change -txindex");
                     break;
+                }
+
+                if (fAssetIndex != gArgs.GetBoolArg("-assetindex", DEFAULT_ASSETINDEX)) {
+                    InitWarning(_("The stored asset index setting differs from -assetindex. "
+                                  "The existing setting remains active until you rebuild with -reindex."));
                 }
 
                 // Check for changed -addressindex state

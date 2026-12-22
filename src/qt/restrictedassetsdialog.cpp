@@ -281,7 +281,7 @@ void RestrictedAssetsDialog::setModel(WalletModel *_model)
             ui->myAddressList->verticalHeader()->hide();
             ui->myAddressList->setContextMenuPolicy(Qt::CustomContextMenu);
 
-            ui->labelAssetBalance->setText(tr("DEPIN Assets"));
+            ui->labelAssetBalance->setText(tr("DePIN Assets"));
             ui->labelAddressList->setText(tr("Address Status"));
             ui->lineEditAssetSearch->setPlaceholderText(tr("Search assets"));
             ui->lineEditAddressSearch->setPlaceholderText(tr("Search addresses"));
@@ -300,10 +300,10 @@ void RestrictedAssetsDialog::setModel(WalletModel *_model)
 
             if (fAssetIndex) {
                 depinIndexNoticeLabel->setStyleSheet(STRING_LABEL_COLOR);
-                depinIndexNoticeLabel->setText(tr("DEPIN is running with -assetindex enabled. Network holder addresses are shown from the full asset index."));
+                depinIndexNoticeLabel->setText(tr("DePIN is running with -assetindex enabled. Network holder addresses are shown from the full asset index."));
             } else {
                 depinIndexNoticeLabel->setStyleSheet(STRING_LABEL_COLOR_WARNING);
-                depinIndexNoticeLabel->setText(tr("Full DEPIN support requires -assetindex. Enable it to view all holder addresses and manage DEPIN assets correctly."));
+                depinIndexNoticeLabel->setText(tr("Full DePIN support requires -assetindex. On an existing node, restart with -assetindex=1 -reindex to build the index."));
             }
 
             connect(ui->lineEditAssetSearch, SIGNAL(textChanged(QString)), this, SLOT(depinAssetSearchChanged(QString)));
@@ -396,7 +396,7 @@ void RestrictedAssetsDialog::createDepinTab()
     formLayout->setHorizontalSpacing(10);
     formLayout->setVerticalSpacing(10);
 
-    depinAssetLabel = new QLabel(tr("DEPIN Asset:"), depinTab);
+    depinAssetLabel = new QLabel(tr("DePIN Asset:"), depinTab);
     depinAssetLabel->setStyleSheet(STRING_LABEL_COLOR);
     depinAssetLabel->setFont(GUIUtil::getTopLabelFont());
     depinAssetComboBox = new QComboBox(depinTab);
@@ -420,15 +420,15 @@ void RestrictedAssetsDialog::createDepinTab()
 
     mainLayout->addLayout(formLayout);
 
-    QLabel *actionLabel = new QLabel(tr("DEPIN Options"), depinTab);
+    QLabel *actionLabel = new QLabel(tr("DePIN Options"), depinTab);
     actionLabel->setAlignment(Qt::AlignCenter);
     mainLayout->addWidget(actionLabel);
 
     QGroupBox *optionsGroup = new QGroupBox(depinTab);
     QVBoxLayout *optionsLayout = new QVBoxLayout(optionsGroup);
-    depinFreezeAddressRadio = new QRadioButton(tr("Freeze this address for the selected DEPIN asset"), depinTab);
-    depinUnfreezeAddressRadio = new QRadioButton(tr("Unfreeze or restore this address for the selected DEPIN asset"), depinTab);
-    depinSelfRevokeRadio = new QRadioButton(tr("Self-revoke the selected DEPIN asset held in this wallet"), depinTab);
+    depinFreezeAddressRadio = new QRadioButton(tr("Freeze this address for the selected DePIN asset"), depinTab);
+    depinUnfreezeAddressRadio = new QRadioButton(tr("Unfreeze or restore this address for the selected DePIN asset"), depinTab);
+    depinSelfRevokeRadio = new QRadioButton(tr("Self-revoke the selected DePIN asset held in this wallet"), depinTab);
     depinFreezeAddressRadio->setChecked(true);
     optionsLayout->addWidget(depinFreezeAddressRadio);
     optionsLayout->addWidget(depinUnfreezeAddressRadio);
@@ -463,7 +463,7 @@ void RestrictedAssetsDialog::createDepinTab()
     connect(depinUnfreezeAddressRadio, SIGNAL(clicked()), this, SLOT(depinActionChanged()));
     connect(depinSelfRevokeRadio, SIGNAL(clicked()), this, SLOT(depinActionChanged()));
 
-    ui->tabWidget->addTab(depinTab, tr("DEPIN"));
+    ui->tabWidget->addTab(depinTab, tr("DePIN"));
     depinActionChanged();
 }
 
@@ -480,7 +480,7 @@ void RestrictedAssetsDialog::createDepinCreateTab()
     formLayout->setHorizontalSpacing(10);
     formLayout->setVerticalSpacing(10);
 
-    QLabel *assetLabel = new QLabel(tr("DEPIN Asset:"), depinCreateTab);
+    QLabel *assetLabel = new QLabel(tr("DePIN Asset:"), depinCreateTab);
     assetLabel->setStyleSheet(STRING_LABEL_COLOR);
     assetLabel->setFont(GUIUtil::getTopLabelFont());
     depinCreateAssetComboBox = new QComboBox(depinCreateTab);
@@ -506,7 +506,7 @@ void RestrictedAssetsDialog::createDepinCreateTab()
     QLabel *unitsLabel = new QLabel(tr("Units:"), depinCreateTab);
     unitsLabel->setStyleSheet(STRING_LABEL_COLOR);
     unitsLabel->setFont(GUIUtil::getTopLabelFont());
-    depinCreateUnitsLabel = new QLabel(tr("0 (fixed for DEPIN)"), depinCreateTab);
+    depinCreateUnitsLabel = new QLabel(tr("0 (fixed for DePIN)"), depinCreateTab);
     depinCreateUnitsLabel->setFont(GUIUtil::getSubLabelFont());
     formLayout->addRow(unitsLabel, depinCreateUnitsLabel);
 
@@ -638,7 +638,7 @@ void RestrictedAssetsDialog::createDepinTransferTab()
     formLayout->setHorizontalSpacing(10);
     formLayout->setVerticalSpacing(10);
 
-    QLabel *assetLabel = new QLabel(tr("DEPIN Asset:"), depinTransferTab);
+    QLabel *assetLabel = new QLabel(tr("DePIN Asset:"), depinTransferTab);
     assetLabel->setStyleSheet(STRING_LABEL_COLOR);
     assetLabel->setFont(GUIUtil::getTopLabelFont());
     depinTransferAssetComboBox = new QComboBox(depinTransferTab);
@@ -663,7 +663,7 @@ void RestrictedAssetsDialog::createDepinTransferTab()
     depinTransferBatchEdit->hide();
     formLayout->addRow(batchLabel, depinTransferBatchEdit);
 
-    depinTransferBatchHelpLabel = new QLabel(tr("Batch mode sends exactly 1 DEPIN asset per address. Maximum 20 addresses."), depinTransferTab);
+    depinTransferBatchHelpLabel = new QLabel(tr("Batch mode sends exactly 1 DePIN asset per address. Maximum 20 addresses."), depinTransferTab);
     depinTransferBatchHelpLabel->setWordWrap(true);
     depinTransferBatchHelpLabel->hide();
     formLayout->addRow(QString(), depinTransferBatchHelpLabel);
@@ -832,7 +832,7 @@ void RestrictedAssetsDialog::depinCreateClicked()
         return;
     }
 
-    QString questionString = tr("Reissuing DEPIN asset <b>%1</b> to address <b>%2</b><br>")
+    QString questionString = tr("Reissuing DePIN asset <b>%1</b> to address <b>%2</b><br>")
                                  .arg(qAssetName, qAddress);
 
     if(nRequiredFee > 0)
@@ -857,7 +857,7 @@ void RestrictedAssetsDialog::depinCreateClicked()
     questionString.append(QString("<span style='font-size:10pt;font-weight:normal;'><br />(=%2)</span>")
                                   .arg(alternativeUnits.join(" " + tr("or") + "<br />")));
 
-    SendConfirmationDialog confirmationDialog(tr("Confirm DEPIN reissue"),
+    SendConfirmationDialog confirmationDialog(tr("Confirm DePIN reissue"),
                                               questionString, SEND_CONFIRM_DELAY, this);
     confirmationDialog.exec();
     QMessageBox::StandardButton retval = (QMessageBox::StandardButton)confirmationDialog.result();
@@ -1078,12 +1078,12 @@ void RestrictedAssetsDialog::depinTransferClicked()
     std::vector<COutput> ownerTokenOutputs;
     CAmount ownerControlledAmount = 0;
     if (!getDepinOwnerControlledOutputs(qAssetName.toStdString(), ownerAddress, &ownerControlledOutputs, &ownerControlledAmount)) {
-        setDepinTransferWarning(tr("Unable to find owner-controlled inputs for the selected DEPIN asset"));
+        setDepinTransferWarning(tr("Unable to find owner-controlled inputs for the selected DePIN asset"));
         return;
     }
 
     if (!getWalletAssetOutputsAtAddress(qAssetName.toStdString() + OWNER_TAG, ownerAddress, &ownerTokenOutputs, nullptr)) {
-        setDepinTransferWarning(tr("Unable to find the DEPIN owner token input for the selected asset"));
+        setDepinTransferWarning(tr("Unable to find the DePIN owner token input for the selected asset"));
         return;
     }
 
@@ -1106,7 +1106,7 @@ void RestrictedAssetsDialog::depinTransferClicked()
     }
 
     if (selectedAmount < requiredAmount) {
-        setDepinTransferWarning(tr("Not enough owner-controlled inputs are available for the selected DEPIN asset"));
+        setDepinTransferWarning(tr("Not enough owner-controlled inputs are available for the selected DePIN asset"));
         return;
     }
 
@@ -1136,7 +1136,7 @@ void RestrictedAssetsDialog::depinTransferClicked()
         formatted.append(tr("%1 to %2").arg(amount, address));
     }
 
-    QString questionString = tr("Confirm DEPIN transfer");
+    QString questionString = tr("Confirm DePIN transfer");
     questionString.append("<br /><br />%1");
 
     if(nRequiredFee > 0)
@@ -1148,7 +1148,7 @@ void RestrictedAssetsDialog::depinTransferClicked()
         questionString.append(" (" + tr("virtual size: %1 kVB").arg(QString::number((double)GetVirtualTransactionSize(transaction) / 1000, 'f', 3)) + ")");
     }
 
-    SendConfirmationDialog confirmationDialog(tr("Confirm DEPIN transfer"),
+    SendConfirmationDialog confirmationDialog(tr("Confirm DePIN transfer"),
                                               questionString.arg(formatted.join("<br />")), SEND_CONFIRM_DELAY, this);
     confirmationDialog.exec();
     QMessageBox::StandardButton retval = (QMessageBox::StandardButton)confirmationDialog.result();
@@ -1578,7 +1578,7 @@ void RestrictedAssetsDialog::updateDepinCreateSelectedAsset()
     if (!findDepinOwnerAddress(qAssetName.toStdString(), ownerAddress)) {
         depinCreateAddressEdit->clear();
         depinCreateQuantitySpinBox->setValue(0);
-        setDepinCreateWarning(tr("Unable to find the owner address for the selected DEPIN asset"));
+        setDepinCreateWarning(tr("Unable to find the owner address for the selected DePIN asset"));
         depinCreateButton->setDisabled(true);
         return;
     }
@@ -1732,14 +1732,14 @@ bool RestrictedAssetsDialog::validateDepinCreateForm(QString *errorMessage)
     const QString qAssetName = depinCreateAssetComboBox->currentData().toString();
     if (qAssetName.isEmpty()) {
         if (errorMessage) {
-            *errorMessage = tr("Must have a DEPIN asset selected");
+            *errorMessage = tr("Must have a DePIN asset selected");
         }
         return false;
     }
 
     if (!IsAssetNameADEPIN(qAssetName.toStdString())) {
         if (errorMessage) {
-            *errorMessage = tr("Selected asset is not a valid DEPIN asset");
+            *errorMessage = tr("Selected asset is not a valid DePIN asset");
         }
         return false;
     }
@@ -1747,14 +1747,14 @@ bool RestrictedAssetsDialog::validateDepinCreateForm(QString *errorMessage)
     std::string ownerAddress;
     if (!findDepinOwnerAddress(qAssetName.toStdString(), ownerAddress)) {
         if (errorMessage) {
-            *errorMessage = tr("The selected DEPIN owner token is not held by this wallet");
+            *errorMessage = tr("The selected DePIN owner token is not held by this wallet");
         }
         return false;
     }
 
     if (depinCreateAddressEdit->text() != QString::fromStdString(ownerAddress)) {
         if (errorMessage) {
-            *errorMessage = tr("The DEPIN reissue recipient must be the address holding the owner token");
+            *errorMessage = tr("The DePIN reissue recipient must be the address holding the owner token");
         }
         return false;
     }
@@ -1856,14 +1856,14 @@ bool RestrictedAssetsDialog::validateDepinTransferForm(QString *errorMessage)
     const QString qAssetName = depinTransferAssetComboBox->currentData().toString();
     if (qAssetName.isEmpty()) {
         if (errorMessage) {
-            *errorMessage = tr("Must have a DEPIN asset selected");
+            *errorMessage = tr("Must have a DePIN asset selected");
         }
         return false;
     }
 
     if (!IsAssetNameADEPIN(qAssetName.toStdString())) {
         if (errorMessage) {
-            *errorMessage = tr("Selected asset is not a valid DEPIN asset");
+            *errorMessage = tr("Selected asset is not a valid DePIN asset");
         }
         return false;
     }
@@ -2020,7 +2020,7 @@ void RestrictedAssetsDialog::depinCheck()
 
     bool failed = false;
     if (!IsAssetNameADEPIN(assetName.toStdString())) {
-        setDepinWarning(tr("Must have a DEPIN asset selected"));
+        setDepinWarning(tr("Must have a DePIN asset selected"));
         return;
     }
 
@@ -2036,15 +2036,15 @@ void RestrictedAssetsDialog::depinCheck()
         bool foundOwnerControlledHolding = false;
         if (!findDepinHolderAddress(assetName.toStdString(), holderAddress, foundOwnerControlledHolding)) {
             if (foundOwnerControlledHolding) {
-                setDepinWarning(tr("The address holding the DEPIN owner token cannot self-revoke"));
+                setDepinWarning(tr("The address holding the DePIN owner token cannot self-revoke"));
             } else {
-                setDepinWarning(tr("This wallet does not hold the selected DEPIN asset"));
+                setDepinWarning(tr("This wallet does not hold the selected DePIN asset"));
             }
             return;
         }
 
         if (passets->CheckForDEPINRestriction(assetName.toStdString(), holderAddress, true)) {
-            setDepinWarning(tr("This DEPIN asset is already revoked or frozen for the holder address"));
+            setDepinWarning(tr("This DePIN asset is already revoked or frozen for the holder address"));
             return;
         }
 
@@ -2052,12 +2052,12 @@ void RestrictedAssetsDialog::depinCheck()
             return;
         }
 
-        enableDepinSubmit(tr("Data has been validated, you can now submit the DEPIN self-revoke transaction"));
+        enableDepinSubmit(tr("Data has been validated, you can now submit the DePIN self-revoke transaction"));
         return;
     }
 
     if (!fAdministrator) {
-        setDepinWarning(tr("You need the owner token (&ASSET!) in this wallet to manage address restrictions for this DEPIN asset"));
+        setDepinWarning(tr("You need the owner token (&ASSET!) in this wallet to manage address restrictions for this DePIN asset"));
         return;
     }
 
@@ -2074,7 +2074,7 @@ void RestrictedAssetsDialog::depinCheck()
     if (!failed &&
         GetWalletOwnerTokenAddress(model->getWallet(), assetName.toStdString() + OWNER_TAG, depinOwnerAddress) &&
         depinOwnerAddress == address.toStdString()) {
-        setDepinWarning(tr("The address holding the DEPIN owner token cannot be frozen or revoked"));
+        setDepinWarning(tr("The address holding the DePIN owner token cannot be frozen or revoked"));
         return;
     }
 
@@ -2091,11 +2091,11 @@ void RestrictedAssetsDialog::depinCheck()
     const bool fSelfRevoked = passets->CheckForDEPINSelfRestriction(assetName.toStdString(), address.toStdString(), true);
 
     if (fFreezeAddress && fOwnerFrozen) {
-        setDepinWarning(tr("Address is already frozen by the DEPIN owner"));
+        setDepinWarning(tr("Address is already frozen by the DePIN owner"));
     } else if (fUnfreezeAddress && !fOwnerFrozen && !fSelfRevoked) {
         setDepinWarning(tr("Address is already active"));
     } else {
-        enableDepinSubmit(tr("Data has been validated, you can now submit the DEPIN transaction"));
+        enableDepinSubmit(tr("Data has been validated, you can now submit the DePIN transaction"));
     }
 }
 
@@ -2260,7 +2260,7 @@ void RestrictedAssetsDialog::freezeAddressClicked()
                                   .arg(alternativeUnits.join(" " + tr("or") + "<br />")));
 
     QString addString = tr("Confirm adding restriction");
-    QString removingString = tr("Confirm removing resetricton");
+    QString removingString = tr("Confirm removing restriction");
     SendConfirmationDialog confirmationDialog(flag ? addString : removingString,
                                               questionString, SEND_CONFIRM_DELAY, this);
     confirmationDialog.exec();
@@ -2335,8 +2335,8 @@ void RestrictedAssetsDialog::depinClicked()
         bool foundOwnerControlledHolding = false;
         if (!findDepinHolderAddress(asset_name, holderAddress, foundOwnerControlledHolding)) {
             QMessageBox failMsgBox;
-            failMsgBox.setText(foundOwnerControlledHolding ? tr("The address holding the DEPIN owner token cannot self-revoke")
-                                                           : tr("This wallet does not hold the selected DEPIN asset"));
+            failMsgBox.setText(foundOwnerControlledHolding ? tr("The address holding the DePIN owner token cannot self-revoke")
+                                                           : tr("This wallet does not hold the selected DePIN asset"));
             failMsgBox.exec();
             return;
         }
@@ -2347,7 +2347,7 @@ void RestrictedAssetsDialog::depinClicked()
     } else if (fFreezeAddress || fUnfreezeAddress) {
         if (address == change_address) {
             QMessageBox failMsgBox;
-            failMsgBox.setText(tr("The DEPIN owner token change address cannot be the same address being managed"));
+            failMsgBox.setText(tr("The DePIN owner token change address cannot be the same address being managed"));
             failMsgBox.exec();
             return;
         }
@@ -2359,7 +2359,7 @@ void RestrictedAssetsDialog::depinClicked()
 
     if (flag == -1) {
         QMessageBox failMsgBox;
-        failMsgBox.setText(tr("Failed to generate the correct DEPIN transaction. Please try again"));
+        failMsgBox.setText(tr("Failed to generate the correct DePIN transaction. Please try again"));
         failMsgBox.exec();
         return;
     }
@@ -2382,13 +2382,13 @@ void RestrictedAssetsDialog::depinClicked()
 
     QString questionString;
     if (fSelfRevoke) {
-        questionString.append(tr("Self-revoking DEPIN asset <b>%1</b> for address <b>%2</b><br>")
+        questionString.append(tr("Self-revoking DePIN asset <b>%1</b> for address <b>%2</b><br>")
                                   .arg(QString::fromStdString(asset_name), QString::fromStdString(address)));
     } else if (fFreezeAddress) {
-        questionString.append(tr("Freezing DEPIN asset <b>%1</b> for address <b>%2</b><br>")
+        questionString.append(tr("Freezing DePIN asset <b>%1</b> for address <b>%2</b><br>")
                                   .arg(QString::fromStdString(asset_name), QString::fromStdString(address)));
     } else {
-        questionString.append(tr("Restoring DEPIN asset <b>%1</b> for address <b>%2</b><br>")
+        questionString.append(tr("Restoring DePIN asset <b>%1</b> for address <b>%2</b><br>")
                                   .arg(QString::fromStdString(asset_name), QString::fromStdString(address)));
     }
 
@@ -2416,11 +2416,11 @@ void RestrictedAssetsDialog::depinClicked()
 
     QString title;
     if (fSelfRevoke) {
-        title = tr("Confirm self-revoking DEPIN asset");
+        title = tr("Confirm self-revoking DePIN asset");
     } else if (fFreezeAddress) {
-        title = tr("Confirm freezing DEPIN asset");
+        title = tr("Confirm freezing DePIN asset");
     } else {
-        title = tr("Confirm restoring DEPIN asset");
+        title = tr("Confirm restoring DePIN asset");
     }
 
     SendConfirmationDialog confirmationDialog(title, questionString, SEND_CONFIRM_DELAY, this);

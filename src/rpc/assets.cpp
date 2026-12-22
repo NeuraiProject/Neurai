@@ -47,6 +47,7 @@ static void CheckRestrictedAssetTransferInputs(const CWalletTx& transaction, con
                 const COutPoint &prevout = input.prevout;
                 const Coin &coin = pcoinsTip->AccessCoin(prevout);
 
+                const CStrictAuthScriptContext inputContext(coin.StrictAssetContext());
                 if (coin.IsAsset()) {
                     CAssetOutputEntry data;
                     if (!GetAssetData(coin.out.scriptPubKey, data))

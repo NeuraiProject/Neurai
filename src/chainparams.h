@@ -285,6 +285,10 @@ protected:
  */
 std::unique_ptr<CChainParams> CreateChainParams(const std::string& chain);
 
+/** Startup only, before worker threads. Temporary network lookup without
+ *  changing the selected chain or the process-wide header hashing mode. */
+std::unique_ptr<CChainParams> CreateTemporaryChainParams(const std::string& chain);
+
 /**
  * Return the currently selected parameters. This won't change after app
  * startup, except for unit tests.

@@ -5,6 +5,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "uritests.h"
+#include "chainparams.h"
 
 #include "guiutil.h"
 #include "walletmodel.h"
@@ -13,6 +14,19 @@
 
 void URITests::uriTests()
 {
+    SelectParams(CBaseChainParams::MAIN, true);
+    const auto activation = nKAWPOWActivationTime;
+    const auto testnet = CreateTemporaryChainParams(CBaseChainParams::TESTNET);
+    QCOMPARE(testnet->NetworkIDString(), CBaseChainParams::TESTNET);
+    QVERIFY(!bNetwork.fOnTestnet && !bNetwork.fOnRegtest && !bNetwork.fSHA256Mining);
+    QCOMPARE(nKAWPOWActivationTime, activation);
+    QVERIFY_THROWS_EXCEPTION(std::runtime_error, CreateTemporaryChainParams("invalid"));
+    QCOMPARE(nKAWPOWActivationTime, activation);
+    SelectParams(CBaseChainParams::TESTNET, true);
+    QVERIFY(bNetwork.fOnTestnet && bNetwork.fSHA256Mining);
+    SelectParams(CBaseChainParams::MAIN, true);
+    QVERIFY(!bNetwork.fOnTestnet && !bNetwork.fSHA256Mining);
+    QCOMPARE(nKAWPOWActivationTime, activation);
     SendCoinsRecipient rv;
     QUrl uri;
     uri.setUrl(QString("neurai:175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W?req-dontexist="));

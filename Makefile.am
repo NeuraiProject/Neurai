@@ -53,7 +53,8 @@ DIST_CONTRIB = $(SELDON_DIST) \
 	       $(top_srcdir)/contrib/neurai-tx.bash-completion \
 	       $(top_srcdir)/contrib/neuraid.bash-completion \
 	       $(top_srcdir)/contrib/init \
-	       $(top_srcdir)/contrib/rpm \
+	       $(top_srcdir)/contrib/copyright \
+	       $(top_srcdir)/contrib/examples/neurai.conf \
 	       $(top_srcdir)/contrib/p256/p256_sign.py
 DIST_SHARE = \
   $(top_srcdir)/share/genbuild.sh \
@@ -86,8 +87,9 @@ $(NEURAI_WIN_INSTALLER): all-recursive
 	STRIPPROG="$(STRIP)" $(INSTALL_STRIP_PROGRAM) $(NEURAID_BIN) $(top_builddir)/release
 	STRIPPROG="$(STRIP)" $(INSTALL_STRIP_PROGRAM) $(NEURAI_QT_BIN) $(top_builddir)/release
 	STRIPPROG="$(STRIP)" $(INSTALL_STRIP_PROGRAM) $(NEURAI_CLI_BIN) $(top_builddir)/release
-	@test -f $(MAKENSIS) && $(MAKENSIS) -V2 $(top_builddir)/share/setup.nsi || \
-	  echo error: could not build $@
+	@test -x "$(MAKENSIS)" || { echo "makensis is required to build $@" >&2; exit 1; }
+	"$(MAKENSIS)" -V2 $(top_builddir)/share/setup.nsi
+	@test -s "$@"
 	@echo built $@
 
 $(OSX_APP)/Contents/PkgInfo:

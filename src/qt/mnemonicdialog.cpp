@@ -35,6 +35,7 @@
 #include <QScrollArea>
 #include <QStackedWidget>
 #include <QStyle>
+#include <QMessageBox>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -252,14 +253,24 @@ QComboBox* LanguageCombo()
     return combo;
 }
 
-/** Words as typed by the user: single spaces, lower case. Any other
- *  spelling of a valid phrase would fail CMnemonic::Check anyway. */
-QString NormalizedWords(const QString& text)
+} // namespace
+
+// Apply this only to recovery words. The extension passphrase must stay intact.
+QString MnemonicDialog::normalizedWords(const QString& text)
 {
-    return text.simplified().toLower();
+    return text.simplified().normalized(QString::NormalizationForm_KD).toLower();
 }
 
-} // namespace
+void MnemonicDialog::showRecoveryInformation(QWidget* parent, const QString& text, int timeoutMs)
+{
+    QMessageBox box(parent);
+    box.setWindowTitle(tr("Recovery information. (Will close after 5 min)"));
+    box.setTextFormat(Qt::PlainText);
+    box.setText(text);
+    box.setStandardButtons(QMessageBox::Close);
+    QTimer::singleShot(timeoutMs, &box, &QMessageBox::reject);
+    box.exec();
+}
 
 MnemonicDialog::MnemonicDialog(QWidget *parent) :
     QDialog(parent)
@@ -278,6 +289,14 @@ MnemonicDialog::MnemonicDialog(QWidget *parent) :
     QVBoxLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(pages);
+
+    // Reserve room for the styled button text on every page, including
+    // pages that have not yet been shown when the initial size is chosen.
+    for (QPushButton* button : pages->findChildren<QPushButton*>()) {
+        button->ensurePolished();
+        button->setMinimumSize(button->sizeHint().expandedTo(
+            QSize(button->fontMetrics().horizontalAdvance(button->text()) + 44, button->fontMetrics().height() + 20)));
+    }
 
     // Tall enough for the longest page, but never taller than the screen (pages scroll)
     const QRect available = screen()->availableGeometry();
@@ -672,7 +691,7 @@ void MnemonicDialog::createWallet()
 void MnemonicDialog::updateRestoreState()
 {
     restoreError->hide();
-    const QString words = NormalizedWords(restoreWords->toPlainText());
+    const QString words = normalizedWords(restoreWords->toPlainText());
     const int count = words.isEmpty() ? 0 : words.count(' ') + 1;
     const bool validCount = count == 12 || count == 18 || count == 24;
     const GUITheme::Tokens& theme = GUITheme::tokens();
@@ -684,7 +703,7 @@ void MnemonicDialog::updateRestoreState()
 
 void MnemonicDialog::restoreWallet()
 {
-    const std::string words = NormalizedWords(restoreWords->toPlainText()).toStdString();
+    const std::string words = normalizedWords(restoreWords->toPlainText()).toStdString();
     const int language = restoreLanguage->currentIndex();
     const SecureString check(words.begin(), words.end());
     if (!CMnemonic::Check(check, language)) {

@@ -17,12 +17,6 @@
 const std::string CLIENT_NAME("Neurai");
 
 /**
- * Client version number
- */
-#define CLIENT_VERSION_SUFFIX "-depin"
-
-
-/**
  * The following part of the code determines the CLIENT_BUILD variable.
  * Several mechanisms are used for this:
  * * first, if HAVE_BUILD_INFO is defined, include build.h, a file that is
@@ -35,7 +29,7 @@ const std::string CLIENT_NAME("Neurai");
  *   * if BUILD_DESC is defined, use that literally (output of git-describe)
  *   * if not, but GIT_COMMIT is defined, use v[maj].[min].[rev].[build]-g[commit]
  *   * otherwise, use v[maj].[min].[rev].[build]-unk
- * finally CLIENT_VERSION_SUFFIX is added
+ * Labelled beta builds use the configured package version on all platforms.
  */
 
 //! First, include build.h if requested
@@ -68,7 +62,7 @@ const std::string CLIENT_NAME("Neurai");
 #endif
 #endif
 
-const std::string CLIENT_BUILD(BUILD_DESC CLIENT_VERSION_SUFFIX);
+const std::string CLIENT_BUILD(CLIENT_VERSION_IS_RELEASE ? BUILD_DESC : PACKAGE_VERSION);
 
 static std::string FormatVersion(int nVersion)
 {

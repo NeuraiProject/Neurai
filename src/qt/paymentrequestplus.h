@@ -17,6 +17,7 @@
 #include <openssl/x509.h>
 
 #include <QByteArray>
+#include <QDateTime>
 #include <QList>
 #include <QString>
 
@@ -46,6 +47,9 @@ public:
     const payments::PaymentDetails& getDetails() const { return details; }
 
 private:
+    friend class PaymentServerTests;
+    bool getMerchantAtTime(X509_STORE* certStore, QString& merchant, const QDateTime& currentTime) const;
+
     payments::PaymentRequest paymentRequest;
     payments::PaymentDetails details;
 };

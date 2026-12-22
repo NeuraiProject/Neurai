@@ -1373,6 +1373,7 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
             for (auto in : tx.vin) {
                 const Coin coin = pcoinsTip->AccessCoin(in.prevout);
 
+                const CStrictAuthScriptContext inputContext(coin.StrictAssetContext());
                 if (!coin.IsAsset())
                     continue;
 
@@ -2624,16 +2625,6 @@ int ApplyTxInUndo(Coin&& undo, CCoinsViewCache& view, const COutPoint& out, CAss
 {
     bool fClean = true;
 
-    /** XNA START */
-    // This is needed because undo, is going to be cleared and moved when AddCoin is called. We need this for undo assets
-    Coin tempCoin;
-    bool fIsAsset = false;
-    if (undo.IsAsset()) {
-        fIsAsset = true;
-        tempCoin = undo;
-    }
-    /** XNA END */
-
     if (view.HaveCoin(out)) fClean = false; // overwriting transaction output
 
     if (undo.nHeight == 0) {
@@ -2652,16 +2643,10 @@ int ApplyTxInUndo(Coin&& undo, CCoinsViewCache& view, const COutPoint& out, CAss
     // sure that the coin did not already exist in the cache. As we have queried for that above
     // using HaveCoin, we don't need to guess. When fClean is false, a coin already existed and
     // it is an overwrite.
+    // Recovered metadata is needed for the original asset interpretation.
+    if (assetCache && AreAssetsDeployed() && undo.IsAsset() && !assetCache->UndoAssetCoin(undo, out))
+        fClean = false;
     view.AddCoin(out, std::move(undo), !fClean);
-
-    /** XNA START */
-    if (AreAssetsDeployed()) {
-        if (assetCache && fIsAsset) {
-            if (!assetCache->UndoAssetCoin(tempCoin, out))
-                fClean = false;
-        }
-    }
-    /** XNA END */
 
     return fClean ? DISCONNECT_OK : DISCONNECT_UNCLEAN;
 }
@@ -3497,9 +3482,8 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
 
     AssertLockHeld(cs_main);
     assert(pindex);
-    // Every asset parser, index write and asset-cache update below interprets
-    // scripts with the activation context of THIS block (also during reindex,
-    // reorgs and VerifyDB), never with the tip's.
+    // Candidate rules govern new outputs and spending. Asset input readers
+    // nest the original coin's context for classification and decoding.
     CStrictAuthScriptContext strictAuthScriptContext(chainparams.GetConsensus().IsStrictAuthScriptActive(pindex->nHeight));
     // pindex->phashBlock can be null if called by CreateNewBlock/TestBlockValidity
     assert((pindex->phashBlock == nullptr) ||
@@ -4440,7 +4424,8 @@ void static UpdateTip(CBlockIndex *pindexNew, const CChainParams& chainParams) {
     cvBlockChange.notify_all();
 
     std::vector<std::string> warningMessages;
-    if (!IsInitialBlockDownload())
+    const bool initialDownload = IsInitialBlockDownload();
+    if (!initialDownload)
     {
         int nUpgraded = 0;
         const CBlockIndex* pindex = chainActive.Tip();
@@ -4475,6 +4460,9 @@ void static UpdateTip(CBlockIndex *pindexNew, const CChainParams& chainParams) {
             DoWarning(strWarning);
         }
     }
+    // Retain full tip logging for diagnostics and once caught up.
+    if (initialDownload && chainActive.Height() > 10 && chainActive.Height() % 1000 != 0 &&
+        !LogAcceptCategory(BCLog::BENCH) && !LogAcceptCategory(BCLog::REINDEX)) return;
     LogPrintf("%s: new best=%s height=%d version=0x%08x log2_work=%.8g tx=%lu date='%s' progress=%f cache=%.1fMiB(%utxo)", __func__,
       chainActive.Tip()->GetBlockHash().ToString(), chainActive.Height(), chainActive.Tip()->nVersion,
       log(chainActive.Tip()->nChainWork.getdouble())/log(2.0), (unsigned long)chainActive.Tip()->nChainTx,
@@ -4746,7 +4734,7 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
             }
         }
         int64_t nTimeAssetsEnd = GetTimeMicros(); nTimeAssetTasks += nTimeAssetsEnd - nTimeAssetsStart;
-        LogPrint(BCLog::BENCH, "  - Compute Asset Tasks total: %.2fms [%.2fs (%.2fms/blk)]\n", (nTimeAssetsEnd - nTimeAssetsStart) * MILLI, nTimeAssetsEnd * MICRO, nTimeAssetsEnd * MILLI / nBlocksTotal);
+        LogPrint(BCLog::BENCH, "  - Compute Asset Tasks total: %.2fms [%.2fs (%.2fms/blk)]\n", (nTimeAssetsEnd - nTimeAssetsStart) * MILLI, nTimeAssetTasks * MICRO, nTimeAssetTasks * MILLI / nBlocksTotal);
         /** XNA END */
 
         nTime3 = GetTimeMicros(); nTimeConnectTotal += nTime3 - nTime2;
@@ -5665,7 +5653,7 @@ bool CheckKAWPOWHeaderAdmission(const CBlockHeader& block, CValidationState& sta
     return true;
 }
 
-static bool CheckBlockHeader(const CBlockHeader& block, CValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true)
+static bool CheckBlockHeader(const CBlockHeader& block, CValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true, bool* fullKawpow = nullptr)
 {
     if (fCheckPOW && !CheckKAWPOWHeaderAdmission(block, state, consensusParams)) return false;
     if (!fCheckPOW) return true;
@@ -5683,7 +5671,9 @@ static bool CheckBlockHeader(const CBlockHeader& block, CValidationState& state,
         return true;
     }
     if (!bNetwork.fSHA256Mining && block.nTime >= nKAWPOWActivationTime) {
-        return CheckBlockHeaderPoWFull(block, state, consensusParams);
+        if (!CheckBlockHeaderPoWFull(block, state, consensusParams)) return false;
+        if (fullKawpow) *fullKawpow = true;
+        return true;
     }
 
     uint256 mix_hash;
@@ -5896,18 +5886,6 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, CValidationSta
                                        "required at height %d",
                                        block.nVersion, VERSIONBITS_FLAG_NIP028, nHeight));
     }
-    // Below the activation height the flag is refused, so no block claims the
-    // fork before it applies. No mainnet block up to height 1,851,084 sets
-    // this bit, and the miner only sets it from the activation height.
-    if (!IsBlockTimeReductionActive(nHeight, consensusParams) &&
-        (block.nVersion & VERSIONBITS_FLAG_NIP028) != 0) {
-        return state.Invalid(false, REJECT_INVALID,
-                             strprintf("bad-version-nip028-early(0x%08x)", block.nVersion),
-                             strprintf("rejected nVersion=0x%08x block: NIP-028 flag (0x%08x) "
-                                       "set below its activation height (block %d)",
-                                       block.nVersion, VERSIONBITS_FLAG_NIP028, nHeight));
-    }
-
     //If this is a reorg, check that it is not too deep
     // -maxreorg counts blocks; the default cap counts time across NIP-028.
     int nMinReorgPeers = gArgs.GetArg("-minreorgpeers", GetParams().MinReorganizationPeers());
@@ -6116,6 +6094,7 @@ static bool AcceptBlockHeader(const CBlockHeader& block, CValidationState& state
     if (checkedPoW) *checkedPoW = false;
     // Check for duplicate
     uint256 hash = block.GetHash();
+    bool fullKawpow = false;
     BlockMap::iterator miSelf = mapBlockIndex.find(hash);
     CBlockIndex *pindex = nullptr;
     if (hash != chainparams.GetConsensus().hashGenesisBlock) {
@@ -6140,7 +6119,7 @@ static bool AcceptBlockHeader(const CBlockHeader& block, CValidationState& state
             return state.DoS(100, error("%s: prev block invalid", __func__), REJECT_INVALID, "bad-prevblk");
         if (!CheckKAWPOWHeaderAdmission(block, state, chainparams.GetConsensus())) return false;
         if (!CheckBlockHeaderDifficulty(block, state, chainparams.GetConsensus(), pindexPrev)) return false;
-        if (!CheckBlockHeader(block, state, chainparams.GetConsensus(), fCheckPoW))
+        if (!CheckBlockHeader(block, state, chainparams.GetConsensus(), fCheckPoW, &fullKawpow))
             return error("%s: Consensus::CheckBlockHeader: %s, %s", __func__, hash.ToString(), FormatStateMessage(state));
         if (checkedPoW) *checkedPoW = fCheckPoW;
         if (!ContextualCheckBlockHeader(block, state, chainparams, pindexPrev, GetAdjustedTime()))
@@ -6163,6 +6142,7 @@ static bool AcceptBlockHeader(const CBlockHeader& block, CValidationState& state
     }
     if (pindex == nullptr)
         pindex = AddToBlockIndex(block);
+    if (fullKawpow && pindex->MatchesKawpowHeader(block)) pindex->fKawpowVerified = true;
 
     if (ppindex)
         *ppindex = pindex;
@@ -6199,6 +6179,28 @@ bool ProcessNewBlockHeaders(const std::vector<CBlockHeader>& headers, CValidatio
         if (!AcceptBlockHeaders(headers, state, chainparams, ppindex, first_invalid, pow_checked)) return false;
     }
     NotifyHeaderTip();
+    return true;
+}
+
+// Only incoming blocks may reuse an earlier header check. VerifyDB and
+// explicit CheckBlock calls retain their independent verification semantics.
+static bool CheckIncomingBlock(const CBlock& block, CValidationState& state,
+                               const Consensus::Params& params, bool checkedNow = false)
+{
+    if (block.fChecked) return true;
+    if (!checkedNow && !bNetwork.fSHA256Mining && block.nTime >= nKAWPOWActivationTime) {
+        LOCK(cs_main);
+        const uint256 hash = block.GetHash();
+        const auto known = mapBlockIndex.find(hash);
+        if (known != mapBlockIndex.end() && known->second->fKawpowVerified &&
+            known->second->MatchesKawpowHeader(block) && CheckProofOfWork(hash, block.nBits, params)) {
+            if (!CheckKAWPOWHeaderAdmission(block, state, params)) return false;
+            checkedNow = true;
+        }
+    }
+    if (!CheckBlock(block, state, params, !checkedNow, true)) return false;
+    // CheckBlock does not set this flag when called without the PoW check.
+    if (checkedNow) block.fChecked = true;
     return true;
 }
 
@@ -6253,12 +6255,7 @@ static bool AcceptBlock(const std::shared_ptr<const CBlock>& pblock, CValidation
     if (fNewBlock) *fNewBlock = true;
 
     auto currentActiveAssetCache = GetCurrentAssetCache();
-    // cs_main has remained held since AcceptBlockHeader. Reuse only its fresh
-    // PoW check, never acceptance of an already-known (possibly anchored) header.
-    const bool checkedBlock = CheckBlock(block, state, chainparams.GetConsensus(), !checkedHeaderPoW, true);
-    // CheckBlock deliberately does not set fChecked when fCheckPOW is false.
-    // Here both the header and the remaining checks have succeeded, as before.
-    if (checkedBlock && checkedHeaderPoW) block.fChecked = true;
+    const bool checkedBlock = CheckIncomingBlock(block, state, chainparams.GetConsensus(), checkedHeaderPoW);
     // Dont force the CheckBlock asset duplciates when checking from this state
     if (!checkedBlock ||
         !ContextualCheckBlock(block, state, chainparams.GetConsensus(), pindex->pprev, currentActiveAssetCache)) {
@@ -6344,7 +6341,7 @@ bool ProcessNewBlock(const CChainParams& chainparams, const std::shared_ptr<cons
     {
         // Keep this block-specific parsing context out of chain activation.
         CStrictAuthScriptContext strictAuthScriptContext(IsStrictAuthScriptActiveForChildOf(pblock->hashPrevBlock));
-        ret = ret && CheckBlock(*pblock, state, chainparams.GetConsensus(), true, true);
+        ret = ret && CheckIncomingBlock(*pblock, state, chainparams.GetConsensus());
         LOCK(cs_main);
         CBlockIndex* index = nullptr;
         if (ret) ret = AcceptBlock(pblock, state, chainparams, &index, fForceProcessing, nullptr, fNewBlock);
@@ -7724,26 +7721,29 @@ bool LoadExternalBlockFile(const CChainParams& chainparams, FILE* fileIn, CDiskB
 
                 // detect out of order blocks, and store them for later
                 uint256 hash = block.GetHash();
-                if (hash != chainparams.GetConsensus().hashGenesisBlock && mapBlockIndex.find(block.hashPrevBlock) == mapBlockIndex.end()) {
-                    LogPrint(BCLog::REINDEX, "%s: Out of order block %s, parent %s not known\n", __func__, hash.ToString(),
-                            block.hashPrevBlock.ToString());
-                    if (dbp)
-                        mapBlocksUnknownParent.insert(std::make_pair(block.hashPrevBlock, *dbp));
-                    continue;
-                }
-
-                // process in case the block isn't known yet
-                if (mapBlockIndex.count(hash) == 0 || (mapBlockIndex[hash]->nStatus & BLOCK_HAVE_DATA) == 0) {
+                {
                     LOCK(cs_main);
-                    CValidationState state;
-                    if (AcceptBlock(pblock, state, chainparams, nullptr, true, dbp, nullptr, true)) {
-                        nLoaded++;
+                    if (hash != chainparams.GetConsensus().hashGenesisBlock && mapBlockIndex.find(block.hashPrevBlock) == mapBlockIndex.end()) {
+                        LogPrint(BCLog::REINDEX, "%s: Out of order block %s, parent %s not known\n", __func__, hash.ToString(),
+                                block.hashPrevBlock.ToString());
+                        if (dbp)
+                            mapBlocksUnknownParent.insert(std::make_pair(block.hashPrevBlock, *dbp));
+                        continue;
                     }
-                    if (state.IsError()) {
-                        break;
+
+                    // process in case the block isn't known yet
+                    const auto known = mapBlockIndex.find(hash);
+                    if (known == mapBlockIndex.end() || (known->second->nStatus & BLOCK_HAVE_DATA) == 0) {
+                        CValidationState state;
+                        if (AcceptBlock(pblock, state, chainparams, nullptr, true, dbp, nullptr, true)) {
+                            nLoaded++;
+                        }
+                        if (state.IsError()) {
+                            break;
+                        }
+                    } else if (hash != chainparams.GetConsensus().hashGenesisBlock && known->second->nHeight % 1000 == 0) {
+                        LogPrint(BCLog::REINDEX, "Block Import: already had block %s at height %d\n", hash.ToString(), known->second->nHeight);
                     }
-                } else if (hash != chainparams.GetConsensus().hashGenesisBlock && mapBlockIndex[hash]->nHeight % 1000 == 0) {
-                    LogPrint(BCLog::REINDEX, "Block Import: already had block %s at height %d\n", hash.ToString(), mapBlockIndex[hash]->nHeight);
                 }
 
                 // Activate the genesis block so normal node progress can continue

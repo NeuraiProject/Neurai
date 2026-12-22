@@ -487,6 +487,7 @@ libneurai_consensus_a_SOURCES = \
   consensus/merkle.cpp \
   consensus/merkle.h \
   consensus/params.h \
+  consensus/positronic.h \
   consensus/validation.h \
   hash.cpp \
   hash.h \

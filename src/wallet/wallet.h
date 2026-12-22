@@ -504,6 +504,8 @@ public:
     }
 
     //! filter decides which addresses will count towards the debit
+    // Requires cs_main. Resolve the block on every read so reorgs are reflected.
+    bool StrictAssetContext() const;
     CAmount GetDebit(const isminefilter& filter) const;
     CAmount GetCredit(const isminefilter& filter) const;
     CAmount GetImmatureCredit(bool fUseCache=true) const;
@@ -1359,8 +1361,8 @@ public:
      * Returns amount of debit if the input matches the
      * filter, otherwise returns 0
      */
-    CAmount GetDebit(const CTxIn& txin, const isminefilter& filter) const;
-    CAmount GetDebit(const CTxIn& txin, const isminefilter& filter, CAssetOutputEntry& assetData) const;
+    // When requesting asset data, the caller holds cs_main for the creation height.
+    CAmount GetDebit(const CTxIn& txin, const isminefilter& filter, CAssetOutputEntry* assetData = nullptr) const;
     isminetype IsMine(const CTxOut& txout) const;
     CAmount GetCredit(const CTxOut& txout, const isminefilter& filter) const;
     bool IsChange(const CTxOut& txout) const;

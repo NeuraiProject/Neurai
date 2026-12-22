@@ -3,9 +3,9 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: build.sh [--no-cache] <linux|windows|macos> [branch] [user|server] [x86_64|arm64]
+Usage: build.sh [--no-cache] <linux|windows|macos> [branch-or-tag] [user|server] [x86_64|arm64]
 
-Defaults: branch=DePIN-Test, profile=user, architecture=x86_64.
+Defaults: branch=positronic-upgrade-v1, profile=user, architecture=x86_64.
 Architecture selection is only available for macOS.
 Binaries are always extracted into tests/output next to this script.
 
@@ -16,7 +16,7 @@ Options (accepted before or after positional arguments):
 Optional variables:
   JOBS=2                  Parallel build jobs.
   REPOSITORY=https://github.com/NeuraiProject/Neurai.git
-  SOURCE_COMMIT=<sha>      Pin a full commit hash from the selected branch.
+  SOURCE_COMMIT=<sha>      Pin a full commit. For tags it must match the tagged commit.
   IMAGE=<name:tag>         Final image name.
   OSX_MIN_VERSION=12.0     Minimum macOS version.
 EOF
@@ -38,7 +38,7 @@ main() {
     set -- "${positional_arguments[@]}"
     if (( $# < 1 || $# > 4 )); then usage >&2; exit 2; fi
     target=$1
-    branch=${2:-DePIN-Test}
+    branch=${2:-positronic-upgrade-v1}
     profile=${3:-user}
     architecture=${4:-x86_64}
     case "$target" in
@@ -62,10 +62,31 @@ main() {
     script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
     repository=${REPOSITORY:-https://github.com/NeuraiProject/Neurai.git}
     commit=${SOURCE_COMMIT:-}
-    if [[ -z "$commit" ]]; then
-        # Resolve on every invocation: a cached git clone cannot hide new commits.
-        remote_ref=$(git ls-remote --exit-code -- "$repository" "refs/heads/$branch")
-        read -r commit _ <<< "$remote_ref"
+    # Resolve exact refs even for pinned tags. Annotated tags name a tag
+    # object, whereas SOURCE_COMMIT and image identifiers always name commits.
+    refs=$(git ls-remote --exit-code -- "$repository" "refs/heads/$branch" \
+        "refs/tags/$branch" "refs/tags/$branch^{}")
+    head_ref= tag_ref= peeled=
+    while read -r sha ref; do
+        case "$ref" in
+            "refs/heads/$branch") head_ref=$sha ;;
+            "refs/tags/$branch") tag_ref=$sha ;;
+            "refs/tags/$branch^{}") peeled=$sha ;;
+        esac
+    done <<< "$refs"
+    if [[ -n "$tag_ref" ]]; then
+        if [[ -n "$head_ref" ]]; then
+            echo "Ambiguous branch and tag: $branch" >&2
+            exit 2
+        fi
+        resolved=${peeled:-$tag_ref}
+        if [[ -n "$commit" && "$commit" != "$resolved" ]]; then
+            echo "SOURCE_COMMIT does not match tag $branch" >&2
+            exit 2
+        fi
+        commit=$resolved
+    elif [[ -z "$commit" ]]; then
+        commit=$head_ref
     fi
     if [[ ! "$commit" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
         echo 'SOURCE_COMMIT must be a full Git commit hash' >&2

@@ -15,8 +15,17 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "(1 = keep tx meta data e.g. account owner and payment request information, 2 "
 "= drop tx meta data)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"-addresstype=%s requires -bip44=1: its keys derive from the BIP44 mnemonic "
+"seed"),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "-maxtxfee is set very high! Fees this large could be paid on a single "
 "transaction."),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"-pqwallet has been removed: use -addresstype=pq to create a post-quantum "
+"wallet"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"-walletrbf is no longer supported: the wallet never signals transaction "
+"replacement"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "A fee rate (in %s/kB) that will be used when fee estimation has insufficient "
 "data (default: %s)"),
@@ -27,9 +36,21 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "Add a node to connect to and attempt to keep the connection open (see the "
 "`addnode` RPC command help for more info)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"Address type of a wallet created on this run: legacy (Base58), pq (strict "
+"post-quantum, witness v2) or ecdsa (strict ECDSA, witness v3) (default: %s). "
+"The wallet then hands out only that type by default (receive, change, "
+"mining); an ecdsa wallet never hands out legacy addresses. The type is "
+"stored in the wallet file: opening an existing wallet with a different -"
+"addresstype is an error. pq and ecdsa require -bip44=1; their addresses are "
+"handed out at any time, but payments to them (including change and mining) "
+"are refused until the network activates them. In the GUI, the first-run "
+"wallet dialog offers the three types, preset to this value"),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "Allow JSON-RPC connections from specified source. Valid for <ip> are a "
 "single IP (e.g. 1.2.3.4), a network/netmask (e.g. 1.2.3.4/255.255.255.0) or "
 "a network/CIDR (e.g. 1.2.3.4/24). This option can be specified multiple times"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Asset must be a qualifier, sub qualifier, restricted asset, or DEPIN asset"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Bind to given address and always listen on it. Use [host]:port notation for "
 "IPv6"),
@@ -42,6 +63,21 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "rpcport. Use [host]:port notation for IPv6. This option can be specified "
 "multiple times (default: 127.0.0.1 and ::1 i.e., localhost, or if -"
 "rpcallowip has been specified, 0.0.0.0 and :: i.e., all addresses)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Block %s at height %d breaks the no-RBF sequence rule (%s). Rebuild the "
+"database using %s."),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Block %s at height %d cannot be checked against the no-RBF sequence rule "
+"because its data is missing. Rebuild the database using -reindex."),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Block files have been pruned. A rebuild requires -reindex and a full "
+"blockchain download."),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Blocks a snapshot height must be announced in advance for a plan to count as "
+"independently verifiable (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Blocks the chain must be past a snapshot before a distribution plan is "
+"computed (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Cannot obtain a lock on data directory %s. %s is probably already running."),
 QT_TRANSLATE_NOOP("neurai-core", ""
@@ -57,6 +93,16 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "Create new files with system default permissions, instead of umask 077 (only "
 "effective with disabled wallet functionality)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"DEPIN token name to monitor for messaging, must start with '&' (required "
+"when -depinmsg=1; DEPIN assets are testnet/regtest only)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"DePIN MCP enabled but no address specified. Use -depinmcpaddress=ADDRESS"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"DePIN messaging enabled but no token specified. Use -depinmsgtoken=&TOKENNAME"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"DePIN messaging requires -assetindex to be enabled. Please add assetindex=1 "
+"to your configuration and restart with -reindex"),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "Delete all wallet transactions and only recover those parts of the "
 "blockchain through -rescan on startup"),
 QT_TRANSLATE_NOOP("neurai-core", ""
@@ -71,6 +117,9 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "Equivalent bytes per sigop in transactions for relay and mining (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Error loading %s: You can't enable HD on an already existing non-HD wallet"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Error loading %s: unknown wallet address type %d (created by a newer "
+"version?)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Error loading wallet %s. -wallet parameter must only specify a filename (not "
 "a path)."),
@@ -96,6 +145,9 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "Extra transactions to keep in memory for compact block reconstructions "
 "(default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"Failed to initialize DePIN messaging. Check that the token exists and -"
+"assetindex is enabled."),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "Fees (in %s/kB) smaller than this are considered zero fee for relaying, "
 "mining and transaction creation (default: %s)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
@@ -104,6 +156,9 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Force relay of transactions from whitelisted peers even if they violate "
 "local relay policy (default: %d)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"How many of the last blocks the startup check of -silentpaymentindex "
+"rebuilds and compares byte by byte (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "How thorough the block verification of -checkblocks is (0-4, default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
@@ -117,6 +172,17 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "potentially skip their script verification (0 to verify all, default: %s, "
 "testnet: %s)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"Insufficient funds without combining received silent payments with each "
+"other or with other coins, which would link them on the blockchain. Choose "
+"the coins to spend with coin control, or start the wallet with -"
+"mixsilentpayments to allow it."),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Interval in seconds to automatically remove expired DePIN messages (default: "
+"300)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Invalid DePIN freshness limits: depinmaxtipage must be positive and "
+"depinmaxheaderlag nonnegative"),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "Invalid amount for -maxtxfee=<amount>: '%s' (must be at least the minrelay "
 "fee of %s to prevent stuck transactions)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
@@ -124,7 +190,7 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "the asset"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Invalid parameter: asset_name must only consist of valid characters and have "
-"a size between 3 and 30 characters. See help for more details."),
+"a size between 3 and %d characters. See help for more details."),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Invalid parameter: ipfs_hash is not valid, or txid hash is not the right "
 "length"),
@@ -138,6 +204,17 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "Keep an index of assets, used by the requestsnapshot rpc call. Requires a -"
 "reindex."),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"Keep the snapshot stores used by requestsnapshot and the reward RPCs "
+"(default: 1 with -assetindex or if the data directory already has a rewards "
+"store, 0 otherwise)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Keep the total weight of mempool transactions that read the chain position "
+"(OP_CHAINCONTEXT), re-validated on every new block, below <n> (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Let automatic coin selection combine received silent payments with each "
+"other or with other coins when nothing covers an amount on its own; spending "
+"them together links them on the blockchain (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "Maintain a full address index, used to query for the balance, txids and "
 "unspent outputs for addresses (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
@@ -150,19 +227,61 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "Maintain a timestamp index for block hashes, used to query blocks hashes by "
 "a range of timestamps (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
-"Maximum allowed median peer time offset adjustment. Local perspective of "
-"time may be influenced by peers forward or backward by this amount. "
-"(default: %u seconds)"),
+"Maintain an index of every asset channel message (owner and message channel "
+"tokens), independent of the wallet, served by getchannelmessages and REST "
+"(default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Maintain an index of revealed public keys from spending transactions, used "
+"for encryption purposes (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Maintain the NIP-047 silent payment index for light clients: public tweaks "
+"and v3 outputs of eligible transactions, served by getsilentpaymenttweaks "
+"and REST (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Maximum DePIN challenges issued and messages accepted per address and "
+"minute, 0 = unlimited (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Maximum DePIN content plaintext bytes, excluding ECIES/key overhead "
+"(default: %u, max: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Maximum DePIN pool space for the messages of one sender, in MB; 0 for no "
+"limit of its own (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Maximum active-tip age in seconds for DePIN authorization (positive; "
+"default: %d)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Maximum allowed median time offset from persistent outbound peers. Set to 0 "
+"to use only the system clock. (default: %u seconds)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Maximum known header lead in blocks for DePIN authorization (nonnegative; "
+"default: %d)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Maximum retained DePIN moderation hashes; a full store rejects further "
+"deletions (default: %u, max: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Maximum size of data in data carrier transactions we relay and mine "
-"(default: %u)"),
+"(default: %u, %u from the unified fork height)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Maximum total fees (in %s) to use in a single wallet transaction or raw "
 "transaction; setting this too low may abort large transactions (default: %s)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"Missing or invalid Seldon checkpoint at height %d for the destination indexes"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Mode of the DePIN pool: classic (ECDH secp256k1 envelopes, RPC protocol 6) "
+"or pq (ML-KEM-768 envelopes, RPC protocol 7, doc/depin-pq-mode.md) (default: "
+"classic)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Most outbound peers advertise a newer protocol. Check for a Neurai update."),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "Number of seconds to keep misbehaving peers from reconnecting (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"Only a directly assigned tag can be removed. Remove the subqualifier that "
+"grants it."),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "Output debugging information (default: %u, supplying <category> is optional)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"PQ mode: the pool address is the strict PQ address of m_pq/100'/C'/200'/0'/"
+"n' of the service wallet (default: 0)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Please check that your computer's date and time are correct! If your clock "
 "is wrong, %s will not work properly."),
@@ -170,7 +289,14 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "Please contribute if you find %s useful. Visit %s for further information "
 "about the software."),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"Please restart with -reindex to recover. A full blockchain download may be "
+"required."),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "Prune configured below the minimum of %d MiB.  Please use a higher number."),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Prune mode is incompatible with -reindex-chainstate. Remove -reindex-"
+"chainstate to start normally. If a rebuild is required, use -reindex and "
+"expect a full blockchain download."),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Prune: last wallet synchronisation goes beyond pruned data. You need to -"
 "reindex (download the whole blockchain again in case of pruned node)"),
@@ -181,22 +307,36 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "Randomize credentials for every proxy connection. This enables Tor stream "
 "isolation (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"Rebuild chain state from the currently indexed blocks (requires complete "
+"block history and -prune=0)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Recover into a new SQLite -wallet file. Requires -rescan and -"
+"walletbroadcast=0. Unreadable local records and unconfirmed payments may be "
+"lost."),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "Reduce storage requirements by enabling pruning (deleting) of old blocks. "
 "This allows the pruneblockchain RPC to be called to delete specific blocks, "
 "and enables automatic pruning of old blocks if a target size in MiB is "
-"provided. This mode is incompatible with -txindex and -rescan. Warning: "
-"Reverting this setting requires re-downloading the entire blockchain. "
-"(default: 0 = disable pruning blocks, 1 = allow manual pruning via RPC, >%u "
-"= automatically prune block files to stay under the specified target size in "
-"MiB)"),
+"provided. This mode is incompatible with -txindex, -rescan and -reindex-"
+"chainstate. Warning: Reverting this setting requires re-downloading the "
+"entire blockchain. (default: 0 = disable pruning blocks, 1 = allow manual "
+"pruning via RPC, >%u = automatically prune block files to stay under the "
+"specified target size in MiB)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Rescans are not possible in pruned mode. You will need to use -reindex which "
 "will download the whole blockchain again."),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"Same as -assetmessages=0, kept for compatibility. DePIN messaging is "
+"controlled by -depinmsg (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Select bdb (default) or experimental sqlite. SQLite requires one explicit -"
+"wallet=<name>.sqlite file. No automatic conversion."),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "Set lowest fee rate (in %s/kB) for transactions to be included in block "
 "creation. (default: %s)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
-"Set maximum BIP141 block weight to this * 4. Deprecated, use blockmaxweight"),
+"Set maximum serialized block size in bytes, witness included, and maximum "
+"BIP141 block weight to this * 4"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Set the Minimum amount of peers required to disallow reorg of chains of "
 "depth >= maxreorg. Peers must be greater than. (default: %u)"),
@@ -210,15 +350,27 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "Sets the serialization of raw transaction or block hex returned in non-"
 "verbose mode, non-segwit(0) or segwit(1) (default: %d)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
-"Sets the wallet to use/not use bip44 12-words, non-bip44=0 or bip44=1 "
-"(default: 1). Note: By default 12-words will automatically be generated for "
-"you (random word selection). See -mnemonic and -mnemonicpassphrase below to "
-"create a wallet using a specific word list (use an existing bip-44 wallet "
-"word-list), or use the RPC/CLI getmywords or dumpwallet to retrieve the auto-"
-"generated word-list. This flag is ignored if there is already an existing "
-"non-bip44 wallet."),
+"Snapshot requests accepted at one block height, 0 for no limit (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Store the legacy asset messages of the wallet's channels (default: 1 if the "
+"data directory already has a messages store, 0 otherwise)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Strict ECDSA keypool ran out, please unlock the wallet or call keypoolrefill "
+"first"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Support filtering of blocks and transaction with bloom filters (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Synchronously retain DePIN messages across restarts; moderation hashes are "
+"always durable (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"The DePIN KEM index needs block %d, which is not on disk; restart with -"
+"reindex"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"The DePIN MCP worker is not running: %s. The messaging service runs without "
+"it."),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"The asset change cannot go to a script-hash address: set an asset change "
+"address"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "The block database contains a block which appears to be from the future. "
 "This may be due to your computer's date and time being set incorrectly. Only "
@@ -227,15 +379,24 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 QT_TRANSLATE_NOOP("neurai-core", ""
 "The default height that is required before rewards are allowed to be sent out"),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"The destination indexes have reached their previous or requested activation "
+"height"),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "The fee rate (in %s/kB) that indicates your tolerance for discarding change "
 "by adding it to the fee (default: %s). Note: An output is discarded if it is "
 "dust at this rate, but we will always discard up to the dust relay fee and a "
 "discard fee above that is limited by the fee estimate for the longest target"),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"The stored asset index setting differs from -assetindex. The existing "
+"setting remains active until you rebuild with -reindex."),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "The transaction amount is too small to send after the fee has been deducted"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "This address doesn't contain the correct tags to pass the verifier string "
 "check: "),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"This build records the DEPIN restriction state that each block changes. "
+"Rebuild the database"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "This is a pre-release test build - use at your own risk - do not use for "
 "mining or merchant applications"),
@@ -252,6 +413,9 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "Total length of network version string (%i) exceeds maximum length (%i). "
 "Reduce the number or size of uacomments."),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"Transaction replacement (-mempoolreplacement) is no longer supported: "
+"conflicting transactions are always rejected."),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "Tries to keep outbound traffic under the given target (in MiB per 24h), 0 = "
 "no limit (default: %d)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
@@ -262,9 +426,6 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "assigned to the asset"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Unable to reissue asset: unit must be larger than current unit selection"),
-QT_TRANSLATE_NOOP("neurai-core", ""
-"Unable to replay blocks. You will need to rebuild the database using -"
-"reindex-chainstate."),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Unable to rewind the database to a pre-fork state. You will need to "
 "redownload the blockchain"),
@@ -277,6 +438,15 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Unsupported argument -whitelistalwaysrelay ignored, use -whitelistrelay and/"
 "or -whitelistforcerelay."),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Use BIP44 recovery words, non-bip44=0 or bip44=1 (default: 1). By default "
+"recovery words will automatically be generated for you (random word "
+"selection). See -mnemonic and -mnemonicpassphrase below to create a wallet "
+"using a specific word list (use an existing bip-44 wallet word-list), or use "
+"the RPC/CLI getmywords or dumpwallet to retrieve the auto-generated word-"
+"list. This flag is ignored if there is already an existing non-bip44 wallet. "
+"-bip44=0 is incompatible with -addresstype=pq and -addresstype=ecdsa: their "
+"keys derive from the BIP44 mnemonic seed."),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Use UPnP to map the listening port (default: 1 when listening and no -proxy)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
@@ -291,6 +461,18 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Verifier string has length greater than 80 after whitespaces and '#' are "
 "removed"),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Wallet %s has PQ enabled without a BIP44 seed. Its PQ keys may be identical "
+"to those of other wallets and must be considered compromised: move any funds "
+"to fresh addresses. PQ key generation is disabled for this wallet."),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Wallet %s was created with -addresstype=%s and cannot be opened with -"
+"addresstype=%s. The address type is fixed when the wallet is created: remove "
+"the option or use a new wallet file."),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Wallet the DePIN pool key is derived from (required only when more than one "
+"wallet is loaded). Must be an unencrypted BIP44 wallet: legacy in the "
+"classic mode, PQ in the PQ mode"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Wallet will not create transactions that violate mempool chain limits "
 "(default: %u)"),
@@ -317,6 +499,9 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "When set, if the chain is in initialblockdownload the getblocktemplate rpc "
 "call will still return block data (default: %d)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"When the DePIN pool or the space of a sender is full, drop the oldest "
+"messages to admit a new one instead of refusing it (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "When transferring an 'Ownership Asset' the amount must always be 1. Please "
 "try again with the amount of 1"),
 QT_TRANSLATE_NOOP("neurai-core", ""
@@ -328,17 +513,10 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "Whitelisted peers cannot be DoS banned and their transactions are always "
 "relayed, even if they are already in the mempool, useful e.g. for a gateway"),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"You need to rebuild the database using -reindex to change -timestampindex"),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "You need to rebuild the database using -reindex to go back to unpruned "
 "mode.  This will redownload the entire blockchain"),
-QT_TRANSLATE_NOOP("neurai-core", ""
-"You need to rebuild the database using -reindex-chainstate to change -"
-"addressindex"),
-QT_TRANSLATE_NOOP("neurai-core", ""
-"You need to rebuild the database using -reindex-chainstate to change -"
-"spentindex"),
-QT_TRANSLATE_NOOP("neurai-core", ""
-"You need to rebuild the database using -reindex-chainstate to change -"
-"timestampindex"),
 QT_TRANSLATE_NOOP("neurai-core", "%d of last 100 blocks have unexpected version"),
 QT_TRANSLATE_NOOP("neurai-core", "%s corrupt, salvage failed"),
 QT_TRANSLATE_NOOP("neurai-core", "%s is set very high!"),
@@ -348,9 +526,13 @@ QT_TRANSLATE_NOOP("neurai-core", "' is not a valid character in the expression: 
 QT_TRANSLATE_NOOP("neurai-core", "' the amount trying to reissue is to large"),
 QT_TRANSLATE_NOOP("neurai-core", "(default: %s)"),
 QT_TRANSLATE_NOOP("neurai-core", "(default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", "-channelmessageindex needs block %d, which is not on disk"),
+QT_TRANSLATE_NOOP("neurai-core", "-checksilentpaymentindex must not be negative"),
+QT_TRANSLATE_NOOP("neurai-core", "-depinidentityslot is only used with -depinmode=pq"),
+QT_TRANSLATE_NOOP("neurai-core", "-disablemessaging cannot be combined with -assetmessages=1."),
 QT_TRANSLATE_NOOP("neurai-core", "-maxmempool must be at least %d MB"),
+QT_TRANSLATE_NOOP("neurai-core", ". Rebuild the indexes using -reindex"),
 QT_TRANSLATE_NOOP("neurai-core", "<category> can be:"),
-QT_TRANSLATE_NOOP("neurai-core", "A space separated list of 12-words used to import a bip44 wallet"),
 QT_TRANSLATE_NOOP("neurai-core", "Accept command line and JSON-RPC commands"),
 QT_TRANSLATE_NOOP("neurai-core", "Accept connections from outside (default: 1 if no -proxy or -connect)"),
 QT_TRANSLATE_NOOP("neurai-core", "Accept public REST requests (default: %u)"),
@@ -359,37 +541,54 @@ QT_TRANSLATE_NOOP("neurai-core", "Always query for peer addresses via DNS lookup
 QT_TRANSLATE_NOOP("neurai-core", "Append comment to the user agent string"),
 QT_TRANSLATE_NOOP("neurai-core", "Asset Transfer amounts must be greater than 0"),
 QT_TRANSLATE_NOOP("neurai-core", "Asset doesn't exist: "),
-QT_TRANSLATE_NOOP("neurai-core", "Asset must be a qualifier, sub qualifier, or a restricted asset"),
 QT_TRANSLATE_NOOP("neurai-core", "Asset name is not valid"),
 QT_TRANSLATE_NOOP("neurai-core", "Asset with this name is already in the mempool"),
 QT_TRANSLATE_NOOP("neurai-core", "Attempt to recover private keys from a corrupt wallet on startup"),
 QT_TRANSLATE_NOOP("neurai-core", "Automatically create Tor hidden service (default: %d)"),
 QT_TRANSLATE_NOOP("neurai-core", "Block creation options:"),
+QT_TRANSLATE_NOOP("neurai-core", "Cannot determine the chainstate tip for the destination indexes"),
 QT_TRANSLATE_NOOP("neurai-core", "Cannot downgrade wallet"),
 QT_TRANSLATE_NOOP("neurai-core", "Cannot resolve -%s address: '%s'"),
+QT_TRANSLATE_NOOP("neurai-core", "Cannot resolve a chainstate block for the destination indexes"),
+QT_TRANSLATE_NOOP("neurai-core", "Cannot verify the destination index history"),
 QT_TRANSLATE_NOOP("neurai-core", "Chain selection options:"),
+QT_TRANSLATE_NOOP("neurai-core", "Chainstate is empty and block files have been pruned"),
 QT_TRANSLATE_NOOP("neurai-core", "Change index out of range"),
+QT_TRANSLATE_NOOP("neurai-core", "Checking blocks against the no-RBF sequence rule..."),
+QT_TRANSLATE_NOOP("neurai-core", "Command prefix to trigger AI (default: /ai)"),
 QT_TRANSLATE_NOOP("neurai-core", "Connect through SOCKS5 proxy"),
 QT_TRANSLATE_NOOP("neurai-core", "Connect to a node to retrieve peer addresses, and disconnect"),
 QT_TRANSLATE_NOOP("neurai-core", "Connection options:"),
+QT_TRANSLATE_NOOP("neurai-core", "Conversation history entries kept per sender, 0=disabled (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", "Copyright (C) %i-%i"),
 QT_TRANSLATE_NOOP("neurai-core", "Corrupted block database detected"),
+QT_TRANSLATE_NOOP("neurai-core", "DePIN MCP options:"),
+QT_TRANSLATE_NOOP("neurai-core", "DePIN message expiry time in hours (default: %u, max: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", "DePIN options:"),
+QT_TRANSLATE_NOOP("neurai-core", "DePIN service requires a wallet-enabled build"),
+QT_TRANSLATE_NOOP("neurai-core", "DePIN service: %s"),
+QT_TRANSLATE_NOOP("neurai-core", "DePIN service: the KEM index is not ready"),
 QT_TRANSLATE_NOOP("neurai-core", "Debugging/Testing options:"),
 QT_TRANSLATE_NOOP("neurai-core", "Do not load the wallet and disable wallet RPC calls"),
 QT_TRANSLATE_NOOP("neurai-core", "Do you want to rebuild the block database now?"),
 QT_TRANSLATE_NOOP("neurai-core", "Done Loading"),
+QT_TRANSLATE_NOOP("neurai-core", "Enable DePIN MCP worker for AI integration (default: 0)"),
+QT_TRANSLATE_NOOP("neurai-core", "Enable DePIN messaging system (default: 0)"),
 QT_TRANSLATE_NOOP("neurai-core", "Enable publish hash block in <address>"),
 QT_TRANSLATE_NOOP("neurai-core", "Enable publish hash transaction in <address>"),
 QT_TRANSLATE_NOOP("neurai-core", "Enable publish raw asset messages in <address>"),
 QT_TRANSLATE_NOOP("neurai-core", "Enable publish raw block in <address>"),
 QT_TRANSLATE_NOOP("neurai-core", "Enable publish raw transaction in <address>"),
+QT_TRANSLATE_NOOP("neurai-core", "Enabling -silentpaymentindex on a pruned node requires -reindex"),
 QT_TRANSLATE_NOOP("neurai-core", "Error creating %s: You can't create non-HD wallets with this version."),
+QT_TRANSLATE_NOOP("neurai-core", "Error creating %s: writing the wallet address type failed"),
 QT_TRANSLATE_NOOP("neurai-core", "Error initializing block database"),
 QT_TRANSLATE_NOOP("neurai-core", "Error initializing wallet database environment %s!"),
 QT_TRANSLATE_NOOP("neurai-core", "Error loading %s"),
 QT_TRANSLATE_NOOP("neurai-core", "Error loading %s: Wallet corrupted"),
 QT_TRANSLATE_NOOP("neurai-core", "Error loading %s: Wallet requires newer version of %s"),
 QT_TRANSLATE_NOOP("neurai-core", "Error loading %s: You can't disable HD on an already existing HD wallet"),
+QT_TRANSLATE_NOOP("neurai-core", "Error loading %s: its address type record does not match its HD chain"),
 QT_TRANSLATE_NOOP("neurai-core", "Error loading block database"),
 QT_TRANSLATE_NOOP("neurai-core", "Error loading wallet %s. -wallet filename must be a regular file."),
 QT_TRANSLATE_NOOP("neurai-core", "Error loading wallet %s. Duplicate -wallet filename specified."),
@@ -401,28 +600,46 @@ QT_TRANSLATE_NOOP("neurai-core", "Error upgrading chainstate database"),
 QT_TRANSLATE_NOOP("neurai-core", "Error writing bip 39 passphrase to database"),
 QT_TRANSLATE_NOOP("neurai-core", "Error writing bip 39 vchseed to database"),
 QT_TRANSLATE_NOOP("neurai-core", "Error writing bip 39 words to database"),
+QT_TRANSLATE_NOOP("neurai-core", "Error writing the no-RBF sequence rule flag"),
 QT_TRANSLATE_NOOP("neurai-core", "Error"),
 QT_TRANSLATE_NOOP("neurai-core", "Error: A fatal internal error occurred, see debug.log for details"),
 QT_TRANSLATE_NOOP("neurai-core", "Error: Disk space is low!"),
 QT_TRANSLATE_NOOP("neurai-core", "Every '(' must have a corresponding ')' in the expression: "),
+QT_TRANSLATE_NOOP("neurai-core", "Failed to derive strict ECDSA change destination"),
+QT_TRANSLATE_NOOP("neurai-core", "Failed to derive strict PQ change destination"),
+QT_TRANSLATE_NOOP("neurai-core", "Failed to derive strict PQ destination for reserved PQ key"),
+QT_TRANSLATE_NOOP("neurai-core", "Failed to erase the silent payment index"),
 QT_TRANSLATE_NOOP("neurai-core", "Failed to extract destination from change script"),
 QT_TRANSLATE_NOOP("neurai-core", "Failed to find restricted asset change address from inputs"),
 QT_TRANSLATE_NOOP("neurai-core", "Failed to get asset data from script"),
 QT_TRANSLATE_NOOP("neurai-core", "Failed to get verifier string from output: "),
+QT_TRANSLATE_NOOP("neurai-core", "Failed to initialize DePIN MCP worker"),
 QT_TRANSLATE_NOOP("neurai-core", "Failed to listen on any port. Use -listen=0 if you want this."),
 QT_TRANSLATE_NOOP("neurai-core", "Failed to load Assets Database"),
+QT_TRANSLATE_NOOP("neurai-core", "Failed to read block %d for -channelmessageindex"),
+QT_TRANSLATE_NOOP("neurai-core", "Failed to read block %d for the DePIN KEM index"),
+QT_TRANSLATE_NOOP("neurai-core", "Failed to save the destination index format and activation height"),
+QT_TRANSLATE_NOOP("neurai-core", "Failed to start DePIN MCP worker"),
+QT_TRANSLATE_NOOP("neurai-core", "Failed to write the DePIN KEM index"),
+QT_TRANSLATE_NOOP("neurai-core", "Failed to write the channel message index"),
+QT_TRANSLATE_NOOP("neurai-core", "Failed to write the silent payment index"),
 QT_TRANSLATE_NOOP("neurai-core", "Fee (in %s/kB) to add to transactions you send (default: %s)"),
 QT_TRANSLATE_NOOP("neurai-core", "Flag must be 1 or 0"),
+QT_TRANSLATE_NOOP("neurai-core", "HTTP timeout for MCP requests in seconds (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", "How many blocks to check at startup (default: %u, 0 = all)"),
 QT_TRANSLATE_NOOP("neurai-core", "Importing..."),
 QT_TRANSLATE_NOOP("neurai-core", "Imports blocks from external blk000??.dat file on startup"),
 QT_TRANSLATE_NOOP("neurai-core", "Include IP addresses in debug output (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", "Incompatible or unreadable destination index format"),
 QT_TRANSLATE_NOOP("neurai-core", "Incorrect or no genesis block found. Wrong datadir for network?"),
 QT_TRANSLATE_NOOP("neurai-core", "Information"),
 QT_TRANSLATE_NOOP("neurai-core", "Init Message Channels - Scanning Asset Transactions"),
 QT_TRANSLATE_NOOP("neurai-core", "Initialization sanity check failed. %s is shutting down."),
 QT_TRANSLATE_NOOP("neurai-core", "Insufficient asset funds"),
 QT_TRANSLATE_NOOP("neurai-core", "Insufficient funds"),
+QT_TRANSLATE_NOOP("neurai-core", "Invalid -depinidentityslot: must be 0..2147483647"),
+QT_TRANSLATE_NOOP("neurai-core", "Invalid -depinmode '%s': use classic or pq"),
+QT_TRANSLATE_NOOP("neurai-core", "Invalid -depinmsgtoken '%s': %s"),
 QT_TRANSLATE_NOOP("neurai-core", "Invalid -onion address or hostname: '%s'"),
 QT_TRANSLATE_NOOP("neurai-core", "Invalid -proxy address or hostname: '%s'"),
 QT_TRANSLATE_NOOP("neurai-core", "Invalid Qualifier Name: "),
@@ -431,7 +648,9 @@ QT_TRANSLATE_NOOP("neurai-core", "Invalid amount for -discardfee=<amount>: '%s'"
 QT_TRANSLATE_NOOP("neurai-core", "Invalid amount for -fallbackfee=<amount>: '%s'"),
 QT_TRANSLATE_NOOP("neurai-core", "Invalid amount for -paytxfee=<amount>: '%s' (must be at least %s)"),
 QT_TRANSLATE_NOOP("neurai-core", "Invalid expressions in verifier string: "),
+QT_TRANSLATE_NOOP("neurai-core", "Invalid mnemonic. Check the recovery words and checksum."),
 QT_TRANSLATE_NOOP("neurai-core", "Invalid netmask specified in -whitelist: '%s'"),
+QT_TRANSLATE_NOOP("neurai-core", "Invalid parameter: DEPIN assets must use units=0"),
 QT_TRANSLATE_NOOP("neurai-core", "Invalid parameter: amount must be "),
 QT_TRANSLATE_NOOP("neurai-core", "Invalid parameter: amount must be between "),
 QT_TRANSLATE_NOOP("neurai-core", "Invalid parameter: asset amount can't be equal to or less than zero."),
@@ -455,28 +674,44 @@ QT_TRANSLATE_NOOP("neurai-core", "Loading banlist..."),
 QT_TRANSLATE_NOOP("neurai-core", "Loading block index..."),
 QT_TRANSLATE_NOOP("neurai-core", "Loading wallet..."),
 QT_TRANSLATE_NOOP("neurai-core", "Location of the auth cookie (default: data dir)"),
+QT_TRANSLATE_NOOP("neurai-core", "MCP API endpoint (default: /v1/chat/completions)"),
 QT_TRANSLATE_NOOP("neurai-core", "Maintain at most <n> connections to peers (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", "Make the wallet broadcast transactions"),
+QT_TRANSLATE_NOOP("neurai-core", "Max commands per minute across all senders, 0=unlimited (default: 0)"),
+QT_TRANSLATE_NOOP("neurai-core", "Max commands per minute per sender, 0=unlimited (default: 0)"),
+QT_TRANSLATE_NOOP("neurai-core", "Maximum DePIN pool size in MB (default: %u, max: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", "Maximum number of DePIN message recipients (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", "Maximum number of fragments per response (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", "Maximum per-connection receive buffer, <n>*1000 bytes (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", "Maximum per-connection send buffer, <n>*1000 bytes (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", "Mempool cleared"),
 QT_TRANSLATE_NOOP("neurai-core", "Multiple verifier strings found in transaction"),
 QT_TRANSLATE_NOOP("neurai-core", "Need to specify a port with -whitebind: '%s'"),
+QT_TRANSLATE_NOOP("neurai-core", "Neurai address to sign bot responses (required when -depinmcp=1)"),
 QT_TRANSLATE_NOOP("neurai-core", "Node relay options:"),
 QT_TRANSLATE_NOOP("neurai-core", "Not enough file descriptors available."),
+QT_TRANSLATE_NOOP("neurai-core", "Number of AI requests processed in parallel (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", "Only connect to nodes in network <net> (ipv4, ipv6 or onion)"),
+QT_TRANSLATE_NOOP("neurai-core", "Optional API key for MCP server authentication"),
 QT_TRANSLATE_NOOP("neurai-core", "Options:"),
-QT_TRANSLATE_NOOP("neurai-core", "Passphrase securing your 12-word mnemonic word-list"),
+QT_TRANSLATE_NOOP("neurai-core", "Passphrase securing your recovery words"),
 QT_TRANSLATE_NOOP("neurai-core", "Password for JSON-RPC connections"),
+QT_TRANSLATE_NOOP("neurai-core", "Plaintext characters per response fragment (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", "Please restart with -reindex or -reindex-chainstate to recover."),
+QT_TRANSLATE_NOOP("neurai-core", "Polling interval in seconds (default: 10)"),
+QT_TRANSLATE_NOOP("neurai-core", "Post-quantum change outputs are not active yet on this chain"),
+QT_TRANSLATE_NOOP("neurai-core", "Prefix added to bot responses (default: [BOT]:)"),
 QT_TRANSLATE_NOOP("neurai-core", "Prepend debug output with timestamp (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", "Print this help message and exit"),
 QT_TRANSLATE_NOOP("neurai-core", "Print version and exit"),
 QT_TRANSLATE_NOOP("neurai-core", "Prune cannot be configured with a negative value."),
+QT_TRANSLATE_NOOP("neurai-core", "Prune mode is incompatible with -channelmessageindex."),
 QT_TRANSLATE_NOOP("neurai-core", "Prune mode is incompatible with -txindex."),
 QT_TRANSLATE_NOOP("neurai-core", "Pruning blockstore..."),
 QT_TRANSLATE_NOOP("neurai-core", "RPC server options:"),
 QT_TRANSLATE_NOOP("neurai-core", "Rebuild chain state and block index from the blk*.dat files on disk"),
-QT_TRANSLATE_NOOP("neurai-core", "Rebuild chain state from the currently indexed blocks"),
+QT_TRANSLATE_NOOP("neurai-core", "Rebuilding with -reindex may require downloading the entire blockchain."),
+QT_TRANSLATE_NOOP("neurai-core", "Recovering the asset state..."),
 QT_TRANSLATE_NOOP("neurai-core", "Reducing -maxconnections from %d to %d, because of system limitations."),
 QT_TRANSLATE_NOOP("neurai-core", "Relay and mine data carrier transactions (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", "Relay non-P2SH multisig (default: %u)"),
@@ -486,6 +721,7 @@ QT_TRANSLATE_NOOP("neurai-core", "Rescanning..."),
 QT_TRANSLATE_NOOP("neurai-core", "Restricted asset transfer from address that has been frozen"),
 QT_TRANSLATE_NOOP("neurai-core", "Rewinding blocks..."),
 QT_TRANSLATE_NOOP("neurai-core", "Run in the background as a daemon and accept commands"),
+QT_TRANSLATE_NOOP("neurai-core", "Sampling temperature passed to the AI model (default: 0.7)"),
 QT_TRANSLATE_NOOP("neurai-core", "Send trace/debug info to console instead of debug.log file"),
 QT_TRANSLATE_NOOP("neurai-core", "Set database cache size in megabytes (%d to %d, default: %d)"),
 QT_TRANSLATE_NOOP("neurai-core", "Set key pool size to <n> (default: %u)"),
@@ -496,6 +732,7 @@ QT_TRANSLATE_NOOP("neurai-core", "Show all debugging options (usage: --help -hel
 QT_TRANSLATE_NOOP("neurai-core", "Shrink debug.log file on client startup (default: 1 when no -debug)"),
 QT_TRANSLATE_NOOP("neurai-core", "Signing asset transaction failed"),
 QT_TRANSLATE_NOOP("neurai-core", "Signing transaction failed"),
+QT_TRANSLATE_NOOP("neurai-core", "Space-separated recovery words for importing a BIP44 wallet"),
 QT_TRANSLATE_NOOP("neurai-core", "Specify configuration file (default: %s)"),
 QT_TRANSLATE_NOOP("neurai-core", "Specify connection timeout in milliseconds (minimum: 1, default: %d)"),
 QT_TRANSLATE_NOOP("neurai-core", "Specify data directory"),
@@ -504,6 +741,9 @@ QT_TRANSLATE_NOOP("neurai-core", "Specify wallet file (within data directory)"),
 QT_TRANSLATE_NOOP("neurai-core", "Specify your own public address"),
 QT_TRANSLATE_NOOP("neurai-core", "Spend unconfirmed change when sending transactions (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", "Starting network threads..."),
+QT_TRANSLATE_NOOP("neurai-core", "The DePIN service is not running: %s. The node runs without it."),
+QT_TRANSLATE_NOOP("neurai-core", "The chainstate is empty but the asset databases still contain state"),
+QT_TRANSLATE_NOOP("neurai-core", "The chainstate tip is missing from the block index"),
 QT_TRANSLATE_NOOP("neurai-core", "The source code is available from %s."),
 QT_TRANSLATE_NOOP("neurai-core", "The symbol: '"),
 QT_TRANSLATE_NOOP("neurai-core", "The transaction amount is too small to pay the fee"),
@@ -512,6 +752,7 @@ QT_TRANSLATE_NOOP("neurai-core", "The wallet will avoid paying less than the min
 QT_TRANSLATE_NOOP("neurai-core", "This is experimental software."),
 QT_TRANSLATE_NOOP("neurai-core", "This is the minimum transaction fee you pay on every transaction."),
 QT_TRANSLATE_NOOP("neurai-core", "This is the transaction fee you will pay if you send a transaction."),
+QT_TRANSLATE_NOOP("neurai-core", "This requires a full blockchain download on a pruned node."),
 QT_TRANSLATE_NOOP("neurai-core", "Threshold for disconnecting misbehaving peers (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", "Tor control port password (default: empty)"),
 QT_TRANSLATE_NOOP("neurai-core", "Tor control port to use if onion listening enabled (default: %s)"),
@@ -522,17 +763,20 @@ QT_TRANSLATE_NOOP("neurai-core", "Transaction has too long of a mempool chain"),
 QT_TRANSLATE_NOOP("neurai-core", "Transaction must have at least one recipient"),
 QT_TRANSLATE_NOOP("neurai-core", "Transaction too large for fee policy"),
 QT_TRANSLATE_NOOP("neurai-core", "Transaction too large"),
-QT_TRANSLATE_NOOP("neurai-core", "Turn off the databasing the messages sent with assets (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", "URL of the MCP server (default: http://localhost:1234)"),
 QT_TRANSLATE_NOOP("neurai-core", "Unable to bind to %s on this computer (bind returned error %s)"),
 QT_TRANSLATE_NOOP("neurai-core", "Unable to bind to %s on this computer. %s is probably already running."),
 QT_TRANSLATE_NOOP("neurai-core", "Unable to generate initial keys"),
 QT_TRANSLATE_NOOP("neurai-core", "Unable to get coin to verify restricted asset transfer from address"),
+QT_TRANSLATE_NOOP("neurai-core", "Unable to reissue asset: DEPIN assets must keep units=0"),
 QT_TRANSLATE_NOOP("neurai-core", "Unable to reissue asset: amount must be 0 or larger"),
 QT_TRANSLATE_NOOP("neurai-core", "Unable to reissue asset: asset_name '"),
 QT_TRANSLATE_NOOP("neurai-core", "Unable to reissue asset: reissuable is set to false"),
 QT_TRANSLATE_NOOP("neurai-core", "Unable to reissue asset: reissuable must be 0 or 1"),
 QT_TRANSLATE_NOOP("neurai-core", "Unable to reissue asset: unit must be between 8 and -1"),
+QT_TRANSLATE_NOOP("neurai-core", "Unable to replay blocks"),
 QT_TRANSLATE_NOOP("neurai-core", "Unable to start HTTP server. See debug log for details."),
+QT_TRANSLATE_NOOP("neurai-core", "Unknown -addresstype: '%s' (expected legacy, pq or ecdsa)"),
 QT_TRANSLATE_NOOP("neurai-core", "Unknown network specified in -onlynet: '%s'"),
 QT_TRANSLATE_NOOP("neurai-core", "Unsupported argument -benchmark ignored, use -debug=bench."),
 QT_TRANSLATE_NOOP("neurai-core", "Unsupported argument -debugnet ignored, use -debug=net."),
@@ -553,6 +797,7 @@ QT_TRANSLATE_NOOP("neurai-core", "Verifier string can not be empty. To default t
 QT_TRANSLATE_NOOP("neurai-core", "Verifier string is empty"),
 QT_TRANSLATE_NOOP("neurai-core", "Verifier string not found"),
 QT_TRANSLATE_NOOP("neurai-core", "Verifying blocks..."),
+QT_TRANSLATE_NOOP("neurai-core", "Verifying silent payment index..."),
 QT_TRANSLATE_NOOP("neurai-core", "Verifying wallet(s)..."),
 QT_TRANSLATE_NOOP("neurai-core", "Wallet %s resides outside data directory %s"),
 QT_TRANSLATE_NOOP("neurai-core", "Wallet debugging/testing options:"),
@@ -561,7 +806,11 @@ QT_TRANSLATE_NOOP("neurai-core", "Wallet options:"),
 QT_TRANSLATE_NOOP("neurai-core", "Warning"),
 QT_TRANSLATE_NOOP("neurai-core", "Warning: unknown new rules activated (versionbit %i)"),
 QT_TRANSLATE_NOOP("neurai-core", "Whether to operate in a blocks only mode (default: %u)"),
+QT_TRANSLATE_NOOP("neurai-core", "You need to rebuild the database using -reindex to change -addressindex"),
+QT_TRANSLATE_NOOP("neurai-core", "You need to rebuild the database using -reindex to change -pubkeyindex"),
+QT_TRANSLATE_NOOP("neurai-core", "You need to rebuild the database using -reindex to change -spentindex"),
 QT_TRANSLATE_NOOP("neurai-core", "You need to rebuild the database using -reindex to change -txindex"),
 QT_TRANSLATE_NOOP("neurai-core", "Zapping all transactions from wallet..."),
 QT_TRANSLATE_NOOP("neurai-core", "ZeroMQ notification options:"),
+QT_TRANSLATE_NOOP("neurai-core", "max_tokens passed to the AI model (default: %u)"),
 };

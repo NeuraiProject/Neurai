@@ -1,15 +1,16 @@
 dnl require autoconf 2.60 (AS_ECHO/AS_ECHO_N)
 AC_PREREQ([2.60])
-define(_CLIENT_VERSION_MAJOR, 2)
-define(_CLIENT_VERSION_MINOR, 0)
+define(_CLIENT_VERSION_MAJOR, 0)
+define(_CLIENT_VERSION_MINOR, 9)
 define(_CLIENT_VERSION_REVISION, 0)
 define(_CLIENT_VERSION_BUILD, 0)
 define(_CLIENT_VERSION_RC, 0)
-define(_CLIENT_VERSION_IS_RELEASE, true)
+define(_CLIENT_VERSION_LABEL, [Positronic-Beta])
+define(_CLIENT_VERSION_IS_RELEASE, false)
 define(_COPYRIGHT_YEAR, 2026)
 define(_COPYRIGHT_HOLDERS,[The %s developers])
 define(_COPYRIGHT_HOLDERS_SUBSTITUTION,[[Neurai]])
-AC_INIT([Neurai],m4_join([.], _CLIENT_VERSION_MAJOR, _CLIENT_VERSION_MINOR, _CLIENT_VERSION_REVISION, m4_if(_CLIENT_VERSION_BUILD, [0], [], _CLIENT_VERSION_BUILD))m4_if(_CLIENT_VERSION_RC, [0], [], [test]_CLIENT_VERSION_RC),[https://github.com/NeuraiProject/Neurai/issues],[neurai],[https://neurai.org/])
+AC_INIT([Neurai],m4_join([.], _CLIENT_VERSION_MAJOR, _CLIENT_VERSION_MINOR, _CLIENT_VERSION_REVISION, m4_if(_CLIENT_VERSION_BUILD, [0], [], _CLIENT_VERSION_BUILD))m4_if(_CLIENT_VERSION_RC, [0], [], [test]_CLIENT_VERSION_RC)m4_if(_CLIENT_VERSION_LABEL, [], [], [-]_CLIENT_VERSION_LABEL),[https://github.com/NeuraiProject/Neurai/issues],[neurai],[https://neurai.org/])
 
 AC_CONFIG_SRCDIR([src/validation.cpp])
 AC_CONFIG_HEADERS([src/config/neurai-config.h])
@@ -357,9 +358,9 @@ AC_ARG_WITH([daemon],
 
 AC_ARG_WITH([build-tag],
   [AS_HELP_STRING([--with-build-tag=TAG],
-  [identify this build in the user agent sent to peers, e.g. --with-build-tag=20261014-28d3403 announces /Neurai:2.0.0(20261014-28d3403)/ (default is none)])],
+  [identify this build in the user agent sent to peers, e.g. --with-build-tag=20261014-28d3403 announces /Neurai:0.9.0(20261014-28d3403)/])],
   [build_tag=$withval],
-  [build_tag=no])
+  [build_tag=m4_if(_CLIENT_VERSION_LABEL, [], [no], _CLIENT_VERSION_LABEL)])
 if test "x$build_tag" != xno && test "x$build_tag" != xyes && test "x$build_tag" != x; then
   if echo "$build_tag" | grep -q '[[^A-Za-z0-9 .,;:?@_-]]'; then
     AC_MSG_ERROR([--with-build-tag may only contain letters, digits, spaces and . , ; : ? @ _ -])
@@ -1349,6 +1350,11 @@ AC_SUBST(EVENT_LIBS)
 AC_SUBST(EVENT_PTHREADS_LIBS)
 AC_SUBST(ZMQ_LIBS)
 AC_SUBST(PROTOBUF_LIBS)
+case "$host_cpu" in
+  aarch64|arm64) OSX_APP_ARCH=arm64 ;;
+  *) OSX_APP_ARCH=x86_64 ;;
+esac
+AC_SUBST([OSX_APP_ARCH])
 AC_CONFIG_FILES([Makefile src/Makefile doc/man/Makefile share/setup.nsi share/qt/Info.plist test/config.ini])
 AC_CONFIG_FILES([contrib/devtools/split-debug.sh],[chmod +x contrib/devtools/split-debug.sh])
 AM_COND_IF([HAVE_DOXYGEN], [AC_CONFIG_FILES([doc/Doxyfile])])

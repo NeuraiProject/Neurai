@@ -1,1 +1,2 @@
 src/clientversion.cpp export-subst
+doc/README_windows.txt whitespace=cr-at-eol

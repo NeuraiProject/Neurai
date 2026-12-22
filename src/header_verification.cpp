@@ -194,6 +194,18 @@ bool ProcessHeadersWithParallelPoW(const std::vector<CBlockHeader>& headers,
                 return AcceptRange(headers, checked, offset, headers.size(), params, state, last, first_invalid);
             if (!VerifyHeaderWindow(window, nScriptCheckThreads, params.GetConsensus(), state)) return false;
             if (!AcceptHeaderWindow(window, params, state, last, first_invalid)) return false;
+            // Anchors also have checked[i] set. Only worker candidates that
+            // passed the full check can supply evidence for a later body.
+            {
+                LOCK(cs_main);
+                for (size_t i = 0; i < window.headers.size(); ++i) {
+                    if (!window.candidates[i] || !window.checked[i]) continue;
+                    const auto& header = window.headers[i];
+                    const auto entry = mapBlockIndex.find(header.GetHash());
+                    if (entry != mapBlockIndex.end() && entry->second->MatchesKawpowHeader(header))
+                        entry->second->fKawpowVerified = true;
+                }
+            }
             offset += window.headers.size();
             if (window.pow_failed) {
                 LogPrint(BCLog::NET, "Header window accepted after parallel PoW failure; continuing serially\n");

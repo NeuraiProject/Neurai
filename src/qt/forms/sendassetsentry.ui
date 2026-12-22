@@ -266,7 +266,7 @@
        <number>64</number>
       </property>
       <property name="placeholderText">
-       <string>Put a IPFS or Txid hash here to be sent with the asset transfer</string>
+       <string>Put an IPFS hash or transaction ID here to be sent with the asset transfer</string>
       </property>
      </widget>
     </item>

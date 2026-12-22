@@ -666,7 +666,7 @@ bool CWallet::AddAuthScriptSpendData(uint8_t witnessVersion, const uint256& comm
     if (!CCryptoKeyStore::AddAuthScriptSpendData(witnessVersion, commitment, spendData)) {
         return false;
     }
-    return CWalletDB(*dbw).WriteAuthScriptSpendData(witnessVersion, commitment, spendData);
+    return CWalletDB(*dbw, "r+", false).WriteAuthScriptSpendData(witnessVersion, commitment, spendData);
 }
 
 bool CWallet::LoadAuthScriptSpendData(uint8_t witnessVersion, const uint256& commitment, const AuthScriptSpendData& spendData)
@@ -2137,32 +2137,30 @@ isminetype CWallet::IsMine(const CTxIn &txin) const
     return ISMINE_NO;
 }
 
-CAmount CWallet::GetDebit(const CTxIn &txin, const isminefilter& filter) const {
-    CAssetOutputEntry assetData;
-    return GetDebit(txin, filter, assetData);
+bool CWalletTx::StrictAssetContext() const
+{
+    AssertLockHeld(cs_main);
+    const CBlockIndex* block = nullptr;
+    const int height = GetDepthInMainChain(block) > 0 ? block->nHeight : chainActive.Height() + 1;
+    return GetParams().GetConsensus().IsStrictAuthScriptActive(height);
 }
 
-// Note that this function doesn't distinguish between a 0-valued input,
-// and a not-"is mine" (according to the filter) input.
-CAmount CWallet::GetDebit(const CTxIn &txin, const isminefilter& filter, CAssetOutputEntry& assetData) const
+CAmount CWallet::GetDebit(const CTxIn& txin, const isminefilter& filter, CAssetOutputEntry* assetData) const
 {
-    {
-        LOCK(cs_wallet);
-        std::map<uint256, CWalletTx>::const_iterator mi = mapWallet.find(txin.prevout.hash);
-        if (mi != mapWallet.end())
-        {
-            const CWalletTx& prev = (*mi).second;
-            if (txin.prevout.n < prev.tx->vout.size())
-                if (IsMine(prev.tx->vout[txin.prevout.n]) & filter) {
-                    // if asset get that assets data from the scriptPubKey
-                    if (prev.tx->vout[txin.prevout.n].scriptPubKey.IsAssetScript())
-                        GetAssetData(prev.tx->vout[txin.prevout.n].scriptPubKey, assetData);
-
-                    return prev.tx->vout[txin.prevout.n].nValue;
-                }
-        }
+    LOCK(cs_wallet);
+    const auto it = mapWallet.find(txin.prevout.hash);
+    if (it == mapWallet.end()) return 0;
+    const CWalletTx& prev = it->second;
+    if (txin.prevout.n >= prev.tx->vout.size()) return 0;
+    const CTxOut& output = prev.tx->vout[txin.prevout.n];
+    if (assetData) {
+        const CStrictAuthScriptContext inputContext(prev.StrictAssetContext());
+        if (!(IsMine(output) & filter)) return 0;
+        if (output.scriptPubKey.IsAssetScript()) GetAssetData(output.scriptPubKey, *assetData);
+    } else if (!(IsMine(output) & filter)) {
+        return 0;
     }
-    return 0;
+    return output.nValue;
 }
 
 isminetype CWallet::IsMine(const CTxOut& txout) const
@@ -2229,7 +2227,7 @@ CAmount CWallet::HasMyAssets(const CTransaction& tx) const
     for (const CTxIn& txin : tx.vin)
     {
         CAssetOutputEntry assetData;
-        GetDebit(txin, ISMINE_ALL, assetData);
+        GetDebit(txin, ISMINE_ALL, &assetData);
         if (assetData.nAmount > 0)
             return true;
     }
@@ -2325,7 +2323,7 @@ CPubKey CWallet::GenerateNewSeed()
 
 	SecureVector& vchSeed = newHdChain.vchSeed;
 	if (!newHdChain.SetMnemonic(vchMnemonic, vchMnemonicPassphrase, vchSeed))
-		throw std::runtime_error(std::string(__func__) + ": SetMnemonic failed");
+		throw std::invalid_argument("Invalid mnemonic. Check the recovery words and checksum.");
 
 	g_vchSeed = vchSeed;
 
@@ -2534,6 +2532,7 @@ void CWalletTx::GetAmounts(std::list<COutputEntry>& listReceived,
     }
 
     // Sent/received.
+    const CStrictAuthScriptContext outputContext(StrictAssetContext());
     for (unsigned int i = 0; i < tx->vout.size(); ++i)
     {
         const CTxOut& txout = tx->vout[i];
@@ -3335,6 +3334,7 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
             if (nDepth < nMinDepth || nDepth > nMaxDepth)
                 continue;
 
+            const CStrictAuthScriptContext outputContext(pcoin->StrictAssetContext());
             for (unsigned int i = 0; i < pcoin->tx->vout.size(); i++) {
 
                 int nType;
@@ -3479,10 +3479,11 @@ std::map<CTxDestination, std::vector<COutput>> CWallet::ListAssets() const
     for (const auto& output : lockedCoins) {
         auto it = mapWallet.find(output.hash);
         if (it != mapWallet.end()) {
-            if (!it->second.tx->vout[output.n].scriptPubKey.IsAssetScript()) // If not an asset script skip it
-                continue;
+            if (output.n >= it->second.tx->vout.size()) continue;
+            const CStrictAuthScriptContext outputContext(it->second.StrictAssetContext());
+            if (!it->second.tx->vout[output.n].scriptPubKey.IsAssetScript()) continue;
             int depth = it->second.GetDepthInMainChain();
-            if (depth >= 0 && output.n < it->second.tx->vout.size() &&
+            if (depth >= 0 &&
                 IsMine(it->second.tx->vout[output.n]) == ISMINE_SPENDABLE) {
                 CTxDestination address;
                 if (ExtractDestination(FindNonChangeParentOutput(*it->second.tx, output.n).scriptPubKey, address)) {
@@ -4051,6 +4052,7 @@ bool CWallet::SelectAssetsMinConf(const CAmount& nTargetValue, const int nConfMi
 
         int nType = -1;
         bool fIsOwner = false;
+        const CStrictAuthScriptContext inputContext(pcoin->StrictAssetContext());
         if (!coin.txout.scriptPubKey.IsAssetScript(nType, fIsOwner)) {
             continue;
         }
@@ -4656,7 +4658,10 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                                 // Check the verifier string against the change address, if it fails, we will try to send the change back to the same input that created this transaction
                                 if (!ContextualCheckVerifierString(passets, verifier.verifier_string, change_address, strFailReason)) {
                                     // Loop through all assets that are inputs into the transaction
-                                    for (auto asset: setAssets) {
+                                    for (const auto& asset : setAssets) {
+                                        const auto it = mapWallet.find(asset.outpoint.hash);
+                                        if (it == mapWallet.end()) continue;
+                                        const CStrictAuthScriptContext inputContext(it->second.StrictAssetContext());
                                         if (asset.txout.scriptPubKey.IsAssetScript()) {
                                             CAssetOutputEntry outputData;
                                             if (!GetAssetData(asset.txout.scriptPubKey, outputData)) {
@@ -6444,8 +6449,14 @@ CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
         LogPrintf("Wallet address type: %s\n", WalletAddressTypeName(addressType));
 
         // generate a new seed
-        if (walletInstance->hdChain.IsBip44())
-            walletInstance->GenerateNewSeed();
+        if (walletInstance->hdChain.IsBip44()) {
+            try {
+                walletInstance->GenerateNewSeed();
+            } catch (const std::invalid_argument&) {
+                InitError(_("Invalid mnemonic. Check the recovery words and checksum."));
+                return nullptr;
+            }
+        }
 
         // Commit a usable identity before the potentially long initial refill.
         // On interruption the same seed and counters will be loaded on retry.

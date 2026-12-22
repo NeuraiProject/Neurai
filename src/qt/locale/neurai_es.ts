@@ -370,6 +370,18 @@
         <source>(change)</source>
         <translation>(cambio)</translation>
     </message>
+    <message>
+        <source>Dust:</source>
+        <translation>Polvo:</translation>
+    </message>
+    <message>
+        <source>Copy after fee</source>
+        <translation>Copiar importe tras la comisión</translation>
+    </message>
+    <message>
+        <source>Copy dust</source>
+        <translation>Copiar polvo</translation>
+    </message>
 </context>
 <context>
     <name>AssetTableModel</name>
@@ -473,21 +485,252 @@
         <translation>Confirmación de tiempo al objetivo:</translation>
     </message>
     <message>
-        <source>Indicates that the sender may wish to replace this transaction with a new one paying higher fees (prior to being confirmed).</source>
-        <translation>Indica que quien envía tal vez desee reemplazar esta transacción con una nueva pagando comisiones mas altas (primeramente siendo confirmado)</translation>
-    </message>
-    <message>
-        <source>Request Replace-By-Fee</source>
-        <translation>Requerir reemplazo-por-comisión </translation>
-    </message>
-    <message>
         <source>Confirm the send action</source>
         <translation>Confirmar la acción de enviar</translation>
     </message>
-    </context>
+    <message>
+        <source>Dust:</source>
+        <translation>Polvo:</translation>
+    </message>
+    <message>
+        <source>Fee:</source>
+        <translation>Comisión</translation>
+    </message>
+    <message>
+        <source>After Fee:</source>
+        <translation>Tras la comisión</translation>
+    </message>
+    <message>
+        <source>Using the fallbackfee can result in sending a transaction that will take several hours or days (or never) to confirm. Consider choosing your fee manually or wait until you have validated the complete chain.</source>
+        <translation>Con la comisión de reserva, la transacción puede tardar horas o días en confirmarse, o incluso no confirmarse nunca. Elige la comisión manualmente o espera a que se valide toda la cadena.</translation>
+    </message>
+    <message>
+        <source>If the custom fee is set to 1000 satoshis and the transaction is only 250 bytes, then "per kilobyte" only pays 250 satoshis in fee, while "total at least" pays 1000 satoshis. For transactions bigger than a kilobyte both pay by kilobyte.</source>
+        <translation>Si la comisión se establece en 1000 satoshis y la transacción está a sólo 250 bytes, entonces "por kilobyte" sólo paga 250 satoshis de cuota, mientras que "el mínimo total" pagaría 1.000 satoshis. Para las transacciones más grandes que un kilobyte ambos pagan por kilobyte</translation>
+    </message>
+    <message>
+        <source>Paying only the minimum fee is just fine as long as there is less transaction volume than space in the blocks. But be aware that this can end up in a never confirming transaction once there is more demand for neurai transactions than the network can process.</source>
+        <translation>Pagar solamente la comisión mínima es correcto, siempre y cuando haya menos volumen de transacciones que el espacio en los bloques. Pero tenga en cuenta que esto puede terminar en una transacción nunca confirmada, una vez que haya más demanda para transacciones Neurai que la red pueda procesar.</translation>
+    </message>
+    <message>
+        <source>S&amp;end</source>
+        <translation>&amp;Enviar</translation>
+    </message>
+    <message>
+        <source>Clear all fields of the form.</source>
+        <translation>Borrar todos los campos del formulario.</translation>
+    </message>
+    <message>
+        <source>Clear &amp;All</source>
+        <translation>Vaciar &amp;todo</translation>
+    </message>
+    <message>
+        <source>Transfer to multiple recipients at once</source>
+        <translation>Transferir a varios destinatarios a la vez</translation>
+    </message>
+    <message>
+        <source>Add &amp;Recipient</source>
+        <translation>Añadir &amp;destinatario</translation>
+    </message>
+    <message>
+        <source>Balance:</source>
+        <translation>Saldo:</translation>
+    </message>
+    <message>
+        <source>Copy quantity</source>
+        <translation>Copiar cantidad</translation>
+    </message>
+    <message>
+        <source>Copy amount</source>
+        <translation>Copiar cantidad</translation>
+    </message>
+    <message>
+        <source>Copy fee</source>
+        <translation>Copiar comisión</translation>
+    </message>
+    <message>
+        <source>Copy after fee</source>
+        <translation>Copiar importe tras la comisión</translation>
+    </message>
+    <message>
+        <source>Copy bytes</source>
+        <translation>Copiar bytes</translation>
+    </message>
+    <message>
+        <source>Copy dust</source>
+        <translation>Copiar polvo</translation>
+    </message>
+    <message>
+        <source>Copy change</source>
+        <translation>Copiar cambio</translation>
+    </message>
+    <message>
+        <source>%1 (%2 blocks)</source>
+        <translation>%1 (%2 bloques)</translation>
+    </message>
+    <message>
+        <source>%1 to %2</source>
+        <translation>%1 a %2</translation>
+    </message>
+    <message>
+        <source>Are you sure you want to send?</source>
+        <translation>¿Seguro que quiere enviar?</translation>
+    </message>
+    <message>
+        <source>added as transaction fee</source>
+        <translation>añadido como comisión de transacción</translation>
+    </message>
+    <message>
+        <source>virtual size: %1 kVB</source>
+        <translation>Tamaño virtual de %1 kVB</translation>
+    </message>
+    <message>
+        <source>Confirm send assets</source>
+        <translation>Confirmar el envío de activos</translation>
+    </message>
+    <message>
+        <source>The recipient address is not valid. Please recheck.</source>
+        <translation>La dirección de destinatario no es válida. Por favor revísela.</translation>
+    </message>
+    <message>
+        <source>The amount to pay must be larger than 0.</source>
+        <translation>La cantidad a pagar debe de ser mayor que 0.</translation>
+    </message>
+    <message>
+        <source>The amount exceeds your balance.</source>
+        <translation>La cantidad excede su saldo.</translation>
+    </message>
+    <message>
+        <source>The total exceeds your balance when the %1 transaction fee is included.</source>
+        <translation>El total excede su saldo cuando la comisión de transacción de %1 es incluida.</translation>
+    </message>
+    <message>
+        <source>Duplicate address found: addresses should only be used once each.</source>
+        <translation>Dirección duplicada encontrada: la dirección sólo debería ser utilizada una vez por cada uso.</translation>
+    </message>
+    <message>
+        <source>Transaction creation failed!</source>
+        <translation>¡Falló la creación de transacción!</translation>
+    </message>
+    <message>
+        <source>The transaction was rejected with the following reason: %1</source>
+        <translation>Se ha rechazado la transacción por la siguiente razón: %1</translation>
+    </message>
+    <message>
+        <source>A fee higher than %1 is considered an absurdly high fee.</source>
+        <translation>Una comisión mayor que %1 se considera una cuota irracionalmente alta.</translation>
+    </message>
+    <message>
+        <source>Payment request expired.</source>
+        <translation>Solicitud de pago caducada.</translation>
+    </message>
+    <message>
+        <source>Pay only the required fee of %1</source>
+        <translation>Pagar únicamente la comisión solicitada de %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Estimated to begin confirmation within %n block(s).</source>
+        <translation>
+            <numerusform>Se estima que la confirmación comenzará en %n bloque.</numerusform>
+            <numerusform>Se estima que la confirmación comenzará en %n bloques.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Warning: Invalid Neurai address</source>
+        <translation>Alerta: dirección Neurai inválida</translation>
+    </message>
+    <message>
+        <source>Warning: Unknown change address</source>
+        <translation>Alerta: dirección cambiada desconocida</translation>
+    </message>
+    <message>
+        <source>Confirm custom change address</source>
+        <translation>Confirmar dirección de cambio personalizada</translation>
+    </message>
+    <message>
+        <source>The address you selected for change is not part of this wallet. Any or all funds in your wallet may be sent to this address. Are you sure?</source>
+        <translation>La dirección que ha seleccionado para cambiar no es parte de este monedero. ninguno o todos los fondos de su monedero pueden ser enviados a esta dirección. ¿Está seguro?</translation>
+    </message>
+    <message>
+        <source>(no label)</source>
+        <translation>(sin etiqueta)</translation>
+    </message>
+</context>
 <context>
     <name>AssignQualifier</name>
-    </context>
+    <message>
+        <source>Frame</source>
+        <translation>Marco</translation>
+    </message>
+    <message>
+        <source>Select Type:</source>
+        <translation>Selecciona el tipo</translation>
+    </message>
+    <message>
+        <source>Select Qualifier:</source>
+        <translation>Selecciona el calificador</translation>
+    </message>
+    <message>
+        <source>Address:</source>
+        <translation>Dirección</translation>
+    </message>
+    <message>
+        <source>IPFS / Hash:</source>
+        <translation>IPFS / hash</translation>
+    </message>
+    <message>
+        <source>Custom Change Address</source>
+        <translation>Dirección de cambio personalizada</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <translation>Comprobar</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Vaciar</translation>
+    </message>
+    <message>
+        <source>Submit</source>
+        <translation>Enviar</translation>
+    </message>
+    <message>
+        <source>Assign Qualifier</source>
+        <translation>Asignar calificador</translation>
+    </message>
+    <message>
+        <source>Remove Qualifier</source>
+        <translation>Eliminar calificador</translation>
+    </message>
+    <message>
+        <source>Data has been validated, You can now submit the qualifier request</source>
+        <translation>Datos validados. Ya puedes enviar la solicitud de calificación.</translation>
+    </message>
+    <message>
+        <source>Must have a qualifier asset selected</source>
+        <translation>Selecciona un activo calificador.</translation>
+    </message>
+    <message>
+        <source>Qualifier information is unavailable.</source>
+        <translation>La información del calificador no está disponible.</translation>
+    </message>
+    <message>
+        <source>This subqualifier predates activation and can no longer change tags.</source>
+        <translation>Este subcalificador es anterior a la activación y ya no puede cambiar etiquetas.</translation>
+    </message>
+    <message>
+        <source>This tag is inherited. Remove the subqualifier that grants it.</source>
+        <translation>Esta etiqueta es heredada. Elimina el subcalificador que la otorga.</translation>
+    </message>
+    <message>
+        <source>This address does not have the tag.</source>
+        <translation>Esta dirección no tiene la etiqueta.</translation>
+    </message>
+    <message>
+        <source>This address already has the tag.</source>
+        <translation>Esta dirección ya tiene la etiqueta.</translation>
+    </message>
+</context>
 <context>
     <name>BanTableModel</name>
     <message>
@@ -603,7 +846,7 @@
     </message>
     <message>
         <source>Copy after fee</source>
-        <translation>Copiar después de couta</translation>
+        <translation>Copiar importe tras la comisión</translation>
     </message>
     <message>
         <source>Copy bytes</source>
@@ -649,13 +892,17 @@
         <source>(change)</source>
         <translation>(cambio)</translation>
     </message>
+    <message>
+        <source>Silent payment</source>
+        <translation>Pago silencioso</translation>
+    </message>
+    <message>
+        <source>Received at your silent payment code. Spending it together with other coins or other silent payments links them on the blockchain.</source>
+        <translation>Recibido mediante tu código de pago silencioso. Si gastas estos fondos junto con otras monedas u otros pagos silenciosos, quedarán vinculados en la cadena de bloques.</translation>
+    </message>
 </context>
 <context>
     <name>CreateAssetDialog</name>
-    <message>
-        <source>Request Replace-By-Fee</source>
-        <translation>Solicita "Reemplazo-por-fee"</translation>
-    </message>
     <message>
         <source>Create Asset</source>
         <translation>Crear activo </translation>
@@ -664,7 +911,392 @@
         <source>Clear</source>
         <translation>Vaciar</translation>
     </message>
-    </context>
+    <message>
+        <source>Coin Control Features</source>
+        <translation>Opciones de control de monedas</translation>
+    </message>
+    <message>
+        <source>Inputs...</source>
+        <translation>Entradas...</translation>
+    </message>
+    <message>
+        <source>automatically selected</source>
+        <translation>selección automática</translation>
+    </message>
+    <message>
+        <source>Insufficient funds!</source>
+        <translation>Fondos insuficientes!</translation>
+    </message>
+    <message>
+        <source>Quantity:</source>
+        <translation>Cantidad:</translation>
+    </message>
+    <message>
+        <source>Bytes:</source>
+        <translation>Bytes:</translation>
+    </message>
+    <message>
+        <source>Amount:</source>
+        <translation>Importe</translation>
+    </message>
+    <message>
+        <source>Dust:</source>
+        <translation>Polvo:</translation>
+    </message>
+    <message>
+        <source>Fee:</source>
+        <translation>Comisión</translation>
+    </message>
+    <message>
+        <source>After Fee:</source>
+        <translation>Tras la comisión</translation>
+    </message>
+    <message>
+        <source>Change:</source>
+        <translation>Cambio:</translation>
+    </message>
+    <message>
+        <source>If this is activated, but the change address is empty or invalid, change will be sent to a newly generated address.</source>
+        <translation>Si se marca esta opción pero la dirección de cambio está vacía o es inválida, el cambio se enviará a una nueva dirección recién generada.</translation>
+    </message>
+    <message>
+        <source>Custom change address</source>
+        <translation>Dirección de cambio personalizada</translation>
+    </message>
+    <message>
+        <source>Name:</source>
+        <translation>Nombre</translation>
+    </message>
+    <message>
+        <source>A-Z 0-9 and . or _ as the second character</source>
+        <translation>A-Z, 0-9 y punto o guion bajo como segundo carácter</translation>
+    </message>
+    <message>
+        <source>The name of the asset you would like to create</source>
+        <translation>Nombre del activo que quieres crear</translation>
+    </message>
+    <message>
+        <source>Address:</source>
+        <translation>Dirección</translation>
+    </message>
+    <message>
+        <source>The XNA address that will hold this asset (You must own this address). Leave blank to create a new address.</source>
+        <translation>Dirección XNA tuya que recibirá este activo. Déjala en blanco para crear una nueva.</translation>
+    </message>
+    <message>
+        <source>Verifier String:</source>
+        <translation>Expresión de verificación</translation>
+    </message>
+    <message>
+        <source>Create a verifier string built from Qualifier names e.g (#KYC &amp; #VALID). Leave blank to default to true</source>
+        <translation>Crea una expresión con nombres de calificadores, por ejemplo (#KYC &amp; #VALID). Déjala en blanco para aceptar cualquier dirección.</translation>
+    </message>
+    <message>
+        <source>Warning:</source>
+        <translation>Aviso</translation>
+    </message>
+    <message>
+        <source>The number of assets that will be created</source>
+        <translation>Número de unidades del activo que se crearán</translation>
+    </message>
+    <message>
+        <source>Units:</source>
+        <translation>Decimales</translation>
+    </message>
+    <message>
+        <source>Check Availability</source>
+        <translation>Comprobar disponibilidad</translation>
+    </message>
+    <message>
+        <source>How divisible the assets will be (e.g. 8 = 1.00000000, 2 = 1.00)</source>
+        <translation>Divisibilidad del activo (p. ej., 8 = 1,00000000, 2 = 1,00)</translation>
+    </message>
+    <message>
+        <source>e.g. 1</source>
+        <translation>p. ej., 1</translation>
+    </message>
+    <message>
+        <source>If the owner of this asset will be able to issue more assets in the future</source>
+        <translation>Indica si el propietario podrá emitir más unidades de este activo en el futuro</translation>
+    </message>
+    <message>
+        <source>Reissuable</source>
+        <translation>Reemitible</translation>
+    </message>
+    <message>
+        <source>Does this asset have an ipfs hash to go with it</source>
+        <translation>Indica si el activo lleva asociado un hash de IPFS</translation>
+    </message>
+    <message>
+        <source>Add IPFS/Txid Hash</source>
+        <translation>Añadir hash de IPFS o ID de transacción</translation>
+    </message>
+    <message>
+        <source>The ipfs/txid hash that contains information about the asset</source>
+        <translation>Hash de IPFS o ID de la transacción que contiene la información del activo</translation>
+    </message>
+    <message>
+        <source>The ipfs/txid hash that is associated with the asset being created (e.g. QmU4h365LYMHx...)</source>
+        <translation>Hash de IPFS o ID de transacción asociado al nuevo activo (p. ej., QmU4h365LYMHx...)</translation>
+    </message>
+    <message>
+        <source>Browse IPFS</source>
+        <translation>Explorar IPFS</translation>
+    </message>
+    <message>
+        <source>ERROR TEXT</source>
+        <translation>TEXTO DEL ERROR</translation>
+    </message>
+    <message>
+        <source>Transaction Fee:</source>
+        <translation>Comisión de Transacción:</translation>
+    </message>
+    <message>
+        <source>Choose...</source>
+        <translation>Elija...</translation>
+    </message>
+    <message>
+        <source>Using the fallbackfee can result in sending a transaction that will take several hours or days (or never) to confirm. Consider choosing your fee manually or wait until you have validated the complete chain.</source>
+        <translation>Con la comisión de reserva, la transacción puede tardar horas o días en confirmarse, o incluso no confirmarse nunca. Elige la comisión manualmente o espera a que se valide toda la cadena.</translation>
+    </message>
+    <message>
+        <source>Warning: Fee estimation is currently not possible.</source>
+        <translation>Advertencia: la estimación de la comisión no es posible.</translation>
+    </message>
+    <message>
+        <source>collapse fee-settings</source>
+        <translation>Colapsar ajustes de comisión.</translation>
+    </message>
+    <message>
+        <source>Hide</source>
+        <translation>Ocultar</translation>
+    </message>
+    <message>
+        <source>If the custom fee is set to 1000 satoshis and the transaction is only 250 bytes, then "per kilobyte" only pays 250 satoshis in fee, while "total at least" pays 1000 satoshis. For transactions bigger than a kilobyte both pay by kilobyte.</source>
+        <translation>Si la comisión se establece en 1000 satoshis y la transacción está a sólo 250 bytes, entonces "por kilobyte" sólo paga 250 satoshis de cuota, mientras que "el mínimo total" pagaría 1.000 satoshis. Para las transacciones más grandes que un kilobyte ambos pagan por kilobyte</translation>
+    </message>
+    <message>
+        <source>per kilobyte</source>
+        <translation>por kilobyte</translation>
+    </message>
+    <message>
+        <source>Paying only the minimum fee is just fine as long as there is less transaction volume than space in the blocks. But be aware that this can end up in a never confirming transaction once there is more demand for neurai transactions than the network can process.</source>
+        <translation>Pagar solamente la comisión mínima es correcto, siempre y cuando haya menos volumen de transacciones que el espacio en los bloques. Pero tenga en cuenta que esto puede terminar en una transacción nunca confirmada, una vez que haya más demanda para transacciones Neurai que la red pueda procesar.</translation>
+    </message>
+    <message>
+        <source>(read the tooltip)</source>
+        <translation>(leer la sugerencia)</translation>
+    </message>
+    <message>
+        <source>Recommended:</source>
+        <translation>Recomendada</translation>
+    </message>
+    <message>
+        <source>C&amp;ustom:</source>
+        <translation>&amp;Personalizada</translation>
+    </message>
+    <message>
+        <source>(Smart fee not initialized yet. This usually takes a few blocks...)</source>
+        <translation>(La estimación de comisiones aún no está disponible. Suele tardar unos bloques).</translation>
+    </message>
+    <message>
+        <source>Confirmation time target:</source>
+        <translation>Tiempo de confirmación deseado</translation>
+    </message>
+    <message>
+        <source>Balance:</source>
+        <translation>Saldo:</translation>
+    </message>
+    <message>
+        <source>123.456 XNA</source>
+        <translation>123,456 XNA</translation>
+    </message>
+    <message>
+        <source>Copy quantity</source>
+        <translation>Copiar cantidad</translation>
+    </message>
+    <message>
+        <source>Copy amount</source>
+        <translation>Copiar cantidad</translation>
+    </message>
+    <message>
+        <source>Copy fee</source>
+        <translation>Copiar comisión</translation>
+    </message>
+    <message>
+        <source>Copy after fee</source>
+        <translation>Copiar importe tras la comisión</translation>
+    </message>
+    <message>
+        <source>Copy bytes</source>
+        <translation>Copiar bytes</translation>
+    </message>
+    <message>
+        <source>Copy dust</source>
+        <translation>Copiar polvo</translation>
+    </message>
+    <message>
+        <source>Copy change</source>
+        <translation>Copiar cambio</translation>
+    </message>
+    <message>
+        <source>%1 (%2 blocks)</source>
+        <translation>%1 (%2 bloques)</translation>
+    </message>
+    <message>
+        <source>Main Asset</source>
+        <translation>Activo principal</translation>
+    </message>
+    <message>
+        <source>Sub Asset</source>
+        <translation>Subactivo</translation>
+    </message>
+    <message>
+        <source>Unique Asset</source>
+        <translation>Activo único</translation>
+    </message>
+    <message>
+        <source>Messaging Channel Asset</source>
+        <translation>Canal de mensajería</translation>
+    </message>
+    <message>
+        <source>Qualifier Asset</source>
+        <translation>Activo calificador</translation>
+    </message>
+    <message>
+        <source>Sub Qualifier Asset</source>
+        <translation>Activo subcalificador</translation>
+    </message>
+    <message>
+        <source>Restricted Asset</source>
+        <translation>Activo restringido</translation>
+    </message>
+    <message>
+        <source>DePIN Asset</source>
+        <translation>Activo DePIN</translation>
+    </message>
+    <message>
+        <source>DePIN Asset (Testnet)</source>
+        <translation>Activo DePIN (red de pruebas)</translation>
+    </message>
+    <message>
+        <source>Asset Type</source>
+        <translation>Tipo de activo</translation>
+    </message>
+    <message>
+        <source>IPFS/Txid Hash must start with 'Qm' and be 46 characters or Txid Hash must have 64 hex characters</source>
+        <translation>El hash de IPFS debe empezar por «Qm» y tener 46 caracteres. El ID de transacción debe tener 64 caracteres hexadecimales.</translation>
+    </message>
+    <message>
+        <source>IPFS/Txid Hash must have size of 46 characters, or 64 hex characters</source>
+        <translation>El hash de IPFS debe tener 46 caracteres y el ID de transacción, 64 caracteres hexadecimales.</translation>
+    </message>
+    <message>
+        <source>IPFS/Txid hash is not valid. Please use a valid IPFS/Txid hash</source>
+        <translation>El hash de IPFS o el ID de transacción no es válido. Comprueba el valor introducido.</translation>
+    </message>
+    <message>
+        <source>Warning: Invalid Neurai address</source>
+        <translation>Alerta: dirección Neurai inválida</translation>
+    </message>
+    <message>
+        <source>Warning: Restricted Assets Reissuance requires an address</source>
+        <translation>La reemisión de activos restringidos requiere una dirección.</translation>
+    </message>
+    <message>
+        <source>Valid Asset</source>
+        <translation>Activo válido</translation>
+    </message>
+    <message>
+        <source>Invalid: Asset name already in use</source>
+        <translation>El nombre del activo ya está en uso</translation>
+    </message>
+    <message>
+        <source>Error: Asset Database not in sync</source>
+        <translation>La base de datos de activos no está sincronizada</translation>
+    </message>
+    <message>
+        <source>Open IPFS content?</source>
+        <translation>¿Abrir contenido de IPFS?</translation>
+    </message>
+    <message>
+        <source>Open the following IPFS content in your default browser?
+</source>
+        <translation>¿Quieres abrir el siguiente contenido de IPFS en tu navegador predeterminado?
+</translation>
+    </message>
+    <message>
+        <source>%1 to %2</source>
+        <translation>%1 a %2</translation>
+    </message>
+    <message>
+        <source>Are you sure you want to send?</source>
+        <translation>¿Seguro que quiere enviar?</translation>
+    </message>
+    <message>
+        <source>added as transaction fee</source>
+        <translation>añadido como comisión de transacción</translation>
+    </message>
+    <message>
+        <source>virtual size: %1 kVB</source>
+        <translation>Tamaño virtual de %1 kVB</translation>
+    </message>
+    <message>
+        <source>Total Amount %1</source>
+        <translation>Cantidad total %1</translation>
+    </message>
+    <message>
+        <source>or</source>
+        <translation>o</translation>
+    </message>
+    <message>
+        <source>Confirm send assets</source>
+        <translation>Confirmar el envío de activos</translation>
+    </message>
+    <message>
+        <source>Invalid: </source>
+        <translation>Valor no válido </translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Copiar</translation>
+    </message>
+    <message>
+        <source>Transaction ID Copied</source>
+        <translation>ID de transacción copiado</translation>
+    </message>
+    <message>
+        <source>Asset transaction sent to network:</source>
+        <translation>Transacción de activos enviada a la red</translation>
+    </message>
+    <message numerus="yes">
+        <source>Estimated to begin confirmation within %n block(s).</source>
+        <translation>
+            <numerusform>Se estima que la confirmación comenzará en %n bloque.</numerusform>
+            <numerusform>Se estima que la confirmación comenzará en %n bloques.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Warning: Unknown change address</source>
+        <translation>Alerta: dirección cambiada desconocida</translation>
+    </message>
+    <message>
+        <source>Confirm custom change address</source>
+        <translation>Confirmar dirección de cambio personalizada</translation>
+    </message>
+    <message>
+        <source>The address you selected for change is not part of this wallet. Any or all funds in your wallet may be sent to this address. Are you sure?</source>
+        <translation>La dirección que ha seleccionado para cambiar no es parte de este monedero. ninguno o todos los fondos de su monedero pueden ser enviados a esta dirección. ¿Está seguro?</translation>
+    </message>
+    <message>
+        <source>(no label)</source>
+        <translation>(sin etiqueta)</translation>
+    </message>
+    <message>
+        <source>Pay only the required fee of %1</source>
+        <translation>Pagar únicamente la comisión solicitada de %1</translation>
+    </message>
+</context>
 <context>
     <name>EditAddressDialog</name>
     <message>
@@ -745,10 +1377,108 @@
 </context>
 <context>
     <name>FreezeAddress</name>
-    </context>
+    <message>
+        <source>Frame</source>
+        <translation>Marco</translation>
+    </message>
+    <message>
+        <source>Restricted Asset:</source>
+        <translation>Activo restringido</translation>
+    </message>
+    <message>
+        <source>Address:</source>
+        <translation>Dirección</translation>
+    </message>
+    <message>
+        <source>Custom Change Address</source>
+        <translation>Dirección de cambio personalizada</translation>
+    </message>
+    <message>
+        <source>IPFS / Hash:</source>
+        <translation>IPFS / hash</translation>
+    </message>
+    <message>
+        <source>Single Address Options</source>
+        <translation>Opciones por dirección</translation>
+    </message>
+    <message>
+        <source>Global Options </source>
+        <translation>Opciones globales </translation>
+    </message>
+    <message>
+        <source>Free&amp;ze trading on this address</source>
+        <translation>&amp;Congelar las operaciones en esta dirección</translation>
+    </message>
+    <message>
+        <source>Unfreeze tradin&amp;g on this address</source>
+        <translation>&amp;Descongelar las operaciones en esta dirección</translation>
+    </message>
+    <message>
+        <source>Freeze all &amp;trading for the selected restricted asset</source>
+        <translation>Congelar &amp;todas las operaciones del activo restringido seleccionado</translation>
+    </message>
+    <message>
+        <source>&amp;Unfreeze all trading for the selected restricted asset</source>
+        <translation>Descongelar todas las &amp;operaciones del activo restringido seleccionado</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <translation>Comprobar</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Vaciar</translation>
+    </message>
+    <message>
+        <source>Submit</source>
+        <translation>Enviar</translation>
+    </message>
+    <message>
+        <source>Data has been validated, You can now submit the restriction transaction</source>
+        <translation>Datos validados. Ya puedes enviar la transacción de restricción.</translation>
+    </message>
+    <message>
+        <source>Must have a restricted asset selected</source>
+        <translation>Selecciona un activo restringido.</translation>
+    </message>
+    <message>
+        <source>Address is already frozen</source>
+        <translation>La dirección ya está congelada</translation>
+    </message>
+    <message>
+        <source>Address is not frozen</source>
+        <translation>La dirección no está congelada</translation>
+    </message>
+    <message>
+        <source>Restricted asset is already frozen globally</source>
+        <translation>El activo restringido ya está congelado globalmente</translation>
+    </message>
+    <message>
+        <source>Restricted asset is not frozen globally</source>
+        <translation>El activo restringido no está congelado globalmente</translation>
+    </message>
+    <message>
+        <source>Unable to preform action at this time</source>
+        <translation>No se puede realizar esta operación ahora</translation>
+    </message>
+</context>
 <context>
     <name>GUIUtil::SyncWarningMessage</name>
-    </context>
+    <message>
+        <source>Warning: transaction while syncing wallet!</source>
+        <translation>¡Estás enviando una transacción durante la sincronización de la cartera!</translation>
+    </message>
+    <message>
+        <source>You are trying to send a transaction while your wallet is not fully synced. This is not recommended because the transaction might get stuck in your wallet. Are you sure you want to proceed?
+
+Recommended action: Fully sync your wallet before sending a transaction.
+</source>
+        <translation>La cartera aún se está sincronizando. La transacción podría quedarse pendiente en la cartera. ¿Quieres continuar?
+
+Se recomienda esperar a que la cartera termine de sincronizarse antes de enviar transacciones.
+</translation>
+    </message>
+</context>
 <context>
     <name>HelpMessageDialog</name>
     <message>
@@ -803,6 +1533,10 @@
         <source>Reset all settings changed in the GUI</source>
         <translation>Reiniciar todos los ajustes modificados en el GUI</translation>
     </message>
+    <message>
+        <source>Query GitHub for updates and CoinGecko for prices (default: 1, disabled on onion-only networks)</source>
+        <translation>Consultar actualizaciones en GitHub y precios en CoinGecko (por defecto, 1, desactivado en redes que solo usan onion)</translation>
+    </message>
 </context>
 <context>
     <name>Intro</name>
@@ -834,19 +1568,229 @@
         <source>Error</source>
         <translation>Error</translation>
     </message>
-    </context>
+    <message>
+        <source>When you click OK, %1 will begin to download and process the full %4 block chain (%2GB) starting with the earliest transactions in %3 when %4 initially launched.</source>
+        <translation>Cuando pulses Aceptar, %1 empezará a descargar y procesar toda la cadena de bloques de %4 (%2 GB), desde las primeras transacciones de %3, cuando se lanzó %4.</translation>
+    </message>
+    <message>
+        <source>This initial synchronisation is very demanding, and may expose hardware problems with your computer that had previously gone unnoticed. Each time you run %1, it will continue downloading where it left off.</source>
+        <translation>La sincronización inicial exige muchos recursos y puede revelar problemas de hardware inadvertidos. Cada vez que inicies %1, la descarga continuará donde se quedó.</translation>
+    </message>
+    <message>
+        <source>If you have chosen to limit block chain storage (pruning), the historical data must still be downloaded and processed, but will be deleted afterward to keep your disk usage low.</source>
+        <translation>Si has limitado el almacenamiento de la cadena de bloques mediante la poda, también se descargarán y procesarán los datos históricos. Después se borrarán para ahorrar espacio en disco.</translation>
+    </message>
+    <message>
+        <source>Neurai</source>
+        <translation>Neurai</translation>
+    </message>
+    <message>
+        <source>At least %1 GB of data will be stored in this directory, and it will grow over time.</source>
+        <translation>Este directorio ocupará al menos %1 GB y crecerá con el tiempo.</translation>
+    </message>
+    <message>
+        <source>Approximately %1 GB of data will be stored in this directory.</source>
+        <translation>Se almacenarán unos %1 GB de datos en este directorio.</translation>
+    </message>
+    <message>
+        <source>%1 will download and store a copy of the Neurai block chain.</source>
+        <translation>%1 descargará y guardará una copia de la cadena de bloques de Neurai.</translation>
+    </message>
+    <message>
+        <source>The wallet will also be stored in this directory.</source>
+        <translation>La cartera también se guardará en este directorio.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n GB of free space available</source>
+        <translation>
+            <numerusform>%n GB de espacio libre</numerusform>
+            <numerusform>%n GB de espacio libre</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>(of %n GB needed)</source>
+        <translation>
+            <numerusform>(de %n GB necesario)</numerusform>
+            <numerusform>(de %n GB necesarios)</numerusform>
+        </translation>
+    </message>
+</context>
 <context>
     <name>MnemonicDialog</name>
-    </context>
+    <message>
+        <source>Recovery information. (Will close after 5 min)</source>
+        <translation>Información de recuperación (se cerrará en 5 minutos)</translation>
+    </message>
+    <message>
+        <source>Wallet Setup</source>
+        <translation>Configuración de la cartera</translation>
+    </message>
+    <message>
+        <source>Welcome to Neurai</source>
+        <translation>Te damos la bienvenida a Neurai</translation>
+    </message>
+    <message>
+        <source>No wallet was found in this data directory, so a new one will be created. Choose how you want to set it up.</source>
+        <translation>No hay ninguna cartera en este directorio de datos. Se creará una nueva. Elige cómo configurarla.</translation>
+    </message>
+    <message>
+        <source>Create a new wallet</source>
+        <translation>Crear una cartera nueva</translation>
+    </message>
+    <message>
+        <source>Generate a new set of 24 recovery words (BIP39).</source>
+        <translation>Genera 24 palabras de recuperación nuevas (BIP39).</translation>
+    </message>
+    <message>
+        <source>Restore a wallet</source>
+        <translation>Restaurar una cartera</translation>
+    </message>
+    <message>
+        <source>Use the recovery words of a wallet you already have.</source>
+        <translation>Usa las palabras de recuperación de una cartera que ya tengas.</translation>
+    </message>
+    <message>
+        <source>Legacy</source>
+        <translation>Heredada</translation>
+    </message>
+    <message>
+        <source>Standard</source>
+        <translation>Estándar</translation>
+    </message>
+    <message>
+        <source>Post-Quantum</source>
+        <translation>Poscuántica</translation>
+    </message>
+    <message>
+        <source>Classic Base58 addresses (secp256k1).</source>
+        <translation>Direcciones Base58 clásicas (secp256k1).</translation>
+    </message>
+    <message>
+        <source>secp256k1 signatures, strict addresses. Default.</source>
+        <translation>Firmas secp256k1 y direcciones estrictas. Opción predeterminada.</translation>
+    </message>
+    <message>
+        <source>secp256k1 signatures, strict addresses.</source>
+        <translation>Firmas secp256k1 y direcciones estrictas.</translation>
+    </message>
+    <message>
+        <source>Quantum-resistant ML-DSA-44 (FIPS 204).</source>
+        <translation>ML-DSA-44 resistente a la computación cuántica (FIPS 204).</translation>
+    </message>
+    <message>
+        <source>Seed extension word (optional)</source>
+        <translation>Palabra de extensión de la semilla (opcional)</translation>
+    </message>
+    <message>
+        <source>The Seed Extension Word is like adding a password to your seed phrase. If someone finds your recovery words but you have chosen an extension word, they will not be able to access your wallet. Without it, the wallet cannot be restored.</source>
+        <translation>La palabra de extensión funciona como una contraseña para tu frase semilla. Aunque alguien encuentre tus palabras de recuperación, necesitará también la extensión para acceder a tu cartera. Si la pierdes, no podrás restaurar la cartera.</translation>
+    </message>
+    <message>
+        <source>Seed extension word</source>
+        <translation>Palabra de extensión de la semilla</translation>
+    </message>
+    <message>
+        <source>Your recovery words</source>
+        <translation>Tus palabras de recuperación</translation>
+    </message>
+    <message>
+        <source>Press Generate words to create your 24 recovery words, then write them down in order and keep them somewhere safe. They are the only way to restore your wallet.</source>
+        <translation>Pulsa Generar palabras para crear tus 24 palabras de recuperación. Anótalas en orden y guárdalas en un lugar seguro. Son la única forma de restaurar tu cartera.</translation>
+    </message>
+    <message>
+        <source>Generate words</source>
+        <translation>Generar palabras</translation>
+    </message>
+    <message>
+        <source>Adding extra randomness from timing jitter and mouse movement to the system random generator…</source>
+        <translation>Se añade aleatoriedad al generador del sistema mediante variaciones de tiempo y movimientos del ratón…</translation>
+    </message>
+    <message>
+        <source>Anyone with these words can take your funds: never share them. If you lose them, together with the optional extension word, the wallet cannot be recovered.</source>
+        <translation>Cualquiera que tenga estas palabras puede llevarse tus fondos. Nunca las compartas. Si las pierdes o pierdes la palabra de extensión opcional, no podrás recuperar la cartera.</translation>
+    </message>
+    <message>
+        <source>Address type</source>
+        <translation>Tipo de dirección</translation>
+    </message>
+    <message>
+        <source>An extra word you choose and remember, which protects the recovery words. Write it down too.</source>
+        <translation>Elige una palabra adicional para proteger las palabras de recuperación. Memorízala y anótala también.</translation>
+    </message>
+    <message>
+        <source>I have written down my recovery words and will keep them safe</source>
+        <translation>He anotado mis palabras de recuperación y las guardaré en un lugar seguro</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Atrás</translation>
+    </message>
+    <message>
+        <source>Create wallet</source>
+        <translation>Crear cartera</translation>
+    </message>
+    <message>
+        <source>Enter the recovery words of your wallet in order, separated by spaces.</source>
+        <translation>Escribe en orden las palabras de recuperación de tu cartera, separadas por espacios.</translation>
+    </message>
+    <message>
+        <source>word1 word2 word3 ...</source>
+        <translation>palabra1 palabra2 palabra3...</translation>
+    </message>
+    <message>
+        <source>Address type of the wallet being restored</source>
+        <translation>Tipo de dirección de la cartera que vas a restaurar</translation>
+    </message>
+    <message>
+        <source>Choose the type the wallet was created with: each type derives its own addresses from the seed, so restoring with a different type shows a different wallet.</source>
+        <translation>Elige el tipo original de la cartera. Cada tipo deriva sus propias direcciones a partir de la semilla. Si eliges otro, verás una cartera distinta.</translation>
+    </message>
+    <message>
+        <source>Only if the wallet was created with an extension word.</source>
+        <translation>Solo si creaste la cartera con una palabra de extensión.</translation>
+    </message>
+    <message>
+        <source>Restore wallet</source>
+        <translation>Restaurar cartera</translation>
+    </message>
+    <message>
+        <source>New words</source>
+        <translation>Palabras nuevas</translation>
+    </message>
+    <message>
+        <source>Generate your recovery words first.</source>
+        <translation>Genera primero tus palabras de recuperación.</translation>
+    </message>
+    <message>
+        <source>Words are not valid, please generate new words and try again.</source>
+        <translation>Las palabras no son válidas. Genera otras y vuelve a intentarlo.</translation>
+    </message>
+    <message>
+        <source>1 word</source>
+        <translation>1 palabra</translation>
+    </message>
+    <message>
+        <source>%1 words</source>
+        <translation>%1 palabras</translation>
+    </message>
+    <message>
+        <source>12, 18 or 24 words</source>
+        <translation>12, 18 o 24 palabras</translation>
+    </message>
+    <message>
+        <source>Words are not valid, please check the words and the language, and try again.</source>
+        <translation>Las palabras no son válidas. Comprueba las palabras y el idioma y vuelve a intentarlo.</translation>
+    </message>
+</context>
 <context>
     <name>MnemonicDialog1</name>
-    </context>
+</context>
 <context>
     <name>MnemonicDialog2</name>
-    </context>
+</context>
 <context>
     <name>MnemonicDialog3</name>
-    </context>
+</context>
 <context>
     <name>ModalOverlay</name>
     <message>
@@ -900,7 +1844,67 @@
 </context>
 <context>
     <name>MyRestrictedAssetsTableModel</name>
-    </context>
+    <message>
+        <source>Date</source>
+        <translation>Fecha</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Tipo</translation>
+    </message>
+    <message>
+        <source>Address</source>
+        <translation>Dirección</translation>
+    </message>
+    <message>
+        <source>Asset Name</source>
+        <translation>Nombre del activo</translation>
+    </message>
+    <message>
+        <source>Tagged</source>
+        <translation>Etiquetado</translation>
+    </message>
+    <message>
+        <source>Untagged</source>
+        <translation>Sin etiqueta</translation>
+    </message>
+    <message>
+        <source>Frozen</source>
+        <translation>Congelado</translation>
+    </message>
+    <message>
+        <source>Unfrozen</source>
+        <translation>Descongelado</translation>
+    </message>
+    <message>
+        <source>Other</source>
+        <translation>Otra</translation>
+    </message>
+    <message>
+        <source>watch-only</source>
+        <translation>de observación</translation>
+    </message>
+    <message>
+        <source>(no label)</source>
+        <translation>(sin etiqueta)</translation>
+    </message>
+    <message>
+        <source>Date and time that the transaction was received.</source>
+        <translation>Fecha y hora en que se recibió la transacción.</translation>
+    </message>
+    <message>
+        <source>Type of transaction.</source>
+        <translation>Tipo de transacción.</translation>
+    </message>
+    <message>
+        <source>User-defined intent/purpose of the transaction.</source>
+        <translation>Descripción de la transacción definido por el usuario.</translation>
+    </message>
+    <message>
+        <source>The asset (or XNA) removed or added to balance.</source>
+        <translation>Activo (o XNA) que se ha restado o sumado al saldo.</translation>
+    </message>
+</context>
 <context>
     <name>OpenURIDialog</name>
     <message>
@@ -1130,6 +2134,102 @@
         <source>The supplied proxy address is invalid.</source>
         <translation>La dirección proxy indicada es inválida.</translation>
     </message>
+    <message>
+        <source>Shows if the supplied default SOCKS5 proxy is used to reach peers via this network type.</source>
+        <translation>Indica si se usa el proxy SOCKS5 predeterminado para conectar con otros nodos por este tipo de red.</translation>
+    </message>
+    <message>
+        <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor hidden services:</source>
+        <translation>Usar un proxy SOCKS&amp;5 independiente para conectar con nodos mediante servicios ocultos de Tor</translation>
+    </message>
+    <message>
+        <source>Hide the icon from the system tray.</source>
+        <translation>Ocultar el icono del área de notificación.</translation>
+    </message>
+    <message>
+        <source>&amp;Hide tray icon</source>
+        <translation>&amp;Ocultar el icono del área de notificación</translation>
+    </message>
+    <message>
+        <source>&amp;Currency Unit:</source>
+        <translation>&amp;Unidad monetaria</translation>
+    </message>
+    <message>
+        <source>Choose which currency to display the realtime value of XNA in (ie: BTC/XNA).</source>
+        <translation>Elige la moneda en la que se mostrará el valor de XNA en tiempo real (p. ej., BTC/XNA).</translation>
+    </message>
+    <message>
+        <source>Open the %1 configuration file from the working directory.</source>
+        <translation>Abrir el archivo de configuración de %1 desde el directorio de trabajo.</translation>
+    </message>
+    <message>
+        <source>Open Configuration File</source>
+        <translation>Abrir archivo de configuración</translation>
+    </message>
+    <message>
+        <source>Open %1 on the test network (testnet) from the next start. Testnet has its own data folder and wallet. Uncheck it to go back to mainnet. -testnet or -regtest on the command line or in the configuration file take precedence.</source>
+        <translation>Abrir %1 en la red de pruebas (testnet) a partir del próximo inicio. Esta red tiene su propia carpeta de datos y su propia cartera. Desmarca la opción para volver a la red principal. Los parámetros -testnet y -regtest de la línea de comandos o del archivo de configuración tienen prioridad.</translation>
+    </message>
+    <message>
+        <source>Use the &amp;test network (testnet) from the next start</source>
+        <translation>Usar la red de &amp;pruebas (testnet) a partir del próximo inicio</translation>
+    </message>
+    <message>
+        <source>Enable fee control features</source>
+        <translation>Activar el control de comisiones</translation>
+    </message>
+    <message>
+        <source>Accept connections from outside.</source>
+        <translation>Aceptar conexiones externas.</translation>
+    </message>
+    <message>
+        <source>Allow incomin&amp;g connections</source>
+        <translation>Permitir conexiones &amp;entrantes</translation>
+    </message>
+    <message>
+        <source>Only show toolbar icons. No text.</source>
+        <translation>Mostrar solo los iconos de la barra de herramientas, sin texto.</translation>
+    </message>
+    <message>
+        <source>&amp;Icons only</source>
+        <translation>Solo &amp;iconos</translation>
+    </message>
+    <message>
+        <source>&amp;Third party transaction URLs</source>
+        <translation>URL de &amp;terceros para transacciones</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Restablecer</translation>
+    </message>
+    <message>
+        <source>Third party URL for IPFS-viewer. %s in the URL is replaced by IPFS hash.</source>
+        <translation>URL de un visor de IPFS externo. Se sustituye %s por el hash de IPFS.</translation>
+    </message>
+    <message>
+        <source>IPFS Viewer URL</source>
+        <translation>URL del visor de IPFS</translation>
+    </message>
+    <message>
+        <source>Enable Dark Mode</source>
+        <translation>Activar el modo oscuro</translation>
+    </message>
+    <message>
+        <source>Configuration options</source>
+        <translation>Opciones de configuración</translation>
+    </message>
+    <message>
+        <source>The configuration file is used to specify advanced user options which override GUI settings. Additionally, any command-line options will override this configuration file.</source>
+        <translation>En el archivo de configuración se especifican opciones avanzadas que prevalecen sobre los ajustes de la interfaz gráfica. Las opciones de la línea de comandos tienen prioridad sobre las del archivo.</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>Error</translation>
+    </message>
+    <message>
+        <source>The configuration file could not be opened.</source>
+        <translation>No se ha podido abrir el archivo de configuración.</translation>
+    </message>
 </context>
 <context>
     <name>OverviewPage</name>
@@ -1233,7 +2333,57 @@
         <source>Open IPFS in Browser</source>
         <translation>Abrir el navegador IPFS</translation>
     </message>
-    </context>
+    <message>
+        <source>XNA Balances</source>
+        <translation>Saldos de XNA</translation>
+    </message>
+    <message>
+        <source>Asset Balances</source>
+        <translation>Saldos de activos</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>Buscar</translation>
+    </message>
+    <message>
+        <source>Send</source>
+        <translation>Enviar</translation>
+    </message>
+    <message>
+        <source>Receive</source>
+        <translation>Recibir</translation>
+    </message>
+    <message>
+        <source>Create asset</source>
+        <translation>Crear activo</translation>
+    </message>
+    <message>
+        <source>Silent Payments (watch-only)</source>
+        <translation>Pagos silenciosos (solo lectura)</translation>
+    </message>
+    <message>
+        <source>Silent Payments</source>
+        <translation>Pagos silenciosos</translation>
+    </message>
+    <message>
+        <source>Payments:</source>
+        <translation>Pagos</translation>
+    </message>
+    <message>
+        <source>Received payments not spent yet. Each one is a separate coin.</source>
+        <translation>Pagos recibidos pendientes de gastar. Cada uno es una moneda independiente.</translation>
+    </message>
+    <message>
+        <source>Open IPFS content?</source>
+        <translation>¿Abrir contenido de IPFS?</translation>
+    </message>
+    <message>
+        <source>Open the following IPFS content in your default browser?
+</source>
+        <translation>¿Quieres abrir el siguiente contenido de IPFS en tu navegador predeterminado?
+</translation>
+    </message>
+</context>
 <context>
     <name>PaymentServer</name>
     <message>
@@ -1324,6 +2474,10 @@
         <source>Payment acknowledged</source>
         <translation>Pago declarado</translation>
     </message>
+    <message>
+        <source>This silent payment code belongs to another network: %1</source>
+        <translation>Este código de pago silencioso pertenece a otra red (%1)</translation>
+    </message>
 </context>
 <context>
     <name>PeerTableModel</name>
@@ -1401,6 +2555,96 @@
     <message>
         <source>unknown</source>
         <translation>desconocido</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n second(s)</source>
+        <translation>
+            <numerusform>%n segundo</numerusform>
+            <numerusform>%n segundos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n minute(s)</source>
+        <translation>
+            <numerusform>%n minuto</numerusform>
+            <numerusform>%n minutos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n hour(s)</source>
+        <translation>
+            <numerusform>%n hora</numerusform>
+            <numerusform>%n horas</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n day(s)</source>
+        <translation>
+            <numerusform>%n día</numerusform>
+            <numerusform>%n días</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n week(s)</source>
+        <translation>
+            <numerusform>%n semana</numerusform>
+            <numerusform>%n semanas</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n year(s)</source>
+        <translation>
+            <numerusform>%n año</numerusform>
+            <numerusform>%n años</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1 B</source>
+        <translation>%1 B</translation>
+    </message>
+    <message>
+        <source>%1 KB</source>
+        <translation>%1 KB</translation>
+    </message>
+    <message>
+        <source>%1 MB</source>
+        <translation>%1 MB</translation>
+    </message>
+    <message>
+        <source>%1 GB</source>
+        <translation>%1 GB</translation>
+    </message>
+    <message>
+        <source>Unknown</source>
+        <translation>Desconocido</translation>
+    </message>
+    <message>
+        <source>Frozen + Self Revoked</source>
+        <translation>Congelado y autorrevocado</translation>
+    </message>
+    <message>
+        <source>Frozen</source>
+        <translation>Congelado</translation>
+    </message>
+    <message>
+        <source>Self Revoked</source>
+        <translation>Autorrevocado</translation>
+    </message>
+    <message>
+        <source>Active</source>
+        <translation>Activo</translation>
+    </message>
+    <message>
+        <source>Only Legacy wallets are available. Strict address activation has not been scheduled.</source>
+        <translation>Solo están disponibles las carteras heredadas. Aún no se ha programado la activación de las direcciones estrictas.</translation>
+    </message>
+    <message>
+        <source>You can prepare a Standard or Post-Quantum wallet now. Payments to these addresses start at block %1.</source>
+        <translation>Ya puedes preparar una cartera estándar o poscuántica. Los pagos a estas direcciones comenzarán en el bloque %1.</translation>
+    </message>
+    <message>
+        <source>The address type is stored in the wallet when it is created and cannot be changed later.</source>
+        <translation>El tipo de dirección se guarda al crear la cartera y no se puede cambiar después.</translation>
     </message>
 </context>
 <context>
@@ -1759,6 +3003,90 @@
         <source>Unknown</source>
         <translation>Desconocido</translation>
     </message>
+    <message>
+        <source>Positronic fork</source>
+        <translation>Bifurcación Positronic</translation>
+    </message>
+    <message>
+        <source>Header synchronization</source>
+        <translation>Sincronización de cabeceras</translation>
+    </message>
+    <message>
+        <source>Requested header batches</source>
+        <translation>Lotes de cabeceras solicitados</translation>
+    </message>
+    <message>
+        <source>Headers in batches</source>
+        <translation>Cabeceras en lotes</translation>
+    </message>
+    <message>
+        <source>Average batch time</source>
+        <translation>Tiempo medio por lote</translation>
+    </message>
+    <message>
+        <source>Last requested batch</source>
+        <translation>Último lote solicitado</translation>
+    </message>
+    <message>
+        <source>-zapwallettxes=1: Delete all wallet transactions and recover them with a rescan. (Keeps metadata)</source>
+        <translation>-zapwallettxes=1 elimina todas las transacciones de la cartera y las recupera mediante un nuevo escaneo. Conserva los metadatos.</translation>
+    </message>
+    <message>
+        <source>Use to recover balance when transactions fail to broadcast to the network.</source>
+        <translation>Úsalo para recuperar el saldo si las transacciones no se difunden por la red.</translation>
+    </message>
+    <message>
+        <source>-reindex: Rebuild chain state and block index from the blk00*.dat files on disk. (Long process)</source>
+        <translation>-reindex reconstruye el estado de la cadena y el índice de bloques a partir de los archivos blk00*.dat del disco. Es un proceso largo.</translation>
+    </message>
+    <message>
+        <source>Use after importing private keys or restoring a wallet.dat backup.</source>
+        <translation>Úsalo después de importar claves privadas o restaurar una copia de seguridad de wallet.dat.</translation>
+    </message>
+    <message>
+        <source>SQLite version</source>
+        <translation>Versión de SQLite</translation>
+    </message>
+    <message>
+        <source>WARNING: Scammers have been active, telling users to type commands here, stealing their wallet contents. Do not use this console without fully understanding the ramifications of a command.</source>
+        <translation>Hay estafadores que piden a los usuarios que escriban comandos aquí para robarles los fondos. Usa la consola solo si entiendes todas las consecuencias del comando.</translation>
+    </message>
+    <message>
+        <source>Different heights by rule</source>
+        <translation>Alturas distintas según la regla</translation>
+    </message>
+    <message>
+        <source>Not scheduled</source>
+        <translation>Sin programar</translation>
+    </message>
+    <message>
+        <source>Height %1 · Blocks remaining %2</source>
+        <translation>Altura %1 · Bloques restantes %2</translation>
+    </message>
+    <message>
+        <source>active</source>
+        <translation>activo</translation>
+    </message>
+    <message>
+        <source>inactive</source>
+        <translation>inactivo</translation>
+    </message>
+    <message>
+        <source>%1 · Tip %2 · Next block %3</source>
+        <translation>%1 · Bloque actual %2 · Siguiente bloque %3</translation>
+    </message>
+    <message>
+        <source>Response: %1 · validation: %2</source>
+        <translation>Respuesta %1 · Validación %2</translation>
+    </message>
+    <message>
+        <source>Waiting for a requested headers batch</source>
+        <translation>Esperando un lote de cabeceras solicitado</translation>
+    </message>
+    <message>
+        <source>Peer %1: %2 headers; last response %3 ms; validation %4 ms</source>
+        <translation>Nodo %1 · %2 cabeceras · Última respuesta en %3 ms · Validación en %4 ms</translation>
+    </message>
 </context>
 <context>
     <name>NeuraiGUI</name>
@@ -1793,10 +3121,6 @@
     <message>
         <source>&amp;Create Assets</source>
         <translation>&amp;Crear Activo</translation>
-    </message>
-    <message>
-        <source>Create new main/sub/unique assets</source>
-        <translation>Crear nuevo principal/sub/único Activo</translation>
     </message>
     <message>
         <source>&amp;Transfer Assets</source>
@@ -1901,14 +3225,6 @@
     <message>
         <source>&amp;Wallet</source>
         <translation>&amp;Monedero</translation>
-    </message>
-    <message>
-        <source>Neurai Market Price</source>
-        <translation>Precio de mercado de Neurai</translation>
-    </message>
-    <message>
-        <source>Brought to you by xeggex.com</source>
-        <translation>Patrocinado por xeggex.com</translation>
     </message>
     <message>
         <source>Click to disable network activity.</source>
@@ -2132,6 +3448,178 @@
         <source>A fatal error occurred. Neurai can no longer continue safely and will quit.</source>
         <translation>Ha ocurrido un error fatal. Neurai no puede seguir seguro y se cerrará.</translation>
     </message>
+    <message>
+        <source>Manage assets you are the administrator of</source>
+        <translation>Gestionar los activos que administras</translation>
+    </message>
+    <message>
+        <source>&amp;DePIN</source>
+        <translation>&amp;DePIN</translation>
+    </message>
+    <message>
+        <source>Manage DePIN assets</source>
+        <translation>Gestionar activos DePIN</translation>
+    </message>
+    <message>
+        <source>Seldon</source>
+        <translation>Seldon</translation>
+    </message>
+    <message>
+        <source>Receive, deposit, send and withdraw private XNA</source>
+        <translation>Recibir, depositar, enviar y retirar XNA de forma privada</translation>
+    </message>
+    <message>
+        <source>&amp;Assets</source>
+        <translation>&amp;Activos</translation>
+    </message>
+    <message>
+        <source>Create, transfer, reissue and restrict assets</source>
+        <translation>Crear, transferir, reemitir y restringir activos</translation>
+    </message>
+    <message>
+        <source>&amp;Get my words...</source>
+        <translation>&amp;Ver mis palabras…</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n active connection(s) to Neurai network</source>
+        <translation>
+            <numerusform>%n conexión activa a la red Neurai</numerusform>
+            <numerusform>%n conexiones activas a la red Neurai</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Processed %n block(s) of transaction history.</source>
+        <translation>
+            <numerusform>Se ha procesado %n bloque del historial de transacciones.</numerusform>
+            <numerusform>Se han procesado %n bloques del historial de transacciones.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Create new assets</source>
+        <translation>Crear activos nuevos</translation>
+    </message>
+    <message>
+        <source>Show the recovery words for this wallet</source>
+        <translation>Mostrar las palabras de recuperación de esta cartera</translation>
+    </message>
+    <message>
+        <source>&amp;Website</source>
+        <translation>Sitio &amp;web</translation>
+    </message>
+    <message>
+        <source>Open Neurai website</source>
+        <translation>Abrir el sitio web de Neurai</translation>
+    </message>
+    <message>
+        <source>&amp;Explorer</source>
+        <translation>&amp;Explorador</translation>
+    </message>
+    <message>
+        <source>Open Neurai explorer</source>
+        <translation>Abrir el explorador de Neurai</translation>
+    </message>
+    <message>
+        <source>&amp;WebWallet</source>
+        <translation>&amp;Cartera web</translation>
+    </message>
+    <message>
+        <source>Open Neurai web wallet</source>
+        <translation>Abrir la cartera web de Neurai</translation>
+    </message>
+    <message>
+        <source>&amp;BGrid</source>
+        <translation>&amp;BGrid</translation>
+    </message>
+    <message>
+        <source>Open BGrid</source>
+        <translation>Abrir BGrid</translation>
+    </message>
+    <message>
+        <source>&amp;Telegram</source>
+        <translation>&amp;Telegram</translation>
+    </message>
+    <message>
+        <source>Open Neurai Telegram group</source>
+        <translation>Abrir el grupo de Neurai en Telegram</translation>
+    </message>
+    <message>
+        <source>&amp;X (Twitter)</source>
+        <translation>&amp;X (Twitter)</translation>
+    </message>
+    <message>
+        <source>Open Neurai X (Twitter) page</source>
+        <translation>Abrir la página de Neurai en X (Twitter)</translation>
+    </message>
+    <message>
+        <source>&amp;Links</source>
+        <translation>&amp;Enlaces</translation>
+    </message>
+    <message>
+        <source>Disable network activity</source>
+        <translation>Desactivar la actividad de red</translation>
+    </message>
+    <message>
+        <source>Enable network activity</source>
+        <translation>Activar la actividad de red</translation>
+    </message>
+    <message>
+        <source>MAINNET</source>
+        <translation>RED PRINCIPAL</translation>
+    </message>
+    <message>
+        <source>Market price</source>
+        <translation>Precio de mercado</translation>
+    </message>
+    <message>
+        <source>New Wallet Version Available</source>
+        <translation>Hay una versión nueva de la cartera</translation>
+    </message>
+    <message>
+        <source>No connections to the Neurai network.</source>
+        <translation>Sin conexión a la red Neurai.</translation>
+    </message>
+    <message>
+        <source>Click for synchronization details. Right-click to enable or disable network activity.</source>
+        <translation>Haz clic para ver los detalles de la sincronización. Haz clic derecho para activar o desactivar la actividad de red.</translation>
+    </message>
+    <message>
+        <source>Available: %1</source>
+        <translation>Disponible %1</translation>
+    </message>
+    <message>
+        <source>DePIN not yet active</source>
+        <translation>DePIN aún no está activo</translation>
+    </message>
+    <message>
+        <source>Post-quantum addresses (ML-DSA-44) are &lt;b&gt;in use&lt;/b&gt;</source>
+        <translation>Las direcciones poscuánticas (ML-DSA-44) &lt;b&gt;están en uso&lt;/b&gt;</translation>
+    </message>
+    <message>
+        <source>Post-quantum addresses are &lt;b&gt;not&lt;/b&gt; in use</source>
+        <translation>Las direcciones poscuánticas &lt;b&gt;no están en uso&lt;/b&gt;</translation>
+    </message>
+    <message>
+        <source>Wallet is &lt;b&gt;not encrypted&lt;/b&gt;</source>
+        <translation>La cartera &lt;b&gt;no está cifrada&lt;/b&gt;</translation>
+    </message>
+    <message>
+        <source>Market price from CoinGecko</source>
+        <translation>Precio de mercado de CoinGecko</translation>
+    </message>
+    <message>
+        <source>Currently running: %1
+Latest version: %2</source>
+        <translation>Versión actual %1
+Última versión %2</translation>
+    </message>
+    <message>
+        <source>
+
+Would you like to visit the releases page?</source>
+        <translation>
+
+¿Quieres visitar la página de versiones?</translation>
+    </message>
 </context>
 <context>
     <name>ReceiveCoinsDialog</name>
@@ -2219,6 +3707,54 @@
         <source>Copy amount</source>
         <translation>Copiar cantidad</translation>
     </message>
+    <message>
+        <source>Show the reusable silent payment code of this wallet. Every payment to it arrives at a new address that only this wallet links to the code.</source>
+        <translation>Mostrar el código de pago silencioso reutilizable de esta cartera. Cada pago llega a una dirección nueva que solo esta cartera relaciona con el código.</translation>
+    </message>
+    <message>
+        <source>Silent payment &amp;code</source>
+        <translation>&amp;Código de pago silencioso</translation>
+    </message>
+    <message>
+        <source>Receive</source>
+        <translation>Recibir</translation>
+    </message>
+    <message>
+        <source>Could not generate a receiving address. Check that the wallet is available and unlocked.</source>
+        <translation>No se ha podido generar una dirección de recepción. Comprueba que la cartera esté disponible y desbloqueada.</translation>
+    </message>
+    <message>
+        <source>Drag the image, or right-click to save or copy it.</source>
+        <translation>Arrastra la imagen o haz clic derecho para guardarla o copiarla.</translation>
+    </message>
+    <message>
+        <source>Silent payment code</source>
+        <translation>Código de pago silencioso</translation>
+    </message>
+    <message>
+        <source>Share this code instead of an address. It can be reused: every payment to it arrives at a new address that only this wallet links to the code. The sender needs a wallet that supports silent payments.</source>
+        <translation>Comparte este código en lugar de una dirección. Puedes reutilizarlo. Cada pago llega a una dirección nueva que solo esta cartera relaciona con el código. El remitente necesita una cartera compatible con los pagos silenciosos.</translation>
+    </message>
+    <message>
+        <source>Copy code</source>
+        <translation>Copiar código</translation>
+    </message>
+    <message>
+        <source>Save image...</source>
+        <translation>Guardar imagen…</translation>
+    </message>
+    <message>
+        <source>The silent payment code is not available: %1</source>
+        <translation>El código de pago silencioso no está disponible (%1)</translation>
+    </message>
+    <message>
+        <source>Checked against this wallet's seed.</source>
+        <translation>Verificado con la semilla de esta cartera.</translation>
+    </message>
+    <message>
+        <source>Hide silent payment &amp;code</source>
+        <translation>Ocultar el &amp;código de pago silencioso</translation>
+    </message>
 </context>
 <context>
     <name>ReceiveRequestDialog</name>
@@ -2273,6 +3809,14 @@
     <message>
         <source>Error encoding URI into QR Code.</source>
         <translation>Fallo al codificar URI en código QR.</translation>
+    </message>
+    <message>
+        <source>Silent payment code</source>
+        <translation>Código de pago silencioso</translation>
+    </message>
+    <message>
+        <source>Reusable: every payment to this code arrives at a new strict ECDSA address that only this wallet links to it.</source>
+        <translation>Reutilizable. Cada pago a este código llega a una dirección ECDSA estricta nueva que solo esta cartera relaciona con él.</translation>
     </message>
 </context>
 <context>
@@ -2336,13 +3880,953 @@
         <source>Amount:</source>
         <translation>Monto</translation>
     </message>
-    </context>
+    <message>
+        <source>Dust:</source>
+        <translation>Polvo:</translation>
+    </message>
+    <message>
+        <source>Fee:</source>
+        <translation>Comisión</translation>
+    </message>
+    <message>
+        <source>After Fee:</source>
+        <translation>Tras la comisión</translation>
+    </message>
+    <message>
+        <source>Change:</source>
+        <translation>Cambio:</translation>
+    </message>
+    <message>
+        <source>If this is activated, but the change address is empty or invalid, change will be sent to a newly generated address.</source>
+        <translation>Si se marca esta opción pero la dirección de cambio está vacía o es inválida, el cambio se enviará a una nueva dirección recién generada.</translation>
+    </message>
+    <message>
+        <source>Custom change address</source>
+        <translation>Dirección de cambio personalizada</translation>
+    </message>
+    <message>
+        <source>Reissue Asset</source>
+        <translation>Re-emitir Activo</translation>
+    </message>
+    <message>
+        <source>Select an asset to reissue:</source>
+        <translation>Selecciona un activo para reemitir</translation>
+    </message>
+    <message>
+        <source>Address:</source>
+        <translation>Dirección</translation>
+    </message>
+    <message>
+        <source>The XNA address that will hold this asset (You must own this address). Leave blank to create a new address.</source>
+        <translation>Dirección XNA tuya que recibirá este activo. Déjala en blanco para crear una nueva.</translation>
+    </message>
+    <message>
+        <source>Verifier String:</source>
+        <translation>Expresión de verificación</translation>
+    </message>
+    <message>
+        <source>Create a verifier string built from Qualifier names e.g (#KYC &amp; #VALID). Leave blank to keep it unchanged.</source>
+        <translation>Crea una expresión con nombres de calificadores, por ejemplo (#KYC &amp; #VALID). Déjala en blanco para conservar la actual.</translation>
+    </message>
+    <message>
+        <source>Warning:</source>
+        <translation>Aviso</translation>
+    </message>
+    <message>
+        <source>The number of assets that will be created</source>
+        <translation>Número de unidades del activo que se crearán</translation>
+    </message>
+    <message>
+        <source>Unit:</source>
+        <translation>Unidad</translation>
+    </message>
+    <message>
+        <source>e.g. 1.00000000</source>
+        <translation>p. ej., 1,00000000</translation>
+    </message>
+    <message>
+        <source>If the owner of this asset will be able to issue more assets in the future</source>
+        <translation>Indica si el propietario podrá emitir más unidades de este activo en el futuro</translation>
+    </message>
+    <message>
+        <source>Reissuable</source>
+        <translation>Reemitible</translation>
+    </message>
+    <message>
+        <source>Change IPFS/Txid Hash</source>
+        <translation>Cambiar el hash de IPFS o ID de transacción</translation>
+    </message>
+    <message>
+        <source>The ipfs/txid hash that contains information about the asset</source>
+        <translation>Hash de IPFS o ID de la transacción que contiene la información del activo</translation>
+    </message>
+    <message>
+        <source>The ipfs/txid hash that is associated with the asset being created (e.g. QmU4h365LYMHx...)</source>
+        <translation>Hash de IPFS o ID de transacción asociado al nuevo activo (p. ej., QmU4h365LYMHx...)</translation>
+    </message>
+    <message>
+        <source>Browse IPFS</source>
+        <translation>Explorar IPFS</translation>
+    </message>
+    <message>
+        <source>ERROR TEXT</source>
+        <translation>TEXTO DEL ERROR</translation>
+    </message>
+    <message>
+        <source>Current Asset Settings</source>
+        <translation>Configuración actual del activo</translation>
+    </message>
+    <message>
+        <source>Updated Asset Settings</source>
+        <translation>Configuración actualizada del activo</translation>
+    </message>
+    <message>
+        <source>Transaction Fee:</source>
+        <translation>Comisión de Transacción:</translation>
+    </message>
+    <message>
+        <source>Choose...</source>
+        <translation>Elija...</translation>
+    </message>
+    <message>
+        <source>Using the fallbackfee can result in sending a transaction that will take several hours or days (or never) to confirm. Consider choosing your fee manually or wait until you have validated the complete chain.</source>
+        <translation>Con la comisión de reserva, la transacción puede tardar horas o días en confirmarse, o incluso no confirmarse nunca. Elige la comisión manualmente o espera a que se valide toda la cadena.</translation>
+    </message>
+    <message>
+        <source>Warning: Fee estimation is currently not possible.</source>
+        <translation>Advertencia: la estimación de la comisión no es posible.</translation>
+    </message>
+    <message>
+        <source>collapse fee-settings</source>
+        <translation>Colapsar ajustes de comisión.</translation>
+    </message>
+    <message>
+        <source>Hide</source>
+        <translation>Ocultar</translation>
+    </message>
+    <message>
+        <source>If the custom fee is set to 1000 satoshis and the transaction is only 250 bytes, then "per kilobyte" only pays 250 satoshis in fee, while "total at least" pays 1000 satoshis. For transactions bigger than a kilobyte both pay by kilobyte.</source>
+        <translation>Si la comisión se establece en 1000 satoshis y la transacción está a sólo 250 bytes, entonces "por kilobyte" sólo paga 250 satoshis de cuota, mientras que "el mínimo total" pagaría 1.000 satoshis. Para las transacciones más grandes que un kilobyte ambos pagan por kilobyte</translation>
+    </message>
+    <message>
+        <source>per kilobyte</source>
+        <translation>por kilobyte</translation>
+    </message>
+    <message>
+        <source>Paying only the minimum fee is just fine as long as there is less transaction volume than space in the blocks. But be aware that this can end up in a never confirming transaction once there is more demand for neurai transactions than the network can process.</source>
+        <translation>Pagar solamente la comisión mínima es correcto, siempre y cuando haya menos volumen de transacciones que el espacio en los bloques. Pero tenga en cuenta que esto puede terminar en una transacción nunca confirmada, una vez que haya más demanda para transacciones Neurai que la red pueda procesar.</translation>
+    </message>
+    <message>
+        <source>(read the tooltip)</source>
+        <translation>(leer la sugerencia)</translation>
+    </message>
+    <message>
+        <source>Recommended:</source>
+        <translation>Recomendada</translation>
+    </message>
+    <message>
+        <source>Cus&amp;tom:</source>
+        <translation>Perso&amp;nalizada</translation>
+    </message>
+    <message>
+        <source>(Smart fee not initialized yet. This usually takes a few blocks...)</source>
+        <translation>(La estimación de comisiones aún no está disponible. Suele tardar unos bloques).</translation>
+    </message>
+    <message>
+        <source>Confirmation time target:</source>
+        <translation>Tiempo de confirmación deseado</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Vaciar</translation>
+    </message>
+    <message>
+        <source>Balance:</source>
+        <translation>Saldo:</translation>
+    </message>
+    <message>
+        <source>123.456 XNA</source>
+        <translation>123,456 XNA</translation>
+    </message>
+    <message>
+        <source>Copy quantity</source>
+        <translation>Copiar cantidad</translation>
+    </message>
+    <message>
+        <source>Copy amount</source>
+        <translation>Copiar cantidad</translation>
+    </message>
+    <message>
+        <source>Copy fee</source>
+        <translation>Copiar comisión</translation>
+    </message>
+    <message>
+        <source>Copy after fee</source>
+        <translation>Copiar importe tras la comisión</translation>
+    </message>
+    <message>
+        <source>Copy bytes</source>
+        <translation>Copiar bytes</translation>
+    </message>
+    <message>
+        <source>Copy dust</source>
+        <translation>Copiar polvo</translation>
+    </message>
+    <message>
+        <source>Copy change</source>
+        <translation>Copiar cambio</translation>
+    </message>
+    <message>
+        <source>Select an asset to reissue..</source>
+        <translation>Selecciona un activo para reemitir…</translation>
+    </message>
+    <message>
+        <source>Select the asset you want to reissue.</source>
+        <translation>Selecciona el activo que quieres reemitir.</translation>
+    </message>
+    <message>
+        <source>%1 (%2 blocks)</source>
+        <translation>%1 (%2 bloques)</translation>
+    </message>
+    <message>
+        <source>Cost</source>
+        <translation>Coste</translation>
+    </message>
+    <message>
+        <source>Asset data couldn't be found</source>
+        <translation>No se han encontrado los datos del activo</translation>
+    </message>
+    <message>
+        <source>Quantity is to large. Max is 21,000,000,000</source>
+        <translation>La cantidad es demasiado grande. El máximo es 21.000.000.000.</translation>
+    </message>
+    <message>
+        <source>Invalid Neurai Destination Address</source>
+        <translation>Dirección de destino de Neurai no válida</translation>
+    </message>
+    <message>
+        <source>Warning: Restricted Assets Issuance requires an address</source>
+        <translation>La emisión de activos restringidos requiere una dirección.</translation>
+    </message>
+    <message>
+        <source>Warning: Invalid Neurai address</source>
+        <translation>Alerta: dirección Neurai inválida</translation>
+    </message>
+    <message>
+        <source>Yes</source>
+        <translation>Sí</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation>No</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Nombre</translation>
+    </message>
+    <message>
+        <source>Total Quantity</source>
+        <translation>Cantidad total</translation>
+    </message>
+    <message>
+        <source>Units</source>
+        <translation>Decimales</translation>
+    </message>
+    <message>
+        <source>IPFS Hash</source>
+        <translation>Hash de IPFS</translation>
+    </message>
+    <message>
+        <source>Txid Hash</source>
+        <translation>ID de transacción</translation>
+    </message>
+    <message>
+        <source>Verifier String</source>
+        <translation>Expresión de verificación</translation>
+    </message>
+    <message>
+        <source>Current Verifier String</source>
+        <translation>Expresión de verificación actual</translation>
+    </message>
+    <message>
+        <source>Current Quantity</source>
+        <translation>Cantidad actual</translation>
+    </message>
+    <message>
+        <source>Current Units</source>
+        <translation>Decimales actuales</translation>
+    </message>
+    <message>
+        <source>Can Reissue</source>
+        <translation>Se puede reemitir</translation>
+    </message>
+    <message>
+        <source>Select an asset to see its current settings</source>
+        <translation>Selecciona un activo para ver su configuración actual</translation>
+    </message>
+    <message>
+        <source>Select an asset to see its updated settings</source>
+        <translation>Selecciona un activo para ver su configuración actualizada</translation>
+    </message>
+    <message>
+        <source>Unknown data hash type</source>
+        <translation>Tipo de hash de datos desconocido</translation>
+    </message>
+    <message>
+        <source>Only IPFS Hashes allowed until RIP5 is activated</source>
+        <translation>Hasta que se active RIP5 solo se permiten hashes de IPFS</translation>
+    </message>
+    <message>
+        <source>IPFS/Txid Hash must start with 'Qm' and be 46 characters or Txid Hash must have 64 hex characters</source>
+        <translation>El hash de IPFS debe empezar por «Qm» y tener 46 caracteres. El ID de transacción debe tener 64 caracteres hexadecimales.</translation>
+    </message>
+    <message>
+        <source>IPFS/Txid Hash must have size of 46 characters, or 64 hex characters</source>
+        <translation>El hash de IPFS debe tener 46 caracteres y el ID de transacción, 64 caracteres hexadecimales.</translation>
+    </message>
+    <message>
+        <source>IPFS/Txid hash is not valid. Please use a valid IPFS/Txid hash</source>
+        <translation>El hash de IPFS o el ID de transacción no es válido. Comprueba el valor introducido.</translation>
+    </message>
+    <message>
+        <source>Open IPFS content?</source>
+        <translation>¿Abrir contenido de IPFS?</translation>
+    </message>
+    <message>
+        <source>Open the following IPFS content in your default browser?
+</source>
+        <translation>¿Quieres abrir el siguiente contenido de IPFS en tu navegador predeterminado?
+</translation>
+    </message>
+    <message>
+        <source>%1 to %2</source>
+        <translation>%1 a %2</translation>
+    </message>
+    <message>
+        <source>Are you sure you want to send?</source>
+        <translation>¿Seguro que quiere enviar?</translation>
+    </message>
+    <message>
+        <source>added as transaction fee</source>
+        <translation>añadido como comisión de transacción</translation>
+    </message>
+    <message>
+        <source>virtual size: %1 kVB</source>
+        <translation>Tamaño virtual de %1 kVB</translation>
+    </message>
+    <message>
+        <source>Total Amount %1</source>
+        <translation>Cantidad total %1</translation>
+    </message>
+    <message>
+        <source>or</source>
+        <translation>o</translation>
+    </message>
+    <message>
+        <source>Confirm reissue assets</source>
+        <translation>Confirmar la reemisión de activos</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Copiar</translation>
+    </message>
+    <message>
+        <source>Transaction ID Copied</source>
+        <translation>ID de transacción copiado</translation>
+    </message>
+    <message>
+        <source>Asset transaction sent to network:</source>
+        <translation>Transacción de activos enviada a la red</translation>
+    </message>
+    <message numerus="yes">
+        <source>Estimated to begin confirmation within %n block(s).</source>
+        <translation>
+            <numerusform>Se estima que la confirmación comenzará en %n bloque.</numerusform>
+            <numerusform>Se estima que la confirmación comenzará en %n bloques.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Warning: Unknown change address</source>
+        <translation>Alerta: dirección cambiada desconocida</translation>
+    </message>
+    <message>
+        <source>Confirm custom change address</source>
+        <translation>Confirmar dirección de cambio personalizada</translation>
+    </message>
+    <message>
+        <source>The address you selected for change is not part of this wallet. Any or all funds in your wallet may be sent to this address. Are you sure?</source>
+        <translation>La dirección que ha seleccionado para cambiar no es parte de este monedero. ninguno o todos los fondos de su monedero pueden ser enviados a esta dirección. ¿Está seguro?</translation>
+    </message>
+    <message>
+        <source>(no label)</source>
+        <translation>(sin etiqueta)</translation>
+    </message>
+    <message>
+        <source>Pay only the required fee of %1</source>
+        <translation>Pagar únicamente la comisión solicitada de %1</translation>
+    </message>
+</context>
 <context>
     <name>RestrictedAssetsDialog</name>
-    </context>
+    <message>
+        <source>Send Coins</source>
+        <translation>Enviar monedas</translation>
+    </message>
+    <message>
+        <source>Asset Balances</source>
+        <translation>Saldos de activos</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>Buscar</translation>
+    </message>
+    <message>
+        <source>Address List</source>
+        <translation>Lista de direcciones</translation>
+    </message>
+    <message>
+        <source>Balance:</source>
+        <translation>Saldo:</translation>
+    </message>
+    <message>
+        <source>Failed to create a change address</source>
+        <translation>No se ha podido crear una dirección de cambio</translation>
+    </message>
+    <message>
+        <source>Failed to generate the correct transaction. Please try again</source>
+        <translation>No se ha podido generar la transacción correcta. Inténtalo de nuevo.</translation>
+    </message>
+    <message>
+        <source>Freezing all trading of the restricted asset &lt;b&gt;%1&lt;/b&gt; from address &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</source>
+        <translation>Se congelarán todas las operaciones del activo restringido &lt;b&gt;%1&lt;/b&gt; desde la dirección &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</translation>
+    </message>
+    <message>
+        <source>Unfreezing trading of the restricted asset &lt;b&gt;%1&lt;/b&gt; from address &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</source>
+        <translation>Se descongelarán las operaciones del activo restringido &lt;b&gt;%1&lt;/b&gt; desde la dirección &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</translation>
+    </message>
+    <message>
+        <source>Freezing all trading of the restricted asset &lt;b&gt;%1&lt;/b&gt; from all addresses&lt;br&gt;</source>
+        <translation>Se congelarán las operaciones del activo restringido &lt;b&gt;%1&lt;/b&gt; desde todas las direcciones&lt;br&gt;</translation>
+    </message>
+    <message>
+        <source>Opening / Unfreezing all trading of the restricted asset &lt;b&gt;%1&lt;/b&gt; from all addresses&lt;br&gt;</source>
+        <translation>Se reanudarán las operaciones del activo restringido &lt;b&gt;%1&lt;/b&gt; desde todas las direcciones&lt;br&gt;</translation>
+    </message>
+    <message>
+        <source>added as transaction fee</source>
+        <translation>añadido como comisión de transacción</translation>
+    </message>
+    <message>
+        <source>!</source>
+        <translation>!</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Nombre</translation>
+    </message>
+    <message>
+        <source>Amount</source>
+        <translation>Importe</translation>
+    </message>
+    <message>
+        <source>Address</source>
+        <translation>Dirección</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Estado</translation>
+    </message>
+    <message>
+        <source>DePIN Assets</source>
+        <translation>Activos DePIN</translation>
+    </message>
+    <message>
+        <source>Address Status</source>
+        <translation>Estado de la dirección</translation>
+    </message>
+    <message>
+        <source>Search assets</source>
+        <translation>Buscar activos</translation>
+    </message>
+    <message>
+        <source>Search addresses</source>
+        <translation>Buscar direcciones</translation>
+    </message>
+    <message>
+        <source>DePIN is running with -assetindex enabled. Network holder addresses are shown from the full asset index.</source>
+        <translation>DePIN usa -assetindex. Las direcciones de los titulares se obtienen del índice completo de activos.</translation>
+    </message>
+    <message>
+        <source>Full DePIN support requires -assetindex. On an existing node, restart with -assetindex=1 -reindex to build the index.</source>
+        <translation>Para usar todas las funciones de DePIN se necesita -assetindex. Si ya tienes un nodo, reinícialo con -assetindex=1 -reindex para crear el índice.</translation>
+    </message>
+    <message>
+        <source>DePIN Asset:</source>
+        <translation>Activo DePIN</translation>
+    </message>
+    <message>
+        <source>Address:</source>
+        <translation>Dirección</translation>
+    </message>
+    <message>
+        <source>Custom Change Address</source>
+        <translation>Dirección de cambio personalizada</translation>
+    </message>
+    <message>
+        <source>DePIN Options</source>
+        <translation>Opciones de DePIN</translation>
+    </message>
+    <message>
+        <source>Freeze this address for the selected DePIN asset</source>
+        <translation>Congelar esta dirección para el activo DePIN seleccionado</translation>
+    </message>
+    <message>
+        <source>Unfreeze or restore this address for the selected DePIN asset</source>
+        <translation>Descongelar o restaurar esta dirección para el activo DePIN seleccionado</translation>
+    </message>
+    <message>
+        <source>Self-revoke the selected DePIN asset held in this wallet</source>
+        <translation>Revocar el propio activo DePIN seleccionado de esta cartera</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <translation>Comprobar</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Vaciar</translation>
+    </message>
+    <message>
+        <source>Submit</source>
+        <translation>Enviar</translation>
+    </message>
+    <message>
+        <source>DePIN</source>
+        <translation>DePIN</translation>
+    </message>
+    <message>
+        <source>Recipient Address:</source>
+        <translation>Dirección del destinatario</translation>
+    </message>
+    <message>
+        <source>Quantity:</source>
+        <translation>Cantidad:</translation>
+    </message>
+    <message>
+        <source>Units:</source>
+        <translation>Decimales</translation>
+    </message>
+    <message>
+        <source>0 (fixed for DePIN)</source>
+        <translation>0 (fijo para DePIN)</translation>
+    </message>
+    <message>
+        <source>Can Reissue</source>
+        <translation>Se puede reemitir</translation>
+    </message>
+    <message>
+        <source>Transaction Fee</source>
+        <translation>Comisión de la transacción</translation>
+    </message>
+    <message>
+        <source>Recommended</source>
+        <translation>Recomendada</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>Personalizada</translation>
+    </message>
+    <message>
+        <source>Confirmation target:</source>
+        <translation>Objetivo de confirmación</translation>
+    </message>
+    <message>
+        <source>%1 (%2 blocks)</source>
+        <translation>%1 (%2 bloques)</translation>
+    </message>
+    <message>
+        <source>Reissue</source>
+        <translation>Reemitir</translation>
+    </message>
+    <message>
+        <source>Create</source>
+        <translation>Crear</translation>
+    </message>
+    <message>
+        <source>Batch mode</source>
+        <translation>Modo por lotes</translation>
+    </message>
+    <message>
+        <source>Destination Address:</source>
+        <translation>Dirección de destino</translation>
+    </message>
+    <message>
+        <source>Batch Addresses:</source>
+        <translation>Direcciones del lote</translation>
+    </message>
+    <message>
+        <source>One Neurai address per line</source>
+        <translation>Una dirección de Neurai por línea</translation>
+    </message>
+    <message>
+        <source>Batch mode sends exactly 1 DePIN asset per address. Maximum 20 addresses.</source>
+        <translation>El modo por lotes envía exactamente 1 activo DePIN por dirección. Admite hasta 20 direcciones.</translation>
+    </message>
+    <message>
+        <source>Transfer</source>
+        <translation>Transferir</translation>
+    </message>
+    <message>
+        <source>Reissuing DePIN asset &lt;b&gt;%1&lt;/b&gt; to address &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</source>
+        <translation>Se reemitirá el activo DePIN &lt;b&gt;%1&lt;/b&gt; para la dirección &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</translation>
+    </message>
+    <message>
+        <source>virtual size: %1 kVB</source>
+        <translation>Tamaño virtual de %1 kVB</translation>
+    </message>
+    <message>
+        <source>Total Amount %1</source>
+        <translation>Cantidad total %1</translation>
+    </message>
+    <message>
+        <source>or</source>
+        <translation>o</translation>
+    </message>
+    <message>
+        <source>Confirm DePIN reissue</source>
+        <translation>Confirmar reemisión de DePIN</translation>
+    </message>
+    <message>
+        <source>Copy address</source>
+        <translation>Copiar dirección</translation>
+    </message>
+    <message>
+        <source>Unable to find owner-controlled inputs for the selected DePIN asset</source>
+        <translation>No se encuentran entradas controladas por el propietario para el activo DePIN seleccionado</translation>
+    </message>
+    <message>
+        <source>Unable to find the DePIN owner token input for the selected asset</source>
+        <translation>No se encuentra la entrada del token de propiedad DePIN del activo seleccionado</translation>
+    </message>
+    <message>
+        <source>Not enough owner-controlled inputs are available for the selected DePIN asset</source>
+        <translation>No hay suficientes entradas controladas por el propietario para el activo DePIN seleccionado</translation>
+    </message>
+    <message>
+        <source>%1 to %2</source>
+        <translation>%1 a %2</translation>
+    </message>
+    <message>
+        <source>Confirm DePIN transfer</source>
+        <translation>Confirmar transferencia de DePIN</translation>
+    </message>
+    <message>
+        <source>Unable to find the owner address for the selected DePIN asset</source>
+        <translation>No se encuentra la dirección del propietario del activo DePIN seleccionado</translation>
+    </message>
+    <message>
+        <source>Smart fee not initialized yet. This usually takes a few blocks.</source>
+        <translation>La estimación de comisiones aún no está disponible. Suele tardar unos bloques.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Estimated to begin confirmation within %n block(s).</source>
+        <translation>
+            <numerusform>Se estima que la confirmación comenzará en %n bloque.</numerusform>
+            <numerusform>Se estima que la confirmación comenzará en %n bloques.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Pay only the required fee of %1</source>
+        <translation>Pagar únicamente la comisión solicitada de %1</translation>
+    </message>
+    <message>
+        <source>Unable to perform action at this time</source>
+        <translation>No se puede realizar esta operación ahora</translation>
+    </message>
+    <message>
+        <source>Must have a DePIN asset selected</source>
+        <translation>Selecciona un activo DePIN</translation>
+    </message>
+    <message>
+        <source>Selected asset is not a valid DePIN asset</source>
+        <translation>El activo seleccionado no es un activo DePIN válido</translation>
+    </message>
+    <message>
+        <source>The selected DePIN owner token is not held by this wallet</source>
+        <translation>Esta cartera no contiene el token de propiedad DePIN seleccionado</translation>
+    </message>
+    <message>
+        <source>The DePIN reissue recipient must be the address holding the owner token</source>
+        <translation>La dirección que recibe la reemisión DePIN debe ser la que contiene el token de propiedad</translation>
+    </message>
+    <message>
+        <source>Quantity must be greater than zero</source>
+        <translation>La cantidad debe ser mayor que cero</translation>
+    </message>
+    <message>
+        <source>Asset data couldn't be found</source>
+        <translation>No se han encontrado los datos del activo</translation>
+    </message>
+    <message>
+        <source>Quantity is to large. Max is 21,000,000,000</source>
+        <translation>La cantidad es demasiado grande. El máximo es 21.000.000.000.</translation>
+    </message>
+    <message>
+        <source>Custom change address is required</source>
+        <translation>Se necesita una dirección de cambio personalizada</translation>
+    </message>
+    <message>
+        <source>Invalid Neurai change address</source>
+        <translation>Dirección de cambio de Neurai no válida</translation>
+    </message>
+    <message>
+        <source>Invalid custom fee amount</source>
+        <translation>Importe de comisión personalizado no válido</translation>
+    </message>
+    <message>
+        <source>At least one destination address is required</source>
+        <translation>Se necesita al menos una dirección de destino</translation>
+    </message>
+    <message>
+        <source>Batch mode supports a maximum of 20 addresses</source>
+        <translation>El modo por lotes admite hasta 20 direcciones</translation>
+    </message>
+    <message>
+        <source>Invalid Neurai destination address: %1</source>
+        <translation>Dirección de destino de Neurai no válida (%1)</translation>
+    </message>
+    <message>
+        <source>Not enough owner-controlled %1 balance to send 1 unit to each destination</source>
+        <translation>El propietario no dispone de saldo suficiente de %1 para enviar 1 unidad a cada destino</translation>
+    </message>
+    <message>
+        <source>The address holding the DePIN owner token cannot self-revoke</source>
+        <translation>La dirección que contiene el token de propiedad DePIN no puede autorrevocarse</translation>
+    </message>
+    <message>
+        <source>This wallet does not hold the selected DePIN asset</source>
+        <translation>Esta cartera no contiene el activo DePIN seleccionado</translation>
+    </message>
+    <message>
+        <source>This DePIN asset is already revoked or frozen for the holder address</source>
+        <translation>El activo DePIN ya está revocado o congelado en la dirección del titular</translation>
+    </message>
+    <message>
+        <source>Data has been validated, you can now submit the DePIN self-revoke transaction</source>
+        <translation>Datos validados. Ya puedes enviar la transacción de autorrevocación de DePIN.</translation>
+    </message>
+    <message>
+        <source>You need the owner token (&amp;ASSET!) in this wallet to manage address restrictions for this DePIN asset</source>
+        <translation>Necesitas el token de propiedad (&amp;ASSET!) en esta cartera para gestionar las restricciones de direcciones del activo DePIN</translation>
+    </message>
+    <message>
+        <source>The address holding the DePIN owner token cannot be frozen or revoked</source>
+        <translation>No se puede congelar ni revocar la dirección que contiene el token de propiedad DePIN</translation>
+    </message>
+    <message>
+        <source>Address is already frozen by the DePIN owner</source>
+        <translation>El propietario de DePIN ya ha congelado esta dirección</translation>
+    </message>
+    <message>
+        <source>Address is already active</source>
+        <translation>La dirección ya está activa</translation>
+    </message>
+    <message>
+        <source>Data has been validated, you can now submit the DePIN transaction</source>
+        <translation>Datos validados. Ya puedes enviar la transacción de DePIN.</translation>
+    </message>
+    <message>
+        <source>Confirm adding restriction</source>
+        <translation>Confirmar la aplicación de la restricción</translation>
+    </message>
+    <message>
+        <source>Confirm removing restriction</source>
+        <translation>Confirmar la eliminación de la restricción</translation>
+    </message>
+    <message>
+        <source>The DePIN owner token change address cannot be the same address being managed</source>
+        <translation>La dirección de cambio del token de propiedad DePIN debe ser distinta de la dirección que gestionas</translation>
+    </message>
+    <message>
+        <source>Failed to generate the correct DePIN transaction. Please try again</source>
+        <translation>No se ha podido generar la transacción de DePIN correcta. Inténtalo de nuevo.</translation>
+    </message>
+    <message>
+        <source>Self-revoking DePIN asset &lt;b&gt;%1&lt;/b&gt; for address &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</source>
+        <translation>Se autorrevocará el activo DePIN &lt;b&gt;%1&lt;/b&gt; en la dirección &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</translation>
+    </message>
+    <message>
+        <source>Freezing DePIN asset &lt;b&gt;%1&lt;/b&gt; for address &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</source>
+        <translation>Se congelará el activo DePIN &lt;b&gt;%1&lt;/b&gt; en la dirección &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</translation>
+    </message>
+    <message>
+        <source>Restoring DePIN asset &lt;b&gt;%1&lt;/b&gt; for address &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</source>
+        <translation>Se restaurará el activo DePIN &lt;b&gt;%1&lt;/b&gt; en la dirección &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</translation>
+    </message>
+    <message>
+        <source>Confirm self-revoking DePIN asset</source>
+        <translation>Confirmar la autorrevocación del activo DePIN</translation>
+    </message>
+    <message>
+        <source>Confirm freezing DePIN asset</source>
+        <translation>Confirmar la congelación del activo DePIN</translation>
+    </message>
+    <message>
+        <source>Confirm restoring DePIN asset</source>
+        <translation>Confirmar la restauración del activo DePIN</translation>
+    </message>
+    <message>
+        <source>Adding qualifier &lt;b&gt;%1&lt;/b&gt; to address &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</source>
+        <translation>Se añadirá el calificador &lt;b&gt;%1&lt;/b&gt; a la dirección &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</translation>
+    </message>
+    <message>
+        <source>Removing qualifier &lt;b&gt;%1&lt;/b&gt; from address &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</source>
+        <translation>Se eliminará el calificador &lt;b&gt;%1&lt;/b&gt; de la dirección &lt;b&gt;%2&lt;/b&gt;&lt;br&gt;</translation>
+    </message>
+    <message>
+        <source>Confirm adding qualifier</source>
+        <translation>Confirmar la asignación del calificador</translation>
+    </message>
+    <message>
+        <source>Confirm removing qualifier</source>
+        <translation>Confirmar la eliminación del calificador</translation>
+    </message>
+</context>
 <context>
     <name>SendAssetsEntry</name>
-    </context>
+    <message>
+        <source>This is an asset payment</source>
+        <translation>Este es un pago con activos</translation>
+    </message>
+    <message>
+        <source>A message that was attached to the neurai: URI which will be stored with the transaction for your reference. Note: This message will not be sent over the Neurai network.</source>
+        <translation>Un mensaje que se adjuntó a la neurai: URL que será almacenada con la transacción para su referencia. Nota: Este mensaje no se envía a través de la red Neurai.</translation>
+    </message>
+    <message>
+        <source>Memo:</source>
+        <translation>Memo:</translation>
+    </message>
+    <message>
+        <source>Amount:</source>
+        <translation>Importe</translation>
+    </message>
+    <message>
+        <source>Enter a label for this address to add it to the list of used addresses</source>
+        <translation>Introduce una etiqueta para esta dirección para añadirla a la lista de direcciones utilizadas</translation>
+    </message>
+    <message>
+        <source>&amp;Label:</source>
+        <translation>&amp;Etiqueta:</translation>
+    </message>
+    <message>
+        <source>Asset:</source>
+        <translation>Activo</translation>
+    </message>
+    <message>
+        <source>The Neurai address to send the payment to</source>
+        <translation>Dirección Neurai a la que enviar el pago</translation>
+    </message>
+    <message>
+        <source>Choose previously used address</source>
+        <translation>Elegir una dirección usada anteriormente</translation>
+    </message>
+    <message>
+        <source>Alt+A</source>
+        <translation>Alt+A</translation>
+    </message>
+    <message>
+        <source>Paste address from clipboard</source>
+        <translation>Pegar dirección desde portapapeles</translation>
+    </message>
+    <message>
+        <source>Alt+P</source>
+        <translation>Alt+P</translation>
+    </message>
+    <message>
+        <source>Remove this entry</source>
+        <translation>Eliminar esta transacción</translation>
+    </message>
+    <message>
+        <source>Message:</source>
+        <translation>Mensaje:</translation>
+    </message>
+    <message>
+        <source>Transfer &amp;To:</source>
+        <translation>Transferir &amp;a</translation>
+    </message>
+    <message>
+        <source>Transfer Administrator Asset</source>
+        <translation>Transferir activo de administrador</translation>
+    </message>
+    <message>
+        <source>Put an IPFS hash or transaction ID here to be sent with the asset transfer</source>
+        <translation>Introduce un hash de IPFS o ID de transacción para enviarlo junto con el activo</translation>
+    </message>
+    <message>
+        <source>This is an unauthenticated payment request.</source>
+        <translation>Esta es una petición de pago no autentificada.</translation>
+    </message>
+    <message>
+        <source>Transfer to:</source>
+        <translation>Transferir a</translation>
+    </message>
+    <message>
+        <source>A&amp;mount:</source>
+        <translation>Ca&amp;ntidad:</translation>
+    </message>
+    <message>
+        <source>This is an authenticated payment request.</source>
+        <translation>Esta es una petición de pago autentificada.</translation>
+    </message>
+    <message>
+        <source>Enter a label for this address to add it to your address book</source>
+        <translation>Introduzca una etiqueta para esta dirección para añadirla a su lista de direcciones.</translation>
+    </message>
+    <message>
+        <source>Select to view administrator assets to transfer</source>
+        <translation>Selecciona esta opción para ver los activos de administrador que puedes transferir</translation>
+    </message>
+    <message>
+        <source>Select an asset to transfer</source>
+        <translation>Selecciona un activo para transferir</translation>
+    </message>
+    <message>
+        <source>Memos can only be added once RIP5 is voted in</source>
+        <translation>Solo podrás añadir notas cuando se apruebe RIP5</translation>
+    </message>
+    <message>
+        <source>This restricted asset has been frozen globally. No transfers can be sent on the network.</source>
+        <translation>Este activo restringido está congelado globalmente. No se puede transferir en la red.</translation>
+    </message>
+    <message>
+        <source>Failed to get asset metadata for: </source>
+        <translation>No se han podido obtener los metadatos del activo </translation>
+    </message>
+    <message>
+        <source> The transaction in which the asset was issued must be mined into a block before you can transfer it</source>
+        <translation> La transacción de emisión del activo debe incluirse en un bloque antes de poder transferirlo</translation>
+    </message>
+    <message>
+        <source>Failed to get asset outpoints from database</source>
+        <translation>No se han podido obtener las referencias de salida del activo de la base de datos</translation>
+    </message>
+    <message>
+        <source>Selected Balance</source>
+        <translation>Saldo seleccionado</translation>
+    </message>
+    <message>
+        <source>Wallet Balance</source>
+        <translation>Saldo de la cartera</translation>
+    </message>
+    <message>
+        <source>Select an administrator asset to transfer</source>
+        <translation>Selecciona un activo de administrador para transferir</translation>
+    </message>
+    <message>
+        <source>Warning: Transferring administrator asset</source>
+        <translation>Aviso de transferencia de un activo de administrador</translation>
+    </message>
+</context>
 <context>
     <name>SendCoinsDialog</name>
     <message>
@@ -2491,7 +4975,7 @@
     </message>
     <message>
         <source>Copy after fee</source>
-        <translation>Copiar después de couta</translation>
+        <translation>Copiar importe tras la comisión</translation>
     </message>
     <message>
         <source>Copy bytes</source>
@@ -2589,6 +5073,33 @@
         <source>(no label)</source>
         <translation>(sin etiqueta)</translation>
     </message>
+    <message>
+        <source>Using the fallbackfee can result in sending a transaction that will take several hours or days (or never) to confirm. Consider choosing your fee manually or wait until you have validated the complete chain.</source>
+        <translation>Con la comisión de reserva, la transacción puede tardar horas o días en confirmarse, o incluso no confirmarse nunca. Elige la comisión manualmente o espera a que se valide toda la cadena.</translation>
+    </message>
+    <message>
+        <source>Warning: Fee estimation is currently not possible.</source>
+        <translation>Advertencia: la estimación de la comisión no es posible.</translation>
+    </message>
+    <message>
+        <source>%1 (%2 blocks)</source>
+        <translation>%1 (%2 bloques)</translation>
+    </message>
+    <message>
+        <source>This silent payment code belongs to another network.</source>
+        <translation>Este código de pago silencioso pertenece a otra red.</translation>
+    </message>
+    <message>
+        <source>virtual size: %1 kVB</source>
+        <translation>Tamaño virtual de %1 kVB</translation>
+    </message>
+    <message numerus="yes">
+        <source>Estimated to begin confirmation within %n block(s).</source>
+        <translation>
+            <numerusform>Se estima que la confirmación comenzará en %n bloque.</numerusform>
+            <numerusform>Se estima que la confirmación comenzará en %n bloques.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>SendCoinsEntry</name>
@@ -2663,6 +5174,18 @@
     <message>
         <source>Enter a label for this address to add it to your address book</source>
         <translation>Introduzca una etiqueta para esta dirección para añadirla a su lista de direcciones.</translation>
+    </message>
+    <message>
+        <source>Send &amp;To:</source>
+        <translation>Enviar &amp;a</translation>
+    </message>
+    <message>
+        <source>Send to:</source>
+        <translation>Enviar a</translation>
+    </message>
+    <message>
+        <source>Enter a Neurai address or a silent payment code</source>
+        <translation>Introduce una dirección de Neurai o un código de pago silencioso</translation>
     </message>
 </context>
 <context>
@@ -2814,12 +5337,12 @@
         <translation>La firma no se combinó con el mensaje.</translation>
     </message>
     <message>
-        <source>Message verification failed.</source>
-        <translation>Falló la verificación del mensaje.</translation>
-    </message>
-    <message>
         <source>Message verified.</source>
         <translation>Mensaje verificado.</translation>
+    </message>
+    <message>
+        <source>The entered address does not refer to wallet AuthScript data.</source>
+        <translation>La dirección introducida no corresponde a datos AuthScript de la cartera.</translation>
     </message>
 </context>
 <context>
@@ -2845,10 +5368,6 @@
     <message>
         <source>conflicted with a transaction with %1 confirmations</source>
         <translation>Hay un conflicto con la traducción de las confirmaciones %1</translation>
-    </message>
-    <message>
-        <source>%1/offline</source>
-        <translation>%1/sin conexión</translation>
     </message>
     <message>
         <source>0/unconfirmed, %1</source>
@@ -2877,10 +5396,6 @@
     <message>
         <source>Status</source>
         <translation>Estado</translation>
-    </message>
-    <message>
-        <source>, has not been successfully broadcast yet</source>
-        <translation>, no ha sido emitido con éxito aún</translation>
     </message>
     <message>
         <source>Date</source>
@@ -2998,6 +5513,24 @@
         <source>false</source>
         <translation>falso</translation>
     </message>
+    <message numerus="yes">
+        <source>Open for %n more block(s)</source>
+        <translation>
+            <numerusform>Abierta durante %n bloque más</numerusform>
+            <numerusform>Abierta durante %n bloques más</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>matures in %n more block(s)</source>
+        <translation>
+            <numerusform>madura en %n bloque</numerusform>
+            <numerusform>madura en %n bloques</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Net XNA amount</source>
+        <translation>Importe neto en XNA</translation>
+    </message>
 </context>
 <context>
     <name>TransactionDescDialog</name>
@@ -3029,10 +5562,6 @@
         <translation>Abierto hasta %1</translation>
     </message>
     <message>
-        <source>Offline</source>
-        <translation>Sin conexion</translation>
-    </message>
-    <message>
         <source>Unconfirmed</source>
         <translation>Sin confirmar</translation>
     </message>
@@ -3055,10 +5584,6 @@
     <message>
         <source>Immature (%1 confirmations, will be available after %2)</source>
         <translation>No disponible (%1 confirmaciones. Estarán disponibles al cabo de %2)</translation>
-    </message>
-    <message>
-        <source>This block was not received by any other nodes and will probably not be accepted!</source>
-        <translation>Este bloque no ha sido recibido por otros nodos y probablemente no sea aceptado!</translation>
     </message>
     <message>
         <source>Generated but not accepted</source>
@@ -3120,7 +5645,50 @@
         <source>Amount removed from or added to balance.</source>
         <translation>Cantidad retirada o añadida al saldo.</translation>
     </message>
-    </context>
+    <message>
+        <source>Amount</source>
+        <translation>Importe</translation>
+    </message>
+    <message>
+        <source>Asset</source>
+        <translation>Activo</translation>
+    </message>
+    <message numerus="yes">
+        <source>Open for %n more block(s)</source>
+        <translation>
+            <numerusform>Abierta durante %n bloque más</numerusform>
+            <numerusform>Abierta durante %n bloques más</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Asset Issued</source>
+        <translation>Activo emitido</translation>
+    </message>
+    <message>
+        <source>Asset Reissued</source>
+        <translation>Activo reemitido</translation>
+    </message>
+    <message>
+        <source>Assets Received</source>
+        <translation>Activos recibidos</translation>
+    </message>
+    <message>
+        <source>Assets Sent</source>
+        <translation>Activos enviados</translation>
+    </message>
+    <message>
+        <source>Atomic Swap</source>
+        <translation>Intercambio atómico</translation>
+    </message>
+    <message>
+        <source>Executed Atomic Swap</source>
+        <translation>Intercambio atómico ejecutado</translation>
+    </message>
+    <message>
+        <source>The asset (or XNA) removed or added to balance.</source>
+        <translation>Activo (o XNA) que se ha restado o sumado al saldo.</translation>
+    </message>
+</context>
 <context>
     <name>TransactionView</name>
     <message>
@@ -3275,6 +5843,50 @@
         <source>to</source>
         <translation>para</translation>
     </message>
+    <message>
+        <source>Asset name</source>
+        <translation>Nombre del activo</translation>
+    </message>
+    <message>
+        <source>Browse with:</source>
+        <translation>Explorar con</translation>
+    </message>
+    <message>
+        <source>Asset</source>
+        <translation>Activo</translation>
+    </message>
+    <message>
+        <source>Asset Issued</source>
+        <translation>Activo emitido</translation>
+    </message>
+    <message>
+        <source>Asset Reissued</source>
+        <translation>Activo reemitido</translation>
+    </message>
+    <message>
+        <source>Asset Received</source>
+        <translation>Activo recibido</translation>
+    </message>
+    <message>
+        <source>Asset Sent</source>
+        <translation>Activo enviado</translation>
+    </message>
+    <message>
+        <source>Copy asset name</source>
+        <translation>Copiar nombre del activo</translation>
+    </message>
+    <message>
+        <source>Traded Away</source>
+        <translation>Entregado en intercambio</translation>
+    </message>
+    <message>
+        <source>Sold</source>
+        <translation>Vendido</translation>
+    </message>
+    <message>
+        <source>Bought</source>
+        <translation>Comprado</translation>
+    </message>
 </context>
 <context>
     <name>UnitDisplayStatusBarControl</name>
@@ -3296,7 +5908,31 @@
         <source>Send Coins</source>
         <translation>Enviar</translation>
     </message>
-    </context>
+    <message>
+        <source>Silent payment codes cannot be combined with addresses in one transaction.</source>
+        <translation>No se pueden combinar códigos de pago silencioso y direcciones en una misma transacción.</translation>
+    </message>
+    <message>
+        <source>Subtracting the fee from the amount is not available for silent payments.</source>
+        <translation>Los pagos silenciosos no permiten descontar la comisión del importe.</translation>
+    </message>
+    <message>
+        <source>This wallet does not have mnemonic recovery words.</source>
+        <translation>Esta cartera no tiene palabras de recuperación.</translation>
+    </message>
+    <message>
+        <source>Error: Wallet locked</source>
+        <translation>La cartera está bloqueada</translation>
+    </message>
+    <message>
+        <source>Words:</source>
+        <translation>Palabras</translation>
+    </message>
+    <message>
+        <source>Passphrase:</source>
+        <translation>Frase de contraseña</translation>
+    </message>
+</context>
 <context>
     <name>WalletView</name>
     <message>
@@ -3331,13 +5967,16 @@
         <source>The wallet data was successfully saved to %1.</source>
         <translation>Los datos del monedero se han guardado con éxito en %1.</translation>
     </message>
-    </context>
+    <message>
+        <source>SQLite Wallet (*.sqlite)</source>
+        <translation>Cartera SQLite (*.sqlite)</translation>
+    </message>
+</context>
 <context>
     <name>neurai-core</name>
     <message>
         <source>Options:</source>
-        <translation>Opciones:
-</translation>
+        <translation>Opciones:</translation>
     </message>
     <message>
         <source>Specify data directory</source>
@@ -3353,8 +5992,7 @@
     </message>
     <message>
         <source>Accept command line and JSON-RPC commands</source>
-        <translation>Aceptar comandos consola y JSON-RPC
-</translation>
+        <translation>Aceptar comandos de consola y JSON-RPC</translation>
     </message>
     <message>
         <source>Distributed under the MIT software license, see the accompanying file %s or %s</source>
@@ -3390,8 +6028,7 @@
     </message>
     <message>
         <source>Run in the background as a daemon and accept commands</source>
-        <translation>Ejecutar en segundo plano como daemon y aceptar comandos
-</translation>
+        <translation>Ejecutar en segundo plano como daemon y aceptar comandos</translation>
     </message>
     <message>
         <source>Unable to start HTTP server. See debug log for details.</source>
@@ -3442,10 +6079,6 @@
         <translation>Si este bloque está en la cadena asuma que sus predecesores y él son válidos y potencialmente se saltan su script de verificación (0 para verificar todo, predeterminado: %s, testnet: %s)</translation>
     </message>
     <message>
-        <source>Maximum allowed median peer time offset adjustment. Local perspective of time may be influenced by peers forward or backward by this amount. (default: %u seconds)</source>
-        <translation>Ajuste máximo permitido del tiempo offset medio de pares. La perspectiva local de tiempo se verá influenciada por los pares anteriores y posteriores a esta cantidad. (Por defecto: %u segundos)</translation>
-    </message>
-    <message>
         <source>Maximum total fees (in %s) to use in a single wallet transaction or raw transaction; setting this too low may abort large transactions (default: %s)</source>
         <translation>Máximas comisiones totales (en %s) para utilizar en una sola transacción del monedero; establecer esto demasiado bajo puede abortar grandes transacciones (predeterminado: %s)</translation>
     </message>
@@ -3456,10 +6089,6 @@
     <message>
         <source>Please contribute if you find %s useful. Visit %s for further information about the software.</source>
         <translation>Contribuya si encuentra %s de utilidad. Visite %s para mas información acerca del programa.</translation>
-    </message>
-    <message>
-        <source>Reduce storage requirements by enabling pruning (deleting) of old blocks. This allows the pruneblockchain RPC to be called to delete specific blocks, and enables automatic pruning of old blocks if a target size in MiB is provided. This mode is incompatible with -txindex and -rescan. Warning: Reverting this setting requires re-downloading the entire blockchain. (default: 0 = disable pruning blocks, 1 = allow manual pruning via RPC, &gt;%u = automatically prune block files to stay under the specified target size in MiB)</source>
-        <translation>Reducir los requerimientos de almacenamiento habilitando la poda (eliminación) de los bloques viejos. Esto permite que la cadena de bloqueo RPC sea llamada para eliminar bloques específicos, y habilita la poda automática de bloques viejos si se provee el tamaño de un objetivo en MiB. Este modo es incompatible con -txindex and -rescan. Precaución: Revertir este ajuste requiere volver a descargar la cadena de bloqueo completa. (predefinido: 0 = deshabilita bloques de poda, 1 = permite la poda manual mediante RPC, &gt;%u = elimina automáticamente los archivos de bloqueo para permanecer bajo el tamaño del objetivo especificado en MiB)</translation>
     </message>
     <message>
         <source>Set lowest fee rate (in %s/kB) for transactions to be included in block creation. (default: %s)</source>
@@ -3578,10 +6207,6 @@
         <translation>Habilitar publicar transacción en rama en &lt;dirección&gt;</translation>
     </message>
     <message>
-        <source>Enable transaction replacement in the memory pool (default: %u)</source>
-        <translation>Habilita el reemplazamiento de transacciones en la piscina de memoria (predeterminado: %u)</translation>
-    </message>
-    <message>
         <source>Error initializing block database</source>
         <translation>Error al inicializar la base de datos de bloques</translation>
     </message>
@@ -3676,10 +6301,6 @@
     <message>
         <source>Rebuild chain state and block index from the blk*.dat files on disk</source>
         <translation>Reconstruir el estado de la cadena e indice de bloques a partir de los ficheros blk*.dat en disco</translation>
-    </message>
-    <message>
-        <source>Rebuild chain state from the currently indexed blocks</source>
-        <translation>Reconstruir el estado de la cadena a partir de los bloques indexados</translation>
     </message>
     <message>
         <source>Rewinding blocks...</source>
@@ -3780,10 +6401,6 @@
     <message>
         <source>Invalid amount for -maxtxfee=&lt;amount&gt;: '%s' (must be at least the minrelay fee of %s to prevent stuck transactions)</source>
         <translation>Cantidad no válida para -maxtxfee=&lt;amount&gt;: '%s' (debe ser por lo menos la comisión mínima de %s para prevenir transacciones atascadas)</translation>
-    </message>
-    <message>
-        <source>Maximum size of data in data carrier transactions we relay and mine (default: %u)</source>
-        <translation>El tamaño máximo de los datos en las operaciones de transporte de datos que transmitimos y el mio (default: %u)</translation>
     </message>
     <message>
         <source>Randomize credentials for every proxy connection. This enables Tor stream isolation (default: %u)</source>
@@ -3915,8 +6532,7 @@
     </message>
     <message>
         <source>Username for JSON-RPC connections</source>
-        <translation>Nombre de usuario para las conexiones JSON-RPC
-</translation>
+        <translation>Nombre de usuario para las conexiones JSON-RPC</translation>
     </message>
     <message>
         <source>Warning</source>
@@ -3940,8 +6556,7 @@
     </message>
     <message>
         <source>Password for JSON-RPC connections</source>
-        <translation>Contraseña para las conexiones JSON-RPC
-</translation>
+        <translation>Contraseña para las conexiones JSON-RPC</translation>
     </message>
     <message>
         <source>Execute command when the best block changes (%s in cmd is replaced by block hash)</source>
@@ -4101,10 +6716,6 @@ Establecer la serialización de las transacciones sin procesar o el bloque hex d
         <translation>Relay non-P2SH multisig (default: %u)</translation>
     </message>
     <message>
-        <source>Send transactions with full-RBF opt-in enabled (default: %u)</source>
-        <translation>Enviar transacciones con full-RBF opt-in habilitado (predeterminado: %u)</translation>
-    </message>
-    <message>
         <source>Set key pool size to &lt;n&gt; (default: %u)</source>
         <translation>Ajustar el número de claves en reserva &lt;n&gt; (predeterminado: %u)</translation>
     </message>
@@ -4191,6 +6802,1376 @@ Establecer la serialización de las transacciones sin procesar o el bloque hex d
     <message>
         <source>Error</source>
         <translation>Error</translation>
+    </message>
+    <message>
+        <source>Insufficient funds without combining received silent payments with each other or with other coins, which would link them on the blockchain. Choose the coins to spend with coin control, or start the wallet with -mixsilentpayments to allow it.</source>
+        <translation>Para cubrir el importe habría que combinar pagos silenciosos entre sí o con otras monedas. Esto los vincularía en la cadena de bloques. Elige qué monedas gastar mediante el control de monedas o inicia la cartera con -mixsilentpayments para permitir combinarlas.</translation>
+    </message>
+    <message>
+        <source>Interval in seconds to automatically remove expired DePIN messages (default: 300)</source>
+        <translation>Intervalo en segundos para eliminar automáticamente los mensajes DePIN caducados (por defecto, 300)</translation>
+    </message>
+    <message>
+        <source>Invalid DePIN freshness limits: depinmaxtipage must be positive and depinmaxheaderlag nonnegative</source>
+        <translation>Los límites de antigüedad de DePIN no son válidos. depinmaxtipage debe ser positivo y depinmaxheaderlag debe ser mayor o igual que cero.</translation>
+    </message>
+    <message>
+        <source>Invalid parameter: asset_name must only consist of valid characters and have a size between 3 and %d characters. See help for more details.</source>
+        <translation>El parámetro asset_name solo puede contener caracteres válidos y debe tener entre 3 y %d caracteres. Consulta la ayuda para más información.</translation>
+    </message>
+    <message>
+        <source>Keep the snapshot stores used by requestsnapshot and the reward RPCs (default: 1 with -assetindex or if the data directory already has a rewards store, 0 otherwise)</source>
+        <translation>Conservar los registros de instantáneas que usan requestsnapshot y las RPC de recompensas (por defecto, 1 con -assetindex o si ya hay un almacén de recompensas en el directorio de datos, 0 en los demás casos)</translation>
+    </message>
+    <message>
+        <source>Keep the total weight of mempool transactions that read the chain position (OP_CHAINCONTEXT), re-validated on every new block, below &lt;n&gt; (default: %u)</source>
+        <translation>Mantener por debajo de &lt;n&gt; el peso total de las transacciones en memoria que leen la posición de la cadena (OP_CHAINCONTEXT) y se vuelven a validar con cada bloque nuevo (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Let automatic coin selection combine received silent payments with each other or with other coins when nothing covers an amount on its own; spending them together links them on the blockchain (default: %u)</source>
+        <translation>Permitir que la selección automática combine pagos silenciosos recibidos entre sí o con otras monedas si ninguno cubre el importe por sí solo. Gastarlos juntos los vincula en la cadena (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Maintain an index of every asset channel message (owner and message channel tokens), independent of the wallet, served by getchannelmessages and REST (default: %u)</source>
+        <translation>Mantener un índice de todos los mensajes de canales de activos (tokens de propietario y de canal de mensajes), independiente de la cartera y accesible por getchannelmessages y REST (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Maintain an index of revealed public keys from spending transactions, used for encryption purposes (default: %u)</source>
+        <translation>Mantener un índice de claves públicas reveladas en transacciones de gasto para usarlas en el cifrado (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Maintain the NIP-047 silent payment index for light clients: public tweaks and v3 outputs of eligible transactions, served by getsilentpaymenttweaks and REST (default: %u)</source>
+        <translation>Mantener el índice NIP-047 de pagos silenciosos para clientes ligeros. Incluye ajustes públicos y salidas v3 de transacciones aptas, disponibles mediante getsilentpaymenttweaks y REST (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Maximum DePIN challenges issued and messages accepted per address and minute, 0 = unlimited (default: %u)</source>
+        <translation>Máximo de desafíos DePIN emitidos y mensajes aceptados por dirección y minuto. Usa 0 para no limitarlo (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Maximum DePIN content plaintext bytes, excluding ECIES/key overhead (default: %u, max: %u)</source>
+        <translation>Máximo de bytes del contenido DePIN en claro, sin contar ECIES ni las claves (por defecto, %u, máximo, %u)</translation>
+    </message>
+    <message>
+        <source>Maximum DePIN pool space for the messages of one sender, in MB; 0 for no limit of its own (default: %u)</source>
+        <translation>Espacio máximo en MB del fondo de mensajes DePIN para un remitente. Usa 0 para no fijar un límite individual (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Maximum active-tip age in seconds for DePIN authorization (positive; default: %d)</source>
+        <translation>Antigüedad máxima en segundos del último bloque activo para autorizar DePIN (positiva, por defecto, %d)</translation>
+    </message>
+    <message>
+        <source>Maximum allowed median time offset from persistent outbound peers. Set to 0 to use only the system clock. (default: %u seconds)</source>
+        <translation>Desfase horario mediano máximo admitido para las conexiones salientes persistentes. Usa 0 para usar solo el reloj del sistema (por defecto, %u segundos).</translation>
+    </message>
+    <message>
+        <source>Maximum known header lead in blocks for DePIN authorization (nonnegative; default: %d)</source>
+        <translation>Ventaja máxima en bloques de las cabeceras conocidas para autorizar DePIN (mayor o igual que cero, por defecto, %d)</translation>
+    </message>
+    <message>
+        <source>Maximum retained DePIN moderation hashes; a full store rejects further deletions (default: %u, max: %u)</source>
+        <translation>Máximo de hashes de moderación de DePIN conservados. Si se llena el almacén, se rechazan nuevas eliminaciones (por defecto, %u, máximo, %u)</translation>
+    </message>
+    <message>
+        <source>Maximum size of data in data carrier transactions we relay and mine (default: %u, %u from the unified fork height)</source>
+        <translation>Tamaño máximo de los datos en las transacciones portadoras de datos que se retransmiten y minan (por defecto, %u, y %u desde la altura de la bifurcación unificada)</translation>
+    </message>
+    <message>
+        <source>Missing or invalid Seldon checkpoint at height %d for the destination indexes</source>
+        <translation>Falta el punto de control de Seldon a la altura %d para los índices de destinos o no es válido</translation>
+    </message>
+    <message>
+        <source>Mode of the DePIN pool: classic (ECDH secp256k1 envelopes, RPC protocol 6) or pq (ML-KEM-768 envelopes, RPC protocol 7, doc/depin-pq-mode.md) (default: classic)</source>
+        <translation>Modo del servicio DePIN. Elige classic (sobres ECDH secp256k1, protocolo RPC 6) o pq (sobres ML-KEM-768, protocolo RPC 7, doc/depin-pq-mode.md). El valor predeterminado es classic.</translation>
+    </message>
+    <message>
+        <source>Most outbound peers advertise a newer protocol. Check for a Neurai update.</source>
+        <translation>La mayoría de los nodos a los que te conectas anuncian un protocolo más reciente. Comprueba si hay una actualización de Neurai.</translation>
+    </message>
+    <message>
+        <source>Only a directly assigned tag can be removed. Remove the subqualifier that grants it.</source>
+        <translation>Solo se puede eliminar una etiqueta asignada directamente. Elimina el subcalificador que la otorga.</translation>
+    </message>
+    <message>
+        <source>PQ mode: the pool address is the strict PQ address of m_pq/100'/C'/200'/0'/n' of the service wallet (default: 0)</source>
+        <translation>En modo PQ, la dirección del servicio es la dirección PQ estricta de m_pq/100'/C'/200'/0'/n' de su cartera (por defecto, 0)</translation>
+    </message>
+    <message>
+        <source>Please restart with -reindex to recover. A full blockchain download may be required.</source>
+        <translation>Reinicia con -reindex para recuperar los datos. Es posible que debas descargar de nuevo toda la cadena.</translation>
+    </message>
+    <message>
+        <source>Prune mode is incompatible with -reindex-chainstate. Remove -reindex-chainstate to start normally. If a rebuild is required, use -reindex and expect a full blockchain download.</source>
+        <translation>La poda es incompatible con -reindex-chainstate. Quita -reindex-chainstate para iniciar normalmente. Si es necesario reconstruir los datos, usa -reindex y prevé una descarga completa de la cadena.</translation>
+    </message>
+    <message>
+        <source>-addresstype=%s requires -bip44=1: its keys derive from the BIP44 mnemonic seed</source>
+        <translation>-addresstype=%s requiere -bip44=1 porque sus claves se derivan de la semilla mnemónica BIP44</translation>
+    </message>
+    <message>
+        <source>-pqwallet has been removed: use -addresstype=pq to create a post-quantum wallet</source>
+        <translation>Se ha eliminado -pqwallet. Usa -addresstype=pq para crear una cartera poscuántica.</translation>
+    </message>
+    <message>
+        <source>-walletrbf is no longer supported: the wallet never signals transaction replacement</source>
+        <translation>Ya no se admite -walletrbf. La cartera nunca señala que sus transacciones se puedan reemplazar.</translation>
+    </message>
+    <message>
+        <source>Add a node to connect to and attempt to keep the connection open (see the `addnode` RPC command help for more info)</source>
+        <translation>Añadir un nodo al que conectarse e intentar mantener abierta la conexión (consulta la ayuda del comando RPC addnode)</translation>
+    </message>
+    <message>
+        <source>Address type of a wallet created on this run: legacy (Base58), pq (strict post-quantum, witness v2) or ecdsa (strict ECDSA, witness v3) (default: %s). The wallet then hands out only that type by default (receive, change, mining); an ecdsa wallet never hands out legacy addresses. The type is stored in the wallet file: opening an existing wallet with a different -addresstype is an error. pq and ecdsa require -bip44=1; their addresses are handed out at any time, but payments to them (including change and mining) are refused until the network activates them. In the GUI, the first-run wallet dialog offers the three types, preset to this value</source>
+        <translation>Tipo de dirección para una cartera nueva. Elige legacy (Base58), pq (poscuántica estricta, testigo v2) o ecdsa (ECDSA estricta, testigo v3). Valor predeterminado %s. La cartera proporciona por defecto solo direcciones de ese tipo para recibir, obtener cambio y minar. Una cartera ecdsa nunca proporciona direcciones heredadas. El tipo se guarda en el archivo de la cartera. Abrir una cartera existente con otro valor de -addresstype provoca un error. Tanto pq como ecdsa requieren -bip44=1. Sus direcciones están disponibles en todo momento, pero la red debe activarlas para que admitan pagos, incluido el cambio y la minería. Al iniciar la interfaz gráfica por primera vez, el asistente ofrece los tres tipos y preselecciona este valor.</translation>
+    </message>
+    <message>
+        <source>Asset must be a qualifier, sub qualifier, restricted asset, or DEPIN asset</source>
+        <translation>El activo debe ser un calificador, subcalificador, activo restringido o activo DePIN</translation>
+    </message>
+    <message>
+        <source>Block %s at height %d breaks the no-RBF sequence rule (%s). Rebuild the database using %s.</source>
+        <translation>El bloque %s a la altura %d incumple la regla de secuencia sin RBF (%s). Reconstruye la base de datos con %s.</translation>
+    </message>
+    <message>
+        <source>Block %s at height %d cannot be checked against the no-RBF sequence rule because its data is missing. Rebuild the database using -reindex.</source>
+        <translation>Faltan datos para comprobar la regla de secuencia sin RBF del bloque %s a la altura %d. Reconstruye la base de datos con -reindex.</translation>
+    </message>
+    <message>
+        <source>Block files have been pruned. A rebuild requires -reindex and a full blockchain download.</source>
+        <translation>Se han podado los archivos de bloques. Reconstruirlos requiere -reindex y una descarga completa de la cadena.</translation>
+    </message>
+    <message>
+        <source>Blocks a snapshot height must be announced in advance for a plan to count as independently verifiable (default: %u)</source>
+        <translation>Antelación en bloques con la que debe anunciarse la altura de una instantánea para que el plan sea verificable de forma independiente (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Blocks the chain must be past a snapshot before a distribution plan is computed (default: %u)</source>
+        <translation>Bloques que deben transcurrir después de una instantánea para calcular un plan de distribución (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Cannot provide specific connections and have addrman find outgoing connections at the same.</source>
+        <translation>No se pueden especificar conexiones concretas y pedir a addrman que busque conexiones salientes al mismo tiempo.</translation>
+    </message>
+    <message>
+        <source>Change address can not be sent to because it doesn't have the correct qualifier tags </source>
+        <translation>La dirección de cambio no tiene las etiquetas de calificación necesarias para recibir los fondos </translation>
+    </message>
+    <message>
+        <source>Connect only to the specified node(s); -connect=0 disables automatic connections (the rules for this peer are the same as for -addnode)</source>
+        <translation>Conectar solo a los nodos indicados. -connect=0 desactiva las conexiones automáticas. Se aplican las mismas reglas que con -addnode.</translation>
+    </message>
+    <message>
+        <source>DEPIN token name to monitor for messaging, must start with '&amp;' (required when -depinmsg=1; DEPIN assets are testnet/regtest only)</source>
+        <translation>Nombre del token DePIN que se supervisará para la mensajería. Debe empezar por «&amp;» y es obligatorio con -depinmsg=1. Los activos DePIN solo están disponibles en testnet y regtest.</translation>
+    </message>
+    <message>
+        <source>DePIN MCP enabled but no address specified. Use -depinmcpaddress=ADDRESS</source>
+        <translation>Se ha activado MCP de DePIN sin especificar una dirección. Usa -depinmcpaddress=DIRECCIÓN.</translation>
+    </message>
+    <message>
+        <source>DePIN messaging enabled but no token specified. Use -depinmsgtoken=&amp;TOKENNAME</source>
+        <translation>Se ha activado la mensajería DePIN sin especificar un token. Usa -depinmsgtoken=&amp;NOMBRETOKEN.</translation>
+    </message>
+    <message>
+        <source>DePIN messaging requires -assetindex to be enabled. Please add assetindex=1 to your configuration and restart with -reindex</source>
+        <translation>La mensajería DePIN requiere -assetindex. Añade assetindex=1 a la configuración y reinicia con -reindex.</translation>
+    </message>
+    <message>
+        <source>Error loading %s: unknown wallet address type %d (created by a newer version?)</source>
+        <translation>Error al cargar %s. Se desconoce el tipo de dirección de cartera %d. Es posible que se haya creado con una versión más reciente.</translation>
+    </message>
+    <message>
+        <source>Exclude debugging information for a category. Can be used in conjunction with -debug=1 to output debug logs for all categories except one or more specified categories.</source>
+        <translation>Excluir la información de depuración de una categoría. Puede combinarse con -debug=1 para registrar todas las categorías salvo las que se especifiquen.</translation>
+    </message>
+    <message>
+        <source>Failed to initialize DePIN messaging. Check that the token exists and -assetindex is enabled.</source>
+        <translation>No se ha podido iniciar la mensajería DePIN. Comprueba que el token exista y que -assetindex esté activo.</translation>
+    </message>
+    <message>
+        <source>How many of the last blocks the startup check of -silentpaymentindex rebuilds and compares byte by byte (default: %u)</source>
+        <translation>Número de bloques recientes que se reconstruyen y comparan byte a byte al comprobar -silentpaymentindex durante el inicio (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Query for peer addresses via DNS lookup, if low on addresses (default: 1 unless -connect used)</source>
+        <translation>Consultar direcciones de nodos mediante DNS si quedan pocas disponibles (por defecto, 1 salvo que se use -connect)</translation>
+    </message>
+    <message>
+        <source>This is the transaction fee you may discard if change is smaller than dust at this level</source>
+        <translation>Esta comisión determina el umbral por debajo del cual se puede descartar el cambio por ser demasiado pequeño</translation>
+    </message>
+    <message>
+        <source>Whether to save the mempool on shutdown and load on restart (default: %u)</source>
+        <translation>Guardar las transacciones en memoria al cerrar y recuperarlas al reiniciar (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>%d of last 100 blocks have unexpected version</source>
+        <translation>%d de los últimos 100 bloques tienen una versión inesperada</translation>
+    </message>
+    <message>
+        <source>Accept connections from outside (default: 1 if no -proxy or -connect)</source>
+        <translation>Aceptar conexiones externas (por defecto, 1 si no se usa -proxy ni -connect)</translation>
+    </message>
+    <message>
+        <source>Invalid amount for -discardfee=&lt;amount&gt;: '%s'</source>
+        <translation>Importe no válido para -discardfee=&lt;amount&gt; (%s)</translation>
+    </message>
+    <message>
+        <source>Loading P2P addresses...</source>
+        <translation>Cargando direcciones P2P…</translation>
+    </message>
+    <message>
+        <source>Replaying blocks...</source>
+        <translation>Reprocesando bloques…</translation>
+    </message>
+    <message>
+        <source>Transaction fee and change calculation failed</source>
+        <translation>Ha fallado el cálculo de la comisión y del cambio de la transacción</translation>
+    </message>
+    <message>
+        <source>Unsupported logging category %s=%s.</source>
+        <translation>Categoría de registro no admitida %s=%s.</translation>
+    </message>
+    <message>
+        <source>Upgrading UTXO database</source>
+        <translation>Actualizando la base de datos de UTXO</translation>
+    </message>
+    <message>
+        <source>Rebuild chain state from the currently indexed blocks (requires complete block history and -prune=0)</source>
+        <translation>Reconstruir el estado de la cadena a partir de los bloques indexados. Se requiere el historial completo y -prune=0.</translation>
+    </message>
+    <message>
+        <source>Recover into a new SQLite -wallet file. Requires -rescan and -walletbroadcast=0. Unreadable local records and unconfirmed payments may be lost.</source>
+        <translation>Recuperar en un nuevo archivo de cartera SQLite indicado con -wallet. Se necesitan -rescan y -walletbroadcast=0. Pueden perderse registros locales ilegibles y pagos sin confirmar.</translation>
+    </message>
+    <message>
+        <source>Reduce storage requirements by enabling pruning (deleting) of old blocks. This allows the pruneblockchain RPC to be called to delete specific blocks, and enables automatic pruning of old blocks if a target size in MiB is provided. This mode is incompatible with -txindex, -rescan and -reindex-chainstate. Warning: Reverting this setting requires re-downloading the entire blockchain. (default: 0 = disable pruning blocks, 1 = allow manual pruning via RPC, &gt;%u = automatically prune block files to stay under the specified target size in MiB)</source>
+        <translation>Reducir el uso del disco mediante la poda de bloques antiguos. La RPC pruneblockchain permite borrar bloques concretos. Al indicar un tamaño en MiB se activa la poda automática. Este modo es incompatible con -txindex, -rescan y -reindex-chainstate. Para revertirlo tendrás que descargar de nuevo toda la cadena. El valor predeterminado es 0, que desactiva la poda. Usa 1 para permitir la poda manual mediante RPC o un valor superior a %u para limitar automáticamente los archivos de bloques al tamaño indicado en MiB.</translation>
+    </message>
+    <message>
+        <source>Same as -assetmessages=0, kept for compatibility. DePIN messaging is controlled by -depinmsg (default: %u)</source>
+        <translation>Equivale a -assetmessages=0 y se mantiene por compatibilidad. La mensajería DePIN se controla con -depinmsg (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Select bdb (default) or experimental sqlite. SQLite requires one explicit -wallet=&lt;name&gt;.sqlite file. No automatic conversion.</source>
+        <translation>Selecciona bdb (predeterminado) o sqlite (experimental). SQLite requiere un archivo explícito -wallet=&lt;name&gt;.sqlite. No hay conversión automática.</translation>
+    </message>
+    <message>
+        <source>Set maximum serialized block size in bytes, witness included, and maximum BIP141 block weight to this * 4</source>
+        <translation>Fijar el tamaño máximo del bloque serializado en bytes, incluido el testigo, y el peso máximo BIP141 en cuatro veces ese valor</translation>
+    </message>
+    <message>
+        <source>Snapshot requests accepted at one block height, 0 for no limit (default: %u)</source>
+        <translation>Solicitudes de instantáneas aceptadas a una misma altura. Usa 0 para no limitarlas (por defecto, %u).</translation>
+    </message>
+    <message>
+        <source>Store the legacy asset messages of the wallet's channels (default: 1 if the data directory already has a messages store, 0 otherwise)</source>
+        <translation>Guardar los mensajes antiguos de activos de los canales de la cartera (por defecto, 1 si ya existe un almacén de mensajes en el directorio de datos, 0 en los demás casos)</translation>
+    </message>
+    <message>
+        <source>Strict ECDSA keypool ran out, please unlock the wallet or call keypoolrefill first</source>
+        <translation>Se ha agotado la reserva de claves ECDSA estrictas. Desbloquea la cartera o ejecuta primero keypoolrefill.</translation>
+    </message>
+    <message>
+        <source>Synchronously retain DePIN messages across restarts; moderation hashes are always durable (default: %u)</source>
+        <translation>Guardar los mensajes de DePIN de forma síncrona para conservarlos tras reiniciar. Los hashes de moderación siempre se conservan (por defecto, %u).</translation>
+    </message>
+    <message>
+        <source>The DePIN KEM index needs block %d, which is not on disk; restart with -reindex</source>
+        <translation>El índice KEM de DePIN necesita el bloque %d, que falta en el disco. Reinicia con -reindex.</translation>
+    </message>
+    <message>
+        <source>The DePIN MCP worker is not running: %s. The messaging service runs without it.</source>
+        <translation>El proceso MCP de DePIN no está en ejecución (%s). La mensajería funciona sin él.</translation>
+    </message>
+    <message>
+        <source>The asset change cannot go to a script-hash address: set an asset change address</source>
+        <translation>El cambio de activos no se puede enviar a una dirección de hash de script. Especifica una dirección de cambio de activos.</translation>
+    </message>
+    <message>
+        <source>The destination indexes have reached their previous or requested activation height</source>
+        <translation>Los índices de destinos han alcanzado su altura de activación anterior o la solicitada</translation>
+    </message>
+    <message>
+        <source>The stored asset index setting differs from -assetindex. The existing setting remains active until you rebuild with -reindex.</source>
+        <translation>La configuración guardada del índice de activos difiere de -assetindex. Se mantendrá la configuración actual hasta reconstruir el índice con -reindex.</translation>
+    </message>
+    <message>
+        <source>This build records the DEPIN restriction state that each block changes. Rebuild the database</source>
+        <translation>Esta versión registra los cambios en las restricciones de DePIN de cada bloque. Reconstruye la base de datos</translation>
+    </message>
+    <message>
+        <source>Transaction replacement (-mempoolreplacement) is no longer supported: conflicting transactions are always rejected.</source>
+        <translation>Ya no se admite el reemplazo de transacciones (-mempoolreplacement). Las transacciones en conflicto siempre se rechazan.</translation>
+    </message>
+    <message>
+        <source>Use BIP44 recovery words, non-bip44=0 or bip44=1 (default: 1). By default recovery words will automatically be generated for you (random word selection). See -mnemonic and -mnemonicpassphrase below to create a wallet using a specific word list (use an existing bip-44 wallet word-list), or use the RPC/CLI getmywords or dumpwallet to retrieve the auto-generated word-list. This flag is ignored if there is already an existing non-bip44 wallet. -bip44=0 is incompatible with -addresstype=pq and -addresstype=ecdsa: their keys derive from the BIP44 mnemonic seed.</source>
+        <translation>Usar palabras de recuperación BIP44 (bip44=1, predeterminado) o desactivarlas con bip44=0. Por defecto se eligen palabras aleatorias. Consulta -mnemonic y -mnemonicpassphrase para crear una cartera a partir de palabras BIP44 existentes o usa getmywords o dumpwallet por RPC o CLI para recuperar la lista generada. Si ya hay una cartera sin BIP44, se ignora esta opción. -bip44=0 es incompatible con -addresstype=pq y -addresstype=ecdsa, cuyas claves se derivan de la semilla BIP44.</translation>
+    </message>
+    <message>
+        <source>Wallet %s has PQ enabled without a BIP44 seed. Its PQ keys may be identical to those of other wallets and must be considered compromised: move any funds to fresh addresses. PQ key generation is disabled for this wallet.</source>
+        <translation>La cartera %s usa PQ sin una semilla BIP44. Sus claves PQ pueden coincidir con las de otras carteras y deben considerarse comprometidas. Traslada los fondos a direcciones nuevas. Se ha desactivado la generación de claves PQ en esta cartera.</translation>
+    </message>
+    <message>
+        <source>Wallet %s was created with -addresstype=%s and cannot be opened with -addresstype=%s. The address type is fixed when the wallet is created: remove the option or use a new wallet file.</source>
+        <translation>La cartera %s se creó con -addresstype=%s y no se puede abrir con -addresstype=%s. El tipo de dirección se fija al crearla. Quita la opción o usa un archivo de cartera nuevo.</translation>
+    </message>
+    <message>
+        <source>Wallet the DePIN pool key is derived from (required only when more than one wallet is loaded). Must be an unencrypted BIP44 wallet: legacy in the classic mode, PQ in the PQ mode</source>
+        <translation>Cartera de la que se deriva la clave del servicio DePIN (solo se necesita si hay varias carteras cargadas). Debe ser una cartera BIP44 sin cifrar, heredada en modo clásico y PQ en modo PQ.</translation>
+    </message>
+    <message>
+        <source>When the DePIN pool or the space of a sender is full, drop the oldest messages to admit a new one instead of refusing it (default: %u)</source>
+        <translation>Cuando se llene el almacén de mensajes DePIN o el espacio de un remitente, eliminar los mensajes más antiguos para admitir los nuevos (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>You need to rebuild the database using -reindex to change -timestampindex</source>
+        <translation>Para cambiar -timestampindex debes reconstruir la base de datos con -reindex</translation>
+    </message>
+    <message>
+        <source>-channelmessageindex needs block %d, which is not on disk</source>
+        <translation>-channelmessageindex necesita el bloque %d, que falta en el disco</translation>
+    </message>
+    <message>
+        <source>-checksilentpaymentindex must not be negative</source>
+        <translation>-checksilentpaymentindex no puede ser negativo</translation>
+    </message>
+    <message>
+        <source>-depinidentityslot is only used with -depinmode=pq</source>
+        <translation>-depinidentityslot solo se usa con -depinmode=pq</translation>
+    </message>
+    <message>
+        <source>-disablemessaging cannot be combined with -assetmessages=1.</source>
+        <translation>-disablemessaging no se puede combinar con -assetmessages=1.</translation>
+    </message>
+    <message>
+        <source>. Rebuild the indexes using -reindex</source>
+        <translation>. Reconstruye los índices con -reindex</translation>
+    </message>
+    <message>
+        <source>Cannot determine the chainstate tip for the destination indexes</source>
+        <translation>No se puede determinar la punta del estado de la cadena para los índices de destinos</translation>
+    </message>
+    <message>
+        <source>Cannot resolve a chainstate block for the destination indexes</source>
+        <translation>No se puede identificar un bloque del estado de la cadena para los índices de destinos</translation>
+    </message>
+    <message>
+        <source>Cannot verify the destination index history</source>
+        <translation>No se puede verificar el historial de los índices de destinos</translation>
+    </message>
+    <message>
+        <source>Chainstate is empty and block files have been pruned</source>
+        <translation>El estado de la cadena está vacío y se han podado los archivos de bloques</translation>
+    </message>
+    <message>
+        <source>Checking blocks against the no-RBF sequence rule...</source>
+        <translation>Comprobando la regla de secuencia sin RBF en los bloques…</translation>
+    </message>
+    <message>
+        <source>Command prefix to trigger AI (default: /ai)</source>
+        <translation>Prefijo de comando para activar la IA (por defecto, /ai)</translation>
+    </message>
+    <message>
+        <source>Conversation history entries kept per sender, 0=disabled (default: %u)</source>
+        <translation>Entradas del historial de conversación conservadas por remitente. Usa 0 para desactivarlo (por defecto, %u).</translation>
+    </message>
+    <message>
+        <source>DePIN MCP options:</source>
+        <translation>Opciones de MCP de DePIN</translation>
+    </message>
+    <message>
+        <source>DePIN message expiry time in hours (default: %u, max: %u)</source>
+        <translation>Caducidad de los mensajes DePIN en horas (por defecto, %u, máximo, %u)</translation>
+    </message>
+    <message>
+        <source>DePIN options:</source>
+        <translation>Opciones de DePIN</translation>
+    </message>
+    <message>
+        <source>DePIN service requires a wallet-enabled build</source>
+        <translation>El servicio DePIN requiere una compilación con cartera</translation>
+    </message>
+    <message>
+        <source>DePIN service: %s</source>
+        <translation>Servicio DePIN (%s)</translation>
+    </message>
+    <message>
+        <source>DePIN service: the KEM index is not ready</source>
+        <translation>El índice KEM del servicio DePIN aún no está listo</translation>
+    </message>
+    <message>
+        <source>Enable DePIN MCP worker for AI integration (default: 0)</source>
+        <translation>Activar el proceso MCP de DePIN para la integración con IA (por defecto, 0)</translation>
+    </message>
+    <message>
+        <source>Enable DePIN messaging system (default: 0)</source>
+        <translation>Activar la mensajería DePIN (por defecto, 0)</translation>
+    </message>
+    <message>
+        <source>Enabling -silentpaymentindex on a pruned node requires -reindex</source>
+        <translation>Activar -silentpaymentindex en un nodo con poda requiere -reindex</translation>
+    </message>
+    <message>
+        <source>Error creating %s: writing the wallet address type failed</source>
+        <translation>No se ha podido crear %s porque ha fallado la escritura del tipo de dirección de la cartera</translation>
+    </message>
+    <message>
+        <source>Error loading %s: You can't disable HD on an already existing HD wallet</source>
+        <translation>Error al cargar %s. No se puede desactivar HD en una cartera HD existente.</translation>
+    </message>
+    <message>
+        <source>Error loading %s: its address type record does not match its HD chain</source>
+        <translation>Error al cargar %s. El tipo de dirección registrado no coincide con su cadena HD.</translation>
+    </message>
+    <message>
+        <source>Error upgrading chainstate database</source>
+        <translation>Error al actualizar la base de datos del estado de la cadena</translation>
+    </message>
+    <message>
+        <source>Error writing the no-RBF sequence rule flag</source>
+        <translation>Error al guardar el indicador de la regla de secuencia sin RBF</translation>
+    </message>
+    <message>
+        <source>Failed to derive strict ECDSA change destination</source>
+        <translation>No se ha podido derivar un destino de cambio ECDSA estricto</translation>
+    </message>
+    <message>
+        <source>Failed to derive strict PQ change destination</source>
+        <translation>No se ha podido derivar un destino de cambio PQ estricto</translation>
+    </message>
+    <message>
+        <source>Failed to derive strict PQ destination for reserved PQ key</source>
+        <translation>No se ha podido derivar el destino PQ estricto para la clave PQ reservada</translation>
+    </message>
+    <message>
+        <source>Failed to erase the silent payment index</source>
+        <translation>No se ha podido borrar el índice de pagos silenciosos</translation>
+    </message>
+    <message>
+        <source>Failed to initialize DePIN MCP worker</source>
+        <translation>No se ha podido inicializar el proceso MCP de DePIN</translation>
+    </message>
+    <message>
+        <source>Failed to read block %d for -channelmessageindex</source>
+        <translation>No se ha podido leer el bloque %d para -channelmessageindex</translation>
+    </message>
+    <message>
+        <source>Failed to read block %d for the DePIN KEM index</source>
+        <translation>No se ha podido leer el bloque %d para el índice KEM de DePIN</translation>
+    </message>
+    <message>
+        <source>Failed to save the destination index format and activation height</source>
+        <translation>No se han podido guardar el formato del índice de destinos y su altura de activación</translation>
+    </message>
+    <message>
+        <source>Failed to start DePIN MCP worker</source>
+        <translation>No se ha podido iniciar el proceso MCP de DePIN</translation>
+    </message>
+    <message>
+        <source>Failed to write the DePIN KEM index</source>
+        <translation>No se ha podido escribir el índice KEM de DePIN</translation>
+    </message>
+    <message>
+        <source>Failed to write the channel message index</source>
+        <translation>No se ha podido escribir el índice de mensajes de canales</translation>
+    </message>
+    <message>
+        <source>Failed to write the silent payment index</source>
+        <translation>No se ha podido escribir el índice de pagos silenciosos</translation>
+    </message>
+    <message>
+        <source>HTTP timeout for MCP requests in seconds (default: %u)</source>
+        <translation>Tiempo de espera HTTP para solicitudes MCP en segundos (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Incompatible or unreadable destination index format</source>
+        <translation>El formato del índice de destinos es incompatible o ilegible</translation>
+    </message>
+    <message>
+        <source>Invalid -depinidentityslot: must be 0..2147483647</source>
+        <translation>El valor de -depinidentityslot debe estar entre 0 y 2147483647</translation>
+    </message>
+    <message>
+        <source>Invalid -depinmode '%s': use classic or pq</source>
+        <translation>El valor «%s» de -depinmode no es válido. Usa classic o pq.</translation>
+    </message>
+    <message>
+        <source>Invalid -depinmsgtoken '%s': %s</source>
+        <translation>El valor «%s» de -depinmsgtoken no es válido (%s)</translation>
+    </message>
+    <message>
+        <source>Invalid -onion address or hostname: '%s'</source>
+        <translation>Dirección o nombre de host no válido para -onion («%s»)</translation>
+    </message>
+    <message>
+        <source>Invalid -proxy address or hostname: '%s'</source>
+        <translation>Dirección o nombre de host no válido para -proxy («%s»)</translation>
+    </message>
+    <message>
+        <source>Invalid mnemonic. Check the recovery words and checksum.</source>
+        <translation>Frase mnemónica no válida. Comprueba las palabras de recuperación y la suma de comprobación.</translation>
+    </message>
+    <message>
+        <source>Invalid parameter: DEPIN assets must use units=0</source>
+        <translation>Parámetro no válido. Los activos DePIN requieren units=0.</translation>
+    </message>
+    <message>
+        <source>MCP API endpoint (default: /v1/chat/completions)</source>
+        <translation>Ruta de la API de MCP (por defecto, /v1/chat/completions)</translation>
+    </message>
+    <message>
+        <source>Max commands per minute across all senders, 0=unlimited (default: 0)</source>
+        <translation>Máximo de comandos por minuto entre todos los remitentes. Usa 0 para no limitarlo (por defecto, 0).</translation>
+    </message>
+    <message>
+        <source>Max commands per minute per sender, 0=unlimited (default: 0)</source>
+        <translation>Máximo de comandos por minuto y remitente. Usa 0 para no limitarlo (por defecto, 0).</translation>
+    </message>
+    <message>
+        <source>Maximum DePIN pool size in MB (default: %u, max: %u)</source>
+        <translation>Tamaño máximo del almacén de mensajes DePIN en MB (por defecto, %u, máximo, %u)</translation>
+    </message>
+    <message>
+        <source>Maximum number of DePIN message recipients (default: %u)</source>
+        <translation>Número máximo de destinatarios de un mensaje DePIN (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Maximum number of fragments per response (default: %u)</source>
+        <translation>Número máximo de fragmentos por respuesta (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Neurai address to sign bot responses (required when -depinmcp=1)</source>
+        <translation>Dirección de Neurai para firmar las respuestas del bot (obligatoria con -depinmcp=1)</translation>
+    </message>
+    <message>
+        <source>Number of AI requests processed in parallel (default: %u)</source>
+        <translation>Número de solicitudes de IA que se procesan en paralelo (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Optional API key for MCP server authentication</source>
+        <translation>Clave de API opcional para autenticarse en el servidor MCP</translation>
+    </message>
+    <message>
+        <source>Passphrase securing your recovery words</source>
+        <translation>Frase de contraseña que protege tus palabras de recuperación</translation>
+    </message>
+    <message>
+        <source>Plaintext characters per response fragment (default: %u)</source>
+        <translation>Caracteres de texto en claro por fragmento de respuesta (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Please restart with -reindex or -reindex-chainstate to recover.</source>
+        <translation>Reinicia con -reindex o -reindex-chainstate para recuperar los datos.</translation>
+    </message>
+    <message>
+        <source>Polling interval in seconds (default: 10)</source>
+        <translation>Intervalo de consulta en segundos (por defecto, 10)</translation>
+    </message>
+    <message>
+        <source>Post-quantum change outputs are not active yet on this chain</source>
+        <translation>Las salidas de cambio poscuánticas aún no están activas en esta cadena</translation>
+    </message>
+    <message>
+        <source>Prefix added to bot responses (default: [BOT]:)</source>
+        <translation>Prefijo de las respuestas del bot (por defecto, [BOT]:)</translation>
+    </message>
+    <message>
+        <source>Prune mode is incompatible with -channelmessageindex.</source>
+        <translation>La poda es incompatible con -channelmessageindex.</translation>
+    </message>
+    <message>
+        <source>Rebuilding with -reindex may require downloading the entire blockchain.</source>
+        <translation>Reconstruir los datos con -reindex puede requerir una descarga completa de la cadena.</translation>
+    </message>
+    <message>
+        <source>Recovering the asset state...</source>
+        <translation>Recuperando el estado de los activos…</translation>
+    </message>
+    <message>
+        <source>Sampling temperature passed to the AI model (default: 0.7)</source>
+        <translation>Temperatura de muestreo enviada al modelo de IA (por defecto, 0,7)</translation>
+    </message>
+    <message>
+        <source>Space-separated recovery words for importing a BIP44 wallet</source>
+        <translation>Palabras de recuperación separadas por espacios para importar una cartera BIP44</translation>
+    </message>
+    <message>
+        <source>The DePIN service is not running: %s. The node runs without it.</source>
+        <translation>El servicio DePIN no está en ejecución (%s). El nodo funciona sin él.</translation>
+    </message>
+    <message>
+        <source>The chainstate is empty but the asset databases still contain state</source>
+        <translation>El estado de la cadena está vacío, pero las bases de datos de activos aún contienen datos de estado</translation>
+    </message>
+    <message>
+        <source>The chainstate tip is missing from the block index</source>
+        <translation>Falta la punta del estado de la cadena en el índice de bloques</translation>
+    </message>
+    <message>
+        <source>This requires a full blockchain download on a pruned node.</source>
+        <translation>En un nodo con poda es necesario descargar toda la cadena.</translation>
+    </message>
+    <message>
+        <source>URL of the MCP server (default: http://localhost:1234)</source>
+        <translation>URL del servidor MCP (por defecto, http://localhost:1234)</translation>
+    </message>
+    <message>
+        <source>Unable to reissue asset: DEPIN assets must keep units=0</source>
+        <translation>No se puede reemitir el activo. Los activos DePIN deben mantener units=0.</translation>
+    </message>
+    <message>
+        <source>Unable to replay blocks</source>
+        <translation>No se han podido reprocesar los bloques</translation>
+    </message>
+    <message>
+        <source>Unknown -addresstype: '%s' (expected legacy, pq or ecdsa)</source>
+        <translation>Valor desconocido de -addresstype («%s»). Se esperaba legacy, pq o ecdsa.</translation>
+    </message>
+    <message>
+        <source>Valid Verifier</source>
+        <translation>Verificador válido</translation>
+    </message>
+    <message>
+        <source>Variable is not allow in the expression: '</source>
+        <translation>No se permite esta variable en la expresión '</translation>
+    </message>
+    <message>
+        <source>Verifier String doesn't exist for asset: </source>
+        <translation>No existe una expresión de verificación para el activo </translation>
+    </message>
+    <message>
+        <source>Verifier String for asset trasnfer, not found</source>
+        <translation>No se ha encontrado la expresión de verificación para transferir el activo</translation>
+    </message>
+    <message>
+        <source>Verifier not found for asset: </source>
+        <translation>No se ha encontrado el verificador del activo </translation>
+    </message>
+    <message>
+        <source>Verifier string can not be empty. To default to true, use "true"</source>
+        <translation>La expresión de verificación no puede estar vacía. Usa "true" para aceptar cualquier dirección.</translation>
+    </message>
+    <message>
+        <source>Verifier string is empty</source>
+        <translation>La expresión de verificación está vacía</translation>
+    </message>
+    <message>
+        <source>Verifier string not found</source>
+        <translation>No se ha encontrado la expresión de verificación</translation>
+    </message>
+    <message>
+        <source>Verifying silent payment index...</source>
+        <translation>Verificando el índice de pagos silenciosos…</translation>
+    </message>
+    <message>
+        <source>Verifying wallet(s)...</source>
+        <translation>Verificando las carteras…</translation>
+    </message>
+    <message>
+        <source>You need to rebuild the database using -reindex to change -addressindex</source>
+        <translation>Para cambiar -addressindex debes reconstruir la base de datos con -reindex</translation>
+    </message>
+    <message>
+        <source>You need to rebuild the database using -reindex to change -pubkeyindex</source>
+        <translation>Para cambiar -pubkeyindex debes reconstruir la base de datos con -reindex</translation>
+    </message>
+    <message>
+        <source>You need to rebuild the database using -reindex to change -spentindex</source>
+        <translation>Para cambiar -spentindex debes reconstruir la base de datos con -reindex</translation>
+    </message>
+    <message>
+        <source>You need to rebuild the database using -reindex to change -txindex</source>
+        <translation>Para cambiar -txindex debes reconstruir la base de datos con -reindex</translation>
+    </message>
+    <message>
+        <source>max_tokens passed to the AI model (default: %u)</source>
+        <translation>Valor de max_tokens enviado al modelo de IA (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Bind to given address to listen for JSON-RPC connections. This option is ignored unless -rpcallowip is also passed. Port is optional and overrides -rpcport. Use [host]:port notation for IPv6. This option can be specified multiple times (default: 127.0.0.1 and ::1 i.e., localhost, or if -rpcallowip has been specified, 0.0.0.0 and :: i.e., all addresses)</source>
+        <translation>Escuchar conexiones JSON-RPC en la dirección indicada. Esta opción solo se aplica si también se especifica -rpcallowip. El puerto es opcional y tiene prioridad sobre -rpcport. Para IPv6 usa [host]:puerto. Puedes repetir la opción. Por defecto se usan 127.0.0.1 y ::1 (localhost). Si se indica -rpcallowip, se usan 0.0.0.0 y :: (todas las direcciones).</translation>
+    </message>
+    <message>
+        <source>Error loading %s: You can't enable HD on an already existing non-HD wallet</source>
+        <translation>Error al cargar %s. No se puede activar HD en una cartera existente sin HD.</translation>
+    </message>
+    <message>
+        <source>Error loading wallet %s. -wallet parameter must only specify a filename (not a path).</source>
+        <translation>Error al cargar la cartera %s. Indica solo el nombre del archivo en -wallet, sin la ruta.</translation>
+    </message>
+    <message>
+        <source>Invalid parameter: amount must be divisible by the smaller unit assigned to the asset</source>
+        <translation>El importe debe ser divisible por la unidad mínima del activo</translation>
+    </message>
+    <message>
+        <source>Invalid parameter: ipfs_hash is not valid, or txid hash is not the right length</source>
+        <translation>El parámetro ipfs_hash no es válido o la longitud del ID de transacción es incorrecta</translation>
+    </message>
+    <message>
+        <source>Invalid parameter: ipfs_hash must be 46 characters. Txid must be valid 64 character hash</source>
+        <translation>ipfs_hash debe tener 46 caracteres. El ID de transacción debe ser un hash válido de 64 caracteres.</translation>
+    </message>
+    <message>
+        <source>Invalid parameters: asset_name can't have a '!' at the end of it. See help for more details.</source>
+        <translation>El parámetro asset_name no puede terminar en «!». Consulta la ayuda para más información.</translation>
+    </message>
+    <message>
+        <source>Keep an index of assets, used by the requestsnapshot rpc call. Requires a -reindex.</source>
+        <translation>Mantener un índice de activos para la llamada RPC requestsnapshot. Requiere -reindex.</translation>
+    </message>
+    <message>
+        <source>Maintain a full address index, used to query for the balance, txids and unspent outputs for addresses (default: %u)</source>
+        <translation>Mantener un índice completo de direcciones para consultar sus saldos, identificadores de transacción y salidas sin gastar (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Maintain a full spent index, used to query the spending txid and input index for an outpoint (default: %u)</source>
+        <translation>Mantener un índice completo de gastos para consultar el ID de la transacción que gastó una salida y el índice de la entrada correspondiente (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Maintain a timestamp index for block hashes, used to query blocks hashes by a range of timestamps (default: %u)</source>
+        <translation>Mantener un índice temporal de hashes de bloques para consultarlos por intervalo de tiempo (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Set the Minimum amount of peers required to disallow reorg of chains of depth &gt;= maxreorg. Peers must be greater than. (default: %u)</source>
+        <translation>Umbral de nodos conectados por encima del cual se impiden reorganizaciones de profundidad igual o superior a maxreorg (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Set the Minimum tip age (in seconds) required to allow reorg of a chain of depth &gt;= maxreorg on a node with more than minreorgpeers peers. (default: %u)</source>
+        <translation>Antigüedad mínima en segundos de la punta para permitir una reorganización de profundidad igual o superior a maxreorg cuando hay más de minreorgpeers nodos conectados (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>The default height that is required before rewards are allowed to be sent out</source>
+        <translation>Altura predeterminada a partir de la cual se permite enviar recompensas</translation>
+    </message>
+    <message>
+        <source>The fee rate (in %s/kB) that indicates your tolerance for discarding change by adding it to the fee (default: %s). Note: An output is discarded if it is dust at this rate, but we will always discard up to the dust relay fee and a discard fee above that is limited by the fee estimate for the longest target</source>
+        <translation>Tarifa en %s/kB para descartar el cambio y añadirlo a la comisión (por defecto, %s). Si una salida resulta insignificante a esa tarifa, se descarta. Siempre se aplica como mínimo el umbral de retransmisión de salidas insignificantes. Por encima de él, la tarifa se limita a la comisión estimada para el plazo más largo.</translation>
+    </message>
+    <message>
+        <source>This address doesn't contain the correct tags to pass the verifier string check: </source>
+        <translation>Esta dirección carece de las etiquetas que exige la expresión de verificación </translation>
+    </message>
+    <message>
+        <source>Unable to get restricted assets verifier string. Database out of sync. Reindex required</source>
+        <translation>No se puede obtener la expresión de verificación de los activos restringidos. La base de datos está desincronizada y requiere una reindexación.</translation>
+    </message>
+    <message>
+        <source>Unable to reissue asset: amount must be divisible by the smaller unit assigned to the asset</source>
+        <translation>No se puede reemitir el activo. El importe debe ser divisible por la unidad mínima del activo.</translation>
+    </message>
+    <message>
+        <source>Unable to reissue asset: unit must be larger than current unit selection</source>
+        <translation>No se puede reemitir el activo. El número de decimales debe ser superior al actual.</translation>
+    </message>
+    <message>
+        <source>Unable to transfer restricted asset, this restricted asset has been globally frozen</source>
+        <translation>No se puede transferir el activo restringido porque está congelado globalmente</translation>
+    </message>
+    <message>
+        <source>Verifier string has length greater than 80 after whitespaces and '#' are removed</source>
+        <translation>La expresión de verificación supera los 80 caracteres tras eliminar los espacios y el símbolo «#»</translation>
+    </message>
+    <message>
+        <source>When getblocktemplate is called. It will create the coinbase transaction using this address(default: empty string)</source>
+        <translation>Dirección para crear la transacción coinbase al ejecutar getblocktemplate (por defecto, cadena vacía)</translation>
+    </message>
+    <message>
+        <source>When set, if the CreateNewBlock fails because of a transaction. The mempool will be cleared. (default: %d)</source>
+        <translation>Vaciar la memoria de transacciones si CreateNewBlock falla por una transacción (por defecto, %d)</translation>
+    </message>
+    <message>
+        <source>When set, if the chain is in initialblockdownload the getblocktemplate rpc call will still return block data (default: %d)</source>
+        <translation>Permitir que getblocktemplate devuelva datos de bloques durante la descarga inicial (por defecto, %d)</translation>
+    </message>
+    <message>
+        <source>When transferring an 'Ownership Asset' the amount must always be 1. Please try again with the amount of 1</source>
+        <translation>Solo se puede transferir una unidad de un activo de propiedad. Inténtalo de nuevo con la cantidad 1.</translation>
+    </message>
+    <message>
+        <source>' doesn't exist in the database</source>
+        <translation>' no existe en la base de datos</translation>
+    </message>
+    <message>
+        <source>' has already been used</source>
+        <translation>' ya se ha utilizado</translation>
+    </message>
+    <message>
+        <source>' is not a valid character in the expression: </source>
+        <translation>' no es un carácter válido en la expresión </translation>
+    </message>
+    <message>
+        <source>' the amount trying to reissue is to large</source>
+        <translation>' se intenta reemitir una cantidad demasiado grande</translation>
+    </message>
+    <message>
+        <source>Asset Transfer amounts must be greater than 0</source>
+        <translation>Los importes de las transferencias de activos deben ser mayores que cero</translation>
+    </message>
+    <message>
+        <source>Asset doesn't exist: </source>
+        <translation>No existe el activo </translation>
+    </message>
+    <message>
+        <source>Asset name is not valid</source>
+        <translation>El nombre del activo no es válido</translation>
+    </message>
+    <message>
+        <source>Asset with this name is already in the mempool</source>
+        <translation>Ya hay un activo con este nombre pendiente de confirmación</translation>
+    </message>
+    <message>
+        <source>Done Loading</source>
+        <translation>Carga finalizada</translation>
+    </message>
+    <message>
+        <source>Enable publish raw asset messages in &lt;address&gt;</source>
+        <translation>Activar la publicación de mensajes de activos sin procesar en &lt;address&gt;</translation>
+    </message>
+    <message>
+        <source>Error creating %s: You can't create non-HD wallets with this version.</source>
+        <translation>Error al crear %s. Esta versión solo permite crear carteras HD.</translation>
+    </message>
+    <message>
+        <source>Error loading wallet %s. -wallet filename must be a regular file.</source>
+        <translation>Error al cargar la cartera %s. El archivo indicado en -wallet debe ser un archivo normal.</translation>
+    </message>
+    <message>
+        <source>Error loading wallet %s. Duplicate -wallet filename specified.</source>
+        <translation>Error al cargar la cartera %s. Se ha repetido un nombre de archivo en -wallet.</translation>
+    </message>
+    <message>
+        <source>Error loading wallet %s. Invalid characters in -wallet filename.</source>
+        <translation>Error al cargar la cartera %s. El nombre de archivo de -wallet contiene caracteres no válidos.</translation>
+    </message>
+    <message>
+        <source>Error not set</source>
+        <translation>Error sin especificar</translation>
+    </message>
+    <message>
+        <source>Error writing bip 39 passphrase to database</source>
+        <translation>Error al guardar la frase de contraseña BIP39 en la base de datos</translation>
+    </message>
+    <message>
+        <source>Error writing bip 39 vchseed to database</source>
+        <translation>Error al guardar vchseed de BIP39 en la base de datos</translation>
+    </message>
+    <message>
+        <source>Error writing bip 39 words to database</source>
+        <translation>Error al guardar las palabras BIP39 en la base de datos</translation>
+    </message>
+    <message>
+        <source>Every '(' must have a corresponding ')' in the expression: </source>
+        <translation>Cada «(» debe tener su «)» correspondiente en la expresión </translation>
+    </message>
+    <message>
+        <source>Failed to extract destination from change script</source>
+        <translation>No se ha podido extraer el destino del script de cambio</translation>
+    </message>
+    <message>
+        <source>Failed to find restricted asset change address from inputs</source>
+        <translation>No se ha encontrado la dirección de cambio del activo restringido en las entradas</translation>
+    </message>
+    <message>
+        <source>Failed to get asset data from script</source>
+        <translation>No se han podido obtener los datos del activo a partir del script</translation>
+    </message>
+    <message>
+        <source>Failed to get verifier string from output: </source>
+        <translation>No se ha podido obtener la expresión de verificación de la salida </translation>
+    </message>
+    <message>
+        <source>Failed to load Assets Database</source>
+        <translation>No se ha podido cargar la base de datos de activos</translation>
+    </message>
+    <message>
+        <source>Flag must be 1 or 0</source>
+        <translation>El indicador debe valer 1 o 0</translation>
+    </message>
+    <message>
+        <source>Init Message Channels - Scanning Asset Transactions</source>
+        <translation>Inicializando los canales de mensajes y buscando transacciones de activos</translation>
+    </message>
+    <message>
+        <source>Insufficient asset funds</source>
+        <translation>Saldo insuficiente del activo</translation>
+    </message>
+    <message>
+        <source>Invalid Qualifier Name: </source>
+        <translation>Nombre de calificador no válido </translation>
+    </message>
+    <message>
+        <source>Invalid expressions in verifier string: </source>
+        <translation>Expresiones no válidas en la expresión de verificación </translation>
+    </message>
+    <message>
+        <source>Invalid parameter: amount must be </source>
+        <translation>El importe debe ser </translation>
+    </message>
+    <message>
+        <source>Invalid parameter: amount must be between </source>
+        <translation>El importe debe estar entre </translation>
+    </message>
+    <message>
+        <source>Invalid parameter: asset amount can't be equal to or less than zero.</source>
+        <translation>La cantidad del activo debe ser mayor que cero.</translation>
+    </message>
+    <message>
+        <source>Invalid parameter: asset amount greater than max money: </source>
+        <translation>La cantidad del activo supera el máximo permitido </translation>
+    </message>
+    <message>
+        <source>Invalid parameter: asset_name '</source>
+        <translation>Parámetro no válido, asset_name '</translation>
+    </message>
+    <message>
+        <source>Invalid parameter: has_ipfs must be 0 or 1.</source>
+        <translation>El parámetro has_ipfs debe valer 0 o 1.</translation>
+    </message>
+    <message>
+        <source>Invalid parameter: ipfs_hash must be 34 bytes, Txid must be 32 bytes</source>
+        <translation>ipfs_hash debe tener 34 bytes y el ID de transacción, 32 bytes</translation>
+    </message>
+    <message>
+        <source>Invalid parameter: reissuable must be 0 or 1</source>
+        <translation>El parámetro reissuable debe valer 0 o 1</translation>
+    </message>
+    <message>
+        <source>Invalid parameter: reissuable must be 0</source>
+        <translation>El parámetro reissuable debe valer 0</translation>
+    </message>
+    <message>
+        <source>Invalid parameter: units must be </source>
+        <translation>El parámetro units debe ser </translation>
+    </message>
+    <message>
+        <source>Invalid parameter: units must be between 0-8.</source>
+        <translation>El parámetro units debe estar entre 0 y 8.</translation>
+    </message>
+    <message>
+        <source>Invalid syntax: </source>
+        <translation>Sintaxis no válida </translation>
+    </message>
+    <message>
+        <source>Length is to large. Please use a smaller length</source>
+        <translation>La longitud es excesiva. Usa una menor.</translation>
+    </message>
+    <message>
+        <source>Mempool cleared</source>
+        <translation>Se ha vaciado la memoria de transacciones</translation>
+    </message>
+    <message>
+        <source>Multiple verifier strings found in transaction</source>
+        <translation>La transacción contiene varias expresiones de verificación</translation>
+    </message>
+    <message>
+        <source>Restricted asset transfer from address that has been frozen</source>
+        <translation>Transferencia de un activo restringido desde una dirección congelada</translation>
+    </message>
+    <message>
+        <source>Set the Maximum reorg depth (default: %u)</source>
+        <translation>Profundidad máxima de reorganización (por defecto, %u)</translation>
+    </message>
+    <message>
+        <source>Signing asset transaction failed</source>
+        <translation>No se ha podido firmar la transacción de activos</translation>
+    </message>
+    <message>
+        <source>The symbol: '</source>
+        <translation>El símbolo '</translation>
+    </message>
+    <message>
+        <source>The verifier string has two operators without a tag between them</source>
+        <translation>Hay dos operadores sin ninguna etiqueta entre ellos en la expresión de verificación</translation>
+    </message>
+    <message>
+        <source>Unable to generate initial keys</source>
+        <translation>No se han podido generar las claves iniciales</translation>
+    </message>
+    <message>
+        <source>Unable to get coin to verify restricted asset transfer from address</source>
+        <translation>No se ha podido obtener la moneda para verificar la transferencia del activo restringido desde la dirección</translation>
+    </message>
+    <message>
+        <source>Unable to reissue asset: amount must be 0 or larger</source>
+        <translation>No se puede reemitir el activo. El importe debe ser mayor o igual que cero.</translation>
+    </message>
+    <message>
+        <source>Unable to reissue asset: asset_name '</source>
+        <translation>No se puede reemitir el activo con asset_name '</translation>
+    </message>
+    <message>
+        <source>Unable to reissue asset: reissuable is set to false</source>
+        <translation>No se puede reemitir el activo porque reissuable es falso</translation>
+    </message>
+    <message>
+        <source>Unable to reissue asset: reissuable must be 0 or 1</source>
+        <translation>No se puede reemitir el activo. El parámetro reissuable debe valer 0 o 1.</translation>
+    </message>
+    <message>
+        <source>Unable to reissue asset: unit must be between 8 and -1</source>
+        <translation>No se puede reemitir el activo. La unidad debe estar entre −1 y 8.</translation>
+    </message>
+</context>
+<context>
+    <name>AssetViewDelegate</name>
+    <message>
+        <source>DePIN asset</source>
+        <translation>Activo DePIN</translation>
+    </message>
+    <message>
+        <source>Administrator</source>
+        <translation>Administrador</translation>
+    </message>
+    <message>
+        <source>Asset</source>
+        <translation>Activo</translation>
+    </message>
+</context>
+<context>
+    <name>SeldonPage</name>
+    <message>
+        <source>Wallet operation failed.</source>
+        <translation>Ha fallado la operación de la cartera.</translation>
+    </message>
+    <message>
+        <source>Seldon privacy pool</source>
+        <translation>Fondo privado de Seldon</translation>
+    </message>
+    <message>
+        <source>Hide details</source>
+        <translation>Ocultar detalles</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Actualizar</translation>
+    </message>
+    <message>
+        <source>Private account</source>
+        <translation>Cuenta privada</translation>
+    </message>
+    <message>
+        <source>New private address</source>
+        <translation>Nueva dirección privada</translation>
+    </message>
+    <message>
+        <source>Available</source>
+        <translation>Disponible</translation>
+    </message>
+    <message>
+        <source>Pending receipt</source>
+        <translation>Pendiente de recibir</translation>
+    </message>
+    <message>
+        <source>Reserved for spending</source>
+        <translation>Reservado para gastos</translation>
+    </message>
+    <message>
+        <source>Share the complete address to receive private XNA on this network. Only use it with a Seldon v1 wallet.</source>
+        <translation>Comparte la dirección completa para recibir XNA privados en esta red. Úsala solo con una cartera Seldon v1.</translation>
+    </message>
+    <message>
+        <source>Copy full address</source>
+        <translation>Copiar dirección completa</translation>
+    </message>
+    <message>
+        <source>Receive</source>
+        <translation>Recibir</translation>
+    </message>
+    <message>
+        <source>Deposit</source>
+        <translation>Depositar</translation>
+    </message>
+    <message>
+        <source>Private send</source>
+        <translation>Envío privado</translation>
+    </message>
+    <message>
+        <source>Withdraw</source>
+        <translation>Retirar</translation>
+    </message>
+    <message>
+        <source>Latest 100 private receipts across all accounts. The last column identifies the spending transaction.</source>
+        <translation>Los 100 ingresos privados más recientes de todas las cuentas. La última columna indica la transacción que gastó cada ingreso.</translation>
+    </message>
+    <message>
+        <source>Account</source>
+        <translation>Cuenta</translation>
+    </message>
+    <message>
+        <source>Amount</source>
+        <translation>Importe</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Estado</translation>
+    </message>
+    <message>
+        <source>Confirmations</source>
+        <translation>Confirmaciones</translation>
+    </message>
+    <message>
+        <source>Transaction ID</source>
+        <translation>Identificador de transacción (ID)</translation>
+    </message>
+    <message>
+        <source>Spent by</source>
+        <translation>Gastado por</translation>
+    </message>
+    <message>
+        <source>Receipts</source>
+        <translation>Ingresos</translation>
+    </message>
+    <message>
+        <source>Experimental Seldon v1. Deposits, public payouts and fees are visible on chain.</source>
+        <translation>Seldon v1 experimental. Los depósitos, los pagos públicos y las comisiones son visibles en la cadena.</translation>
+    </message>
+    <message>
+        <source>Experimental Seldon v1  •  Use test funds only. Deposits, public payouts and fees are visible on chain.</source>
+        <translation>Seldon v1 experimental • Usa solo fondos de prueba. Los depósitos, los pagos públicos y las comisiones son visibles en la cadena.</translation>
+    </message>
+    <message>
+        <source>Create a private address</source>
+        <translation>Crear una dirección privada</translation>
+    </message>
+    <message>
+        <source>This reserves one of 64 accounts. Back up the wallet after issue. If you restored from seed, recover existing accounts first. Create an address?</source>
+        <translation>Se reservará una de las 64 cuentas. Haz una copia de seguridad de la cartera tras crear la dirección. Si restauraste la cartera con la semilla, recupera antes las cuentas existentes. ¿Quieres crear una dirección?</translation>
+    </message>
+    <message>
+        <source>Deposit one entire confirmed P2PKH output. The selected fee is deducted before crediting this account.</source>
+        <translation>Deposita una salida P2PKH confirmada completa. La comisión elegida se deducirá antes de abonar el importe en esta cuenta.</translation>
+    </message>
+    <message>
+        <source>Withdraw one private note to a public P2PKH address. The note must cover the exact payout plus fee.</source>
+        <translation>Retira una nota privada a una dirección P2PKH pública. El valor de la nota debe coincidir con la suma del pago y la comisión.</translation>
+    </message>
+    <message>
+        <source>Send private XNA from this account using one note, a split or a two-note join. The fee is paid from the pool.</source>
+        <translation>Envía XNA privados desde esta cuenta usando una nota, dividiendo una nota o uniendo dos. La comisión se descuenta del fondo privado.</translation>
+    </message>
+    <message>
+        <source>Public output</source>
+        <translation>Salida pública</translation>
+    </message>
+    <message>
+        <source>Private note</source>
+        <translation>Nota privada</translation>
+    </message>
+    <message>
+        <source>Public P2PKH address</source>
+        <translation>Dirección P2PKH pública</translation>
+    </message>
+    <message>
+        <source>Complete xsel address</source>
+        <translation>Dirección xsel completa</translation>
+    </message>
+    <message>
+        <source>Recipient</source>
+        <translation>Destinatario</translation>
+    </message>
+    <message>
+        <source>Fee</source>
+        <translation>Comisión</translation>
+    </message>
+    <message>
+        <source>0.00000000</source>
+        <translation>0.00000000</translation>
+    </message>
+    <message>
+        <source>Credit (XNA)</source>
+        <translation>Abono (XNA)</translation>
+    </message>
+    <message>
+        <source>Recipient gets (XNA)</source>
+        <translation>El destinatario recibe (XNA)</translation>
+    </message>
+    <message>
+        <source>Review deposit</source>
+        <translation>Revisar depósito</translation>
+    </message>
+    <message>
+        <source>Review withdrawal</source>
+        <translation>Revisar retirada</translation>
+    </message>
+    <message>
+        <source>Review payment</source>
+        <translation>Revisar pago</translation>
+    </message>
+    <message>
+        <source>Refresh to view private accounts and balances. Details are hidden when you leave this page.</source>
+        <translation>Actualiza para ver las cuentas y saldos privados. Los detalles se ocultan al salir de esta página.</translation>
+    </message>
+    <message>
+        <source>Seldon has no scheduled activation on this network. Private wallet operations are unavailable.</source>
+        <translation>Seldon aún no tiene activación programada en esta red. Las operaciones privadas de la cartera no están disponibles.</translation>
+    </message>
+    <message>
+        <source>Seldon is scheduled at block %1. Use a backed-up BIP39 wallet with full block history. Restart with -seldonwallet=1 -prune=0 to enable private operations.</source>
+        <translation>La activación de Seldon está prevista en el bloque %1. Usa una cartera BIP39 con copia de seguridad e historial de bloques completo. Reinicia con -seldonwallet=1 -prune=0 para activar las operaciones privadas.</translation>
+    </message>
+    <message>
+        <source>This wallet needs a BIP39 seed to use Seldon.</source>
+        <translation>Esta cartera necesita una semilla BIP39 para usar Seldon.</translation>
+    </message>
+    <message>
+        <source>Waiting for Seldon activation at block %1. The node is at block %2.</source>
+        <translation>Esperando la activación de Seldon en el bloque %1. El nodo está en el bloque %2.</translation>
+    </message>
+    <message>
+        <source>Waiting for the integrated node to finish syncing.</source>
+        <translation>Esperando a que el nodo integrado termine de sincronizarse.</translation>
+    </message>
+    <message>
+        <source>Seldon v1 active  •  Local node at block %1</source>
+        <translation>Seldon v1 activo • Nodo local en el bloque %1</translation>
+    </message>
+    <message>
+        <source>Unlock and refresh</source>
+        <translation>Desbloquear y actualizar</translation>
+    </message>
+    <message>
+        <source>Preparing proof and submitting payment…</source>
+        <translation>Preparando la prueba y enviando el pago…</translation>
+    </message>
+    <message>
+        <source>Reading private wallet…</source>
+        <translation>Leyendo la cartera privada…</translation>
+    </message>
+    <message>
+        <source>Payment submitted</source>
+        <translation>Pago enviado</translation>
+    </message>
+    <message>
+        <source>Awaiting confirmation. Keep this transaction ID for your records.
+
+%1</source>
+        <translation>Pendiente de confirmación. Conserva este ID de transacción.
+
+%1</translation>
+    </message>
+    <message>
+        <source>Payment submitted. Only the balance refresh failed.
+%1</source>
+        <translation>Pago enviado. Solo ha fallado la actualización del saldo.
+%1</translation>
+    </message>
+    <message>
+        <source>Address reserved. Back up the wallet and refresh to view it.
+%1</source>
+        <translation>Dirección reservada. Haz una copia de seguridad de la cartera y actualiza para verla.
+%1</translation>
+    </message>
+    <message>
+        <source>
+Check the outgoing payment with getprivatepayment before trying again.</source>
+        <translation>
+Comprueba el pago saliente con getprivatepayment antes de volver a intentarlo.</translation>
+    </message>
+    <message>
+        <source>No private address is available. Create the first one or recover previous accounts before using the pool.</source>
+        <translation>No hay ninguna dirección privada disponible. Crea la primera o recupera tus cuentas anteriores antes de usar el fondo.</translation>
+    </message>
+    <message>
+        <source>Account %1</source>
+        <translation>Cuenta %1</translation>
+    </message>
+    <message>
+        <source>Account %1 at block %2  •  %3 of 64 addresses issued. Refresh after payments or new blocks.</source>
+        <translation>Cuenta %1 en el bloque %2 • %3 de 64 direcciones emitidas. Actualiza después de cada pago o bloque nuevo.</translation>
+    </message>
+    <message>
+        <source> Details are hidden after two minutes.</source>
+        <translation> Los detalles se ocultan a los dos minutos.</translation>
+    </message>
+    <message>
+        <source>No eligible confirmed outputs</source>
+        <translation>No hay salidas confirmadas que cumplan los requisitos</translation>
+    </message>
+    <message>
+        <source>Select an output</source>
+        <translation>Selecciona una salida</translation>
+    </message>
+    <message>
+        <source>%1  •  %2…%3  /  %4</source>
+        <translation>%1  •  %2…%3  /  %4</translation>
+    </message>
+    <message>
+        <source>Enter the net amount manually</source>
+        <translation>Introduce el importe neto manualmente</translation>
+    </message>
+    <message>
+        <source>%1  •  %2…%3</source>
+        <translation>%1  •  %2…%3</translation>
+    </message>
+    <message>
+        <source>Invalid amount</source>
+        <translation>Importe no válido</translation>
+    </message>
+    <message>
+        <source>Enter a positive XNA amount with up to eight decimal places.</source>
+        <translation>Introduce un importe positivo en XNA con un máximo de ocho decimales.</translation>
+    </message>
+    <message>
+        <source>Insufficient funds</source>
+        <translation>Fondos insuficientes</translation>
+    </message>
+    <message>
+        <source>The amount and fee exceed this account's available balance.</source>
+        <translation>El importe y la comisión superan el saldo disponible de esta cuenta.</translation>
+    </message>
+    <message>
+        <source>Funding output %1:%2</source>
+        <translation>Salida de origen %1:%2</translation>
+    </message>
+    <message>
+        <source>Invalid destination</source>
+        <translation>Destino no válido</translation>
+    </message>
+    <message>
+        <source>Enter a public P2PKH address for this network.</source>
+        <translation>Introduce una dirección P2PKH pública de esta red.</translation>
+    </message>
+    <message>
+        <source>Invalid recipient</source>
+        <translation>Destinatario no válido</translation>
+    </message>
+    <message>
+        <source>Paste a complete lowercase Seldon v1 address.</source>
+        <translation>Pega una dirección Seldon v1 completa en minúsculas.</translation>
+    </message>
+    <message>
+        <source>Confirm deposit</source>
+        <translation>Confirmar depósito</translation>
+    </message>
+    <message>
+        <source>Confirm public withdrawal</source>
+        <translation>Confirmar retirada pública</translation>
+    </message>
+    <message>
+        <source>Confirm private send</source>
+        <translation>Confirmar envío privado</translation>
+    </message>
+    <message>
+        <source>Account %1
+%2
+
+%3  %4
+Fee  %5
+Total debit  %6</source>
+        <translation>Cuenta %1
+%2
+
+%3  %4
+Comisión  %5
+Cargo total  %6</translation>
+    </message>
+    <message>
+        <source>Private credit</source>
+        <translation>Abono privado</translation>
+    </message>
+    <message>
+        <source>Recipient gets</source>
+        <translation>El destinatario recibe</translation>
     </message>
 </context>
 </TS>

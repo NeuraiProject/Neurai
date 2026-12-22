@@ -15,6 +15,7 @@
 #include <QCompleter>
 #include <QThread>
 
+namespace Consensus { struct Params; }
 class ClientModel;
 class PlatformStyle;
 class RPCTimerInterface;
@@ -39,6 +40,7 @@ public:
     explicit RPCConsole(const PlatformStyle *platformStyle, QWidget *parent);
     ~RPCConsole();
 
+    static QString forkStatus(const Consensus::Params& params, int tip);
     static bool RPCParseCommandLine(std::string &strResult, const std::string &strCommand, bool fExecute, std::string * const pstrFilteredOut = nullptr);
     static bool RPCExecuteCommandLine(std::string &strResult, const std::string &strCommand, std::string * const pstrFilteredOut = nullptr) {
         return RPCParseCommandLine(strResult, strCommand, true, pstrFilteredOut);

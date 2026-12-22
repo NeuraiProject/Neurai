@@ -849,6 +849,8 @@ void SendCoinsDialog::coinControlFeatureChanged(bool checked)
 // Coin Control: button inputs -> show actual coin control dialog
 void SendCoinsDialog::coinControlButtonClicked()
 {
+    // Asset dialogs share the coin control totals. Restore this payment first.
+    coinControlUpdateLabels();
     CoinControlDialog dlg(platformStyle);
     dlg.setModel(model);
     dlg.exec();

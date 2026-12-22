@@ -61,6 +61,11 @@ bool PaymentRequestPlus::IsInitialized() const
 
 bool PaymentRequestPlus::getMerchant(X509_STORE* certStore, QString& merchant) const
 {
+    return getMerchantAtTime(certStore, merchant, QDateTime::currentDateTimeUtc());
+}
+
+bool PaymentRequestPlus::getMerchantAtTime(X509_STORE* certStore, QString& merchant, const QDateTime& currentTime) const
+{
     merchant.clear();
 
     if (!IsInitialized())
@@ -91,7 +96,6 @@ bool PaymentRequestPlus::getMerchant(X509_STORE* certStore, QString& merchant) c
     }
 
     std::vector<X509*> certs;
-    const QDateTime currentTime = QDateTime::currentDateTime();
     for (int i = 0; i < certChain.certificate_size(); i++) {
         QByteArray certData(certChain.certificate(i).data(), certChain.certificate(i).size());
         QSslCertificate qCert(certData, QSsl::Der);
@@ -141,7 +145,8 @@ bool PaymentRequestPlus::getMerchant(X509_STORE* certStore, QString& merchant) c
             throw SSLVerifyError(X509_verify_cert_error_string(error));
         }
 
-        // Now do the verification!
+        // The entire chain must be valid at the same instant as the Qt checks above.
+        X509_STORE_CTX_set_time(store_ctx, 0, currentTime.toSecsSinceEpoch());
         int result = X509_verify_cert(store_ctx);
         if (result != 1) {
             int error = X509_STORE_CTX_get_error(store_ctx);

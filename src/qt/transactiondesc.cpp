@@ -423,7 +423,7 @@ void TransactionDesc::CreateDebugString(QString& strHTML, CWallet *wallet, CWall
     for (const CTxIn& txin : wtx.tx->vin)
         if (wallet->IsMine(txin)) {
             CAssetOutputEntry assetData;
-            CAmount debit = wallet->GetDebit(txin, ISMINE_ALL, assetData);
+            CAmount debit = wallet->GetDebit(txin, ISMINE_ALL, &assetData);
             if (assetData.nAmount > 0) {
                 strHTML += "<b>" + tr("Debit") + ":</b> " +
                            NeuraiUnits::formatWithCustomName(QString::fromStdString(assetData.assetName), -assetData.nAmount) + "<br>";

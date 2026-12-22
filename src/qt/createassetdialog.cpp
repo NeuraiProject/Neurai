@@ -3,6 +3,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chainparams.h>
 #include "createassetdialog.h"
 #include "ui_createassetdialog.h"
 #include "platformstyle.h"
@@ -301,7 +302,7 @@ void CreateAssetDialog::setUpValues()
     list.append(tr("Qualifier Asset") + " (" + QString::number(GetBurnAmount(AssetType::QUALIFIER) / factor) + " " + NeuraiUnits::name(displayUnit) + ")");
     list.append(tr("Sub Qualifier Asset") + " (" + QString::number(GetBurnAmount(AssetType::SUB_QUALIFIER) / factor) + " " + NeuraiUnits::name(displayUnit) + ")");
     list.append(tr("Restricted Asset") + " (" + QString::number(GetBurnAmount(AssetType::RESTRICTED) / factor) + " " + NeuraiUnits::name(displayUnit) + ")");
-    list.append(tr("DEPIN Asset (Testnet)") + " (" + QString::number(GetBurnAmount(AssetType::DEPIN) / factor) + " " + NeuraiUnits::name(displayUnit) + ")");
+    list.append((GetParams().NetworkIDString() == CBaseChainParams::MAIN ? tr("DePIN Asset") : tr("DePIN Asset (Testnet)")) + " (" + QString::number(GetBurnAmount(AssetType::DEPIN) / factor) + " " + NeuraiUnits::name(displayUnit) + ")");
 
     for (int i = 0; i < list.size(); ++i) {
         ui->assetType->addItem(list.at(i), AssetTypeForCreateDialogIndex(i));

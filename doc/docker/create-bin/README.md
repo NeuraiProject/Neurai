@@ -14,34 +14,37 @@ directory; the output location is always `tests/output` next to `build.sh`:
 
 ```bash
 NEURAI_REPO_ROOT="$(git rev-parse --show-toplevel)"
-"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" linux DePIN-Test user
+"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" linux positronic-upgrade-v1 user
 ```
 
 Other platform and profile examples:
 
 ```bash
 # Linux x86_64, server without a graphical interface.
-"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" linux DePIN-Test server
+"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" linux positronic-upgrade-v1 server
 
 # Windows x86_64, with a graphical interface.
-"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" windows DePIN-Test user
+"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" windows positronic-upgrade-v1 user
 
 # Windows x86_64, server.
-"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" windows DePIN-Test server
+"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" windows positronic-upgrade-v1 server
 
 # macOS Intel and Apple Silicon, respectively.
-"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" macos DePIN-Test user x86_64
-"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" macos DePIN-Test user arm64
+"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" macos positronic-upgrade-v1 user x86_64
+"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" macos positronic-upgrade-v1 user arm64
 
 # macOS Apple Silicon, server.
-"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" macos DePIN-Test server arm64
+"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" macos positronic-upgrade-v1 server arm64
 ```
 
-The syntax is `build.sh [--no-cache] platform [branch] [user|server] [architecture]`.
-Defaults are `DePIN-Test`, `user`, and `x86_64`. Builds use the remote repository,
-so local changes are not included. The selected branch must provide a compatible
+The syntax is `build.sh [--no-cache] platform [branch-or-tag] [user|server] [architecture]`.
+Defaults are `positronic-upgrade-v1`, `user`, and `x86_64`. Builds use the remote repository,
+so local changes are not included. Annotated tags are resolved to their underlying commit. A name that is both a branch
+and a tag is rejected. The selected revision must provide a compatible
 `depends` system and configure options; macOS also requires `contrib/mac-cross`.
-The `DePIN-Test` branch includes these.
+It must also provide the Seldon crate and lock file. The builder uses Rust 1.97.0
+and the public-network verifier for each target. Its archive checksum is recorded
+in the build metadata. Building the verifier does not schedule an activation.
 
 The builder compiles the selected remote revision without applying source
 patches. Commit and push local fixes to the branch before building it. A local
@@ -52,7 +55,7 @@ and Qt startup fixes, select a revision containing those changes and the
 | Platform | `server` profile | `user` profile |
 | --- | --- | --- |
 | Linux x86_64 | `neuraid`, `neurai-cli`, `neurai-tx` | Server binaries plus `neurai-qt` |
-| Windows x86_64 | `neuraid.exe`, `neurai-cli.exe` | Server binaries plus `neurai-qt.exe` |
+| Windows x86_64 | `neuraid.exe`, `neurai-cli.exe` | Server binaries plus `neurai-qt.exe` and an unsigned NSIS installer |
 | macOS x86_64 / arm64 | `neuraid`, `neurai-cli`, `neurai-tx` | Server binaries plus `neurai-qt` |
 
 Both profiles retain the daemon's wallet support. The `server` profile skips
@@ -82,7 +85,7 @@ directory. The `tests` directory also contains the wrapper and GUI regression te
   and font width ranges used by current Linux font configurations; the selected
   remote revision must include that recipe to receive those fixes.
 - Linux also links `libstdc++` and `libgcc` statically. It retains glibc and basic
-  system libraries: the Debian 12 base uses glibc 2.36. The graphical interface
+  system libraries. The Ubuntu 22.04 base targets glibc 2.35. The graphical interface
   requires an X11 or Wayland server, system XKB data, and fonts. The build fails
   if it detects additional shared dependencies.
 - Windows links the MinGW runtimes statically and checks that their DLLs and
@@ -101,16 +104,16 @@ without attempting to execute them inside the Linux container.
 
 ```bash
 # Limit memory usage.
-JOBS=2 "$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" linux DePIN-Test server
+JOBS=2 "$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" linux positronic-upgrade-v1 server
 
 # Select another branch.
 "$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" linux my-branch user
 
 # Pin a full commit hash from that branch.
-SOURCE_COMMIT='<full-commit-hash>' "$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" linux DePIN-Test server
+SOURCE_COMMIT='<full-commit-hash>' "$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" linux positronic-upgrade-v1 server
 
 # Rebuild Docker layers without reusing cached instruction results.
-"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" linux DePIN-Test user --no-cache
+"$NEURAI_REPO_ROOT/doc/docker/create-bin/build.sh" linux positronic-upgrade-v1 user --no-cache
 ```
 
 `REPOSITORY` changes the remote repository; `IMAGE` sets the image name;
@@ -138,7 +141,7 @@ location and use it for both the Dockerfile and build context. Replace
 NEURAI_DOCKER_DIR="$(git rev-parse --show-toplevel)/doc/docker/create-bin"
 docker build --platform linux/amd64 \
   -f "$NEURAI_DOCKER_DIR/Dockerfile-Linux64" \
-  --build-arg BRANCH=DePIN-Test --build-arg BUILD_TYPE=server \
+  --build-arg BRANCH=positronic-upgrade-v1 --build-arg BUILD_TYPE=server \
   --build-arg JOBS=2 --build-arg 'SOURCE_COMMIT=<full-commit-hash>' \
   -t neurai-linux-release "$NEURAI_DOCKER_DIR"
 
@@ -172,10 +175,14 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 Run the wrapper regression tests with Python 3. To also check Linux
 GUI startup against the host's font configuration, install `xvfb-run` and point
-`NEURAI_GUI_BINARY` to an exported binary:
+`NEURAI_GUI_BINARY` to an exported binary. Set `NEURAI_CLI_BINARY` as well to
+exercise the GUI in a temporary regtest datadir. A local SOCKS5 listener records
+the hostnames and rejects each connection. Run this check in an isolated
+environment with loopback networking only.
 
 ```bash
 python3 -B -m unittest discover -s "$NEURAI_REPO_ROOT/doc/docker/create-bin/tests" -v
 NEURAI_GUI_BINARY="$NEURAI_REPO_ROOT/doc/docker/create-bin/tests/output/neurai-qt" \
+NEURAI_CLI_BINARY="$NEURAI_REPO_ROOT/doc/docker/create-bin/tests/output/neurai-cli" \
   python3 -B -m unittest discover -s "$NEURAI_REPO_ROOT/doc/docker/create-bin/tests" -v
 ```

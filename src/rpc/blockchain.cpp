@@ -11,6 +11,7 @@
 #include "base58.h"
 #include "chain.h"
 #include "chainparams.h"
+#include "consensus/positronic.h"
 #include "checkpoints.h"
 #include "coins.h"
 #include "consensus/validation.h"
@@ -1506,21 +1507,15 @@ static UniValue PositronicStatus(const Consensus::Params& params, int tip)
 {
     UniValue status(UniValue::VOBJ);
     UniValue heights(UniValue::VOBJ);
-    const int common = params.nOptInFeaturesHeight;
-    bool unified = true;
-    bool atTip = true;
-    bool next = true;
+    const Consensus::PositronicStatus schedule(params, tip);
     for (const auto& rule : Consensus::POSITRONIC_RULES) {
         const int height = params.*rule.height;
         heights.pushKV(rule.name, height == Consensus::NO_ACTIVATION_HEIGHT ? UniValue() : UniValue(height));
-        unified &= height == common;
-        atTip &= Consensus::IsHeightActive(tip, height);
-        next &= Consensus::IsHeightActive(tip + 1, height);
     }
-    status.push_back(Pair("unified", unified));
-    status.pushKV("activation_height", unified && common != Consensus::NO_ACTIVATION_HEIGHT ? UniValue(common) : UniValue());
-    status.push_back(Pair("active_at_tip", atTip));
-    status.push_back(Pair("active_for_next_block", next));
+    status.push_back(Pair("unified", schedule.unified));
+    status.pushKV("activation_height", schedule.activationHeight == Consensus::NO_ACTIVATION_HEIGHT ? UniValue() : UniValue(schedule.activationHeight));
+    status.push_back(Pair("active_at_tip", schedule.atTip));
+    status.push_back(Pair("active_for_next_block", schedule.next));
     status.pushKV("heights", heights);
     return status;
 }

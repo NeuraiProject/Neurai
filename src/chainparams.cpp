@@ -189,7 +189,11 @@ public:
         // First mainnet block enforcing every Positronic rule. Set only
         // this constant once the network has agreed on a height.
         static constexpr int POSITRONIC_HEIGHT = Consensus::NO_ACTIVATION_HEIGHT;
-        static_assert(POSITRONIC_HEIGHT > 0);
+        static constexpr int LAST_MAINNET_CHECKPOINT = 1816500;
+        static_assert(POSITRONIC_HEIGHT == Consensus::NO_ACTIVATION_HEIGHT ||
+                      (POSITRONIC_HEIGHT > LAST_MAINNET_CHECKPOINT &&
+                       POSITRONIC_HEIGHT % 14400 == 0),
+                      "Choose a future height aligned to a full subsidy period");
 #ifndef ENABLE_SELDON
         static_assert(POSITRONIC_HEIGHT == Consensus::NO_ACTIVATION_HEIGHT,
                       "Scheduled Positronic requires --with-seldon");
@@ -331,7 +335,7 @@ public:
                 // coordinated and announced. Historical checkpoint; header-height equality has a separate activation.
                 { 1733712, uint256S("0x000000000065bd9be24a1328484cc1904c5d6f8bc8986088bb1f84c26bed6897")},
                 // Independently verified mainnet reference for the maintenance release.
-                { 1816500, uint256S("0x00000000000dbfc94f2f79806e254bb9c364382f066cf1dc41b73d5bde8c86ac")}
+                { LAST_MAINNET_CHECKPOINT, uint256S("0x00000000000dbfc94f2f79806e254bb9c364382f066cf1dc41b73d5bde8c86ac")}
             }
         };
 
@@ -866,6 +870,21 @@ std::unique_ptr<CChainParams> CreateChainParams(const std::string& chain)
     else if (chain == CBaseChainParams::REGTEST)
         return std::unique_ptr<CChainParams>(new CRegTestParams());
     throw std::runtime_error(strprintf("%s: Unknown chain %s.", __func__, chain));
+}
+
+std::unique_ptr<CChainParams> CreateTemporaryChainParams(const std::string& chain)
+{
+    struct RestoreBlockNetwork {
+        const BlockNetwork network{bNetwork};
+        const uint32_t activation{nKAWPOWActivationTime};
+        ~RestoreBlockNetwork()
+        {
+            bNetwork = network;
+            nKAWPOWActivationTime = activation;
+        }
+    } restore;
+    bNetwork.SetNetwork(chain);
+    return CreateChainParams(chain);
 }
 
 void SelectParams(const std::string& network, bool fForceBlockNetwork)

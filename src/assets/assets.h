@@ -403,7 +403,7 @@ public :
     bool AddRestrictedVerifier(const std::string& assetName, const std::string& verifier);
 
     //! Cache only validation functions
-    bool TrySpendCoin(const COutPoint& out, const CTxOut& coin);
+    bool TrySpendCoin(const COutPoint& out, const Coin& coin);
 
     //! Help functions
     bool ContainsAsset(const CNewAsset& asset);

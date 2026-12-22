@@ -8,6 +8,11 @@
 #endif
 
 #include "neuraigui.h"
+#include "externalqueries.h"
+#include "net.h"
+#include <QNetworkProxy>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 
 #include "neuraiunits.h"
 #include "clientmodel.h"
@@ -111,8 +116,9 @@ const QString NeuraiGUI::DEFAULT_WALLET = "~Default";
 
 /* Bit of a bodge, c++ really doesn't want you to predefine values
  * in only header files, so we do one-time value assignment here. */
-std::array<CurrencyUnitDetails, 1> CurrencyUnits::CurrencyOptions = { {
-    { "USD",   "usd" , 1,          6}
+std::array<CurrencyUnitDetails, 2> CurrencyUnits::CurrencyOptions = { {
+    { "USD", "usd", 1, 6 },
+    { "EUR", "eur", 1, 6 }
 } };
 
 static bool ThreadSafeMessageBox(NeuraiGUI *gui, const std::string& message, const std::string& caption, unsigned int style);
@@ -178,12 +184,8 @@ NeuraiGUI::NeuraiGUI(const PlatformStyle *_platformStyle, const NetworkStyle *ne
     labelCurrentMarket = new QLabel();
     labelCurrentPrice = new QLabel();
     headerWidget = new QFrame();
-    pricingTimer = new QTimer();
-    networkManager = new QNetworkAccessManager();
-    request = new QNetworkRequest();
+    pricingTimer = new QTimer(this);
     labelVersionUpdate = new QLabel();
-    networkVersionManager = new QNetworkAccessManager();
-    versionRequest = new QNetworkRequest();
     /** XNA END */
 
     // Accept D&D of URIs
@@ -422,15 +424,14 @@ void NeuraiGUI::createActions()
         });
     }
     assetsMenuAction->setMenu(assetsMenu);
-    // Highlight the entry while one of its pages is shown
-    for (QAction *navAction : tabGroup->actions()) {
-        connect(navAction, &QAction::toggled, this, [this, assetPageActions] {
-            bool active = false;
-            for (const QAction *action : assetPageActions)
-                active |= action->isChecked();
-            assetsMenuAction->setChecked(active);
-        });
-    }
+    // The popup is not a page. Mirror the exclusive group's selection,
+    // including after dismissing the menu without choosing an item.
+    const auto syncAssetsMenu = [this, tabGroup, assetPageActions] {
+        assetsMenuAction->setChecked(assetPageActions.contains(tabGroup->checkedAction()));
+    };
+    for (QAction *navAction : tabGroup->actions())
+        connect(navAction, &QAction::toggled, this, syncAssetsMenu);
+    connect(assetsMenu, &QMenu::aboutToHide, this, syncAssetsMenu, Qt::QueuedConnection);
 
     /** XNA END */
 
@@ -467,7 +468,7 @@ void NeuraiGUI::createActions()
     quitAction->setStatusTip(tr("Quit application"));
     quitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Q));
     quitAction->setMenuRole(QAction::QuitRole);
-    aboutAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("&About %1").arg(tr(PACKAGE_NAME)), this);
+    aboutAction = new QAction(QIcon(":/icons/about"), tr("&About %1").arg(tr(PACKAGE_NAME)), this);
     aboutAction->setStatusTip(tr("Show information about %1").arg(tr(PACKAGE_NAME)));
     aboutAction->setMenuRole(QAction::AboutRole);
     aboutAction->setEnabled(false);
@@ -490,7 +491,7 @@ void NeuraiGUI::createActions()
     changePassphraseAction->setStatusTip(tr("Change the passphrase used for wallet encryption"));
 
     getMyWordsAction = new QAction(platformStyle->TextColorIcon(":/icons/key"), tr("&Get my words..."), this);
-    getMyWordsAction->setStatusTip(tr("Show the recoverywords for this wallet"));
+    getMyWordsAction->setStatusTip(tr("Show the recovery words for this wallet"));
 
     signMessageAction = new QAction(platformStyle->TextColorIcon(":/icons/edit"), tr("Sign &message..."), this);
     signMessageAction->setStatusTip(tr("Sign messages with your Neurai addresses to prove you own them"));
@@ -802,163 +803,9 @@ void NeuraiGUI::createToolBars()
 #endif
         setCentralWidget(containerWidget);
 
-        // Network request code for the header widget
-        QObject::connect(networkManager, &QNetworkAccessManager::finished,
-                         this, [=, this](QNetworkReply *reply) {
-                    if (reply->error()) {
-                        labelCurrentPrice->setText("");
-                        labelCurrentMarket->hide();
-                        qDebug() << reply->errorString();
-                        return;
-                    }
-                    // Get the data from the network request
-                    QString answer = reply->readAll();
-
-                    // Create regex expression to find the value with 8 decimals
-                    QRegularExpression rx("\\d*\\.\\d{8}");
-                    QRegularExpressionMatch rx_match = rx.match(answer);
-
-                    // List the found values
-                    QStringList list;
-                    if (rx_match.hasMatch())
-                        list << rx_match.captured(0);
-
-                    QString currentPriceStyleSheet = ".QLabel{color: %1;}";
-                    // Evaluate the current and next numbers and assign a color (green for positive, red for negative)
-                    bool ok;
-                    if (!list.isEmpty()) {
-                        double next = list.first().toDouble(&ok) * this->currentPriceDisplay->Scalar;
-                        if (!ok) {
-                            labelCurrentPrice->setStyleSheet("");
-                            labelCurrentPrice->setText("");
-                        } else {
-                            double current = labelCurrentPrice->text().toDouble(&ok);
-                            if (!ok) {
-                                current = 0.00000000;
-                            } else {
-                                if (next < current && !this->unitChanged)
-                                    labelCurrentPrice->setStyleSheet(currentPriceStyleSheet.arg(GUITheme::tokens().error.name()));
-                                else if (next > current && !this->unitChanged)
-                                    labelCurrentPrice->setStyleSheet(currentPriceStyleSheet.arg(GUITheme::tokens().success.name()));
-                                else
-                                    labelCurrentPrice->setStyleSheet("");
-                            }
-                            this->unitChanged = false;
-                            labelCurrentPrice->setText(QString("%1").arg(QString().setNum(next, 'f', this->currentPriceDisplay->Decimals)));
-                            labelCurrentMarket->show();
-                            labelCurrentPrice->setToolTip(tr("Brought to you by txbit.io"));
-                        }
-                    }
-                }
-        );
-
         connect(quitAction, SIGNAL(triggered()), qApp, SLOT(quit()));
-
-
-        // Signal change of displayed price units, must get new conversion ratio
-        connect(comboXnaUnit, SIGNAL(activated(int)), this, SLOT(currencySelectionChanged(int)));
-        // Create the timer
-        connect(pricingTimer, SIGNAL(timeout()), this, SLOT(getPriceInfo()));
-        pricingTimer->start(240000);
-        getPriceInfo();
-        /** XNA END */
-
-        // Get the latest Neurai release and let the user know if they are using the latest version
-        // Network request code for the header widget
-        QObject::connect(networkVersionManager, &QNetworkAccessManager::finished,
-                         this, [=, this](QNetworkReply *reply) {
-                    if (reply->error()) {
-                        qDebug() << reply->errorString();
-                        return;
-                    }
-
-                    // Get the data from the network request
-                    QString answer = reply->readAll();
-
-                    UniValue releases(UniValue::VARR);
-                    releases.read(answer.toStdString());
-
-                    if (!releases.isArray()) {
-                        return;
-                    }
-
-                    if (!releases.size()) {
-                        return;
-                    }
-
-                    // Latest release lives in the first index of the array return from github v3 api
-                    auto latestRelease = releases[0];
-
-                    auto keys = latestRelease.getKeys();
-                    for (auto key : keys) {
-                       if (key == "tag_name") {
-                           auto latestVersion = latestRelease["tag_name"].get_str();
-
-                           QRegularExpression rx("v(\\d+)\\.(\\d+)\\.(\\d+)");
-                           QRegularExpressionMatch rx_match = rx.match(QString::fromStdString(latestVersion));
-
-                           // List the found values (index 0=full, 1=major, 2=minor, 3=patch)
-                           QStringList list;
-                           if (rx_match.hasMatch())
-                               list << rx_match.captured(0) << rx_match.captured(1) << rx_match.captured(2) << rx_match.captured(3);
-                           static const int CLIENT_VERSION_MAJOR_INDEX = 1;
-                           static const int CLIENT_VERSION_MINOR_INDEX = 2;
-                           static const int CLIENT_VERSION_REVISION_INDEX = 3;
-                           bool fNewSoftwareFound = false;
-                           bool fStopSearch = false;
-                           if (list.size() >= 4) {
-                               if (CLIENT_VERSION_MAJOR < list[CLIENT_VERSION_MAJOR_INDEX].toInt()) {
-                                   fNewSoftwareFound = true;
-                               } else {
-                                   if (CLIENT_VERSION_MAJOR > list[CLIENT_VERSION_MAJOR_INDEX].toInt()) {
-                                       fStopSearch = true;
-                                   }
-                               }
-
-                               if (!fStopSearch) {
-                                   if (CLIENT_VERSION_MINOR < list[CLIENT_VERSION_MINOR_INDEX].toInt()) {
-                                       fNewSoftwareFound = true;
-                                   } else {
-                                       if (CLIENT_VERSION_MINOR > list[CLIENT_VERSION_MINOR_INDEX].toInt()) {
-                                           fStopSearch = true;
-                                       }
-                                   }
-                               }
-
-                               if (!fStopSearch) {
-                                   if (CLIENT_VERSION_REVISION < list[CLIENT_VERSION_REVISION_INDEX].toInt()) {
-                                       fNewSoftwareFound = true;
-                                   }
-                               }
-                           }
-
-                           if (fNewSoftwareFound) {
-                               labelVersionUpdate->setToolTip(QString::fromStdString(strprintf("Currently running: %s\nLatest version: %s", FormatFullVersion(),
-                                                                                               latestVersion)));
-                               labelVersionUpdate->show();
-
-                               // Only display the message on startup to the user around 1/2 of the time
-                               if (GetRandInt(2) == 1) {
-                                   bool fRet = uiInterface.ThreadSafeQuestion(
-                                           strprintf("\nCurrently running: %s\nLatest version: %s", FormatFullVersion(),
-                                                     latestVersion) + "\n\nWould you like to visit the releases page?",
-                                           "",
-                                           "New Wallet Version Found",
-                                           CClientUIInterface::MSG_VERSION | CClientUIInterface::BTN_NO);
-                                   if (fRet) {
-                                       QString link = "https://github.com/NeuraiProject/Neurai/releases";
-                                       QDesktopServices::openUrl(QUrl(link));
-                                   }
-                               }
-                           } else {
-                               labelVersionUpdate->hide();
-                           }
-                       }
-                    }
-                }
-        );
-
-        getLatestVersion();
+        connect(comboXnaUnit, &QComboBox::activated, this, &NeuraiGUI::currencySelectionChanged);
+        connect(pricingTimer, &QTimer::timeout, this, &NeuraiGUI::getPriceInfo);
     }
 }
 
@@ -1091,6 +938,9 @@ void NeuraiGUI::updateHeaderBalance()
 
 void NeuraiGUI::setClientModel(ClientModel *_clientModel)
 {
+    pricingTimer->stop();
+    delete networkManager; // Also cancel replies tied to the previous model.
+    networkManager = nullptr;
     this->clientModel = _clientModel;
     if(_clientModel)
     {
@@ -1133,6 +983,21 @@ void NeuraiGUI::setClientModel(ClientModel *_clientModel)
 
             // Signal to notify the settings have updated the display currency
             connect(optionsModel,SIGNAL(displayCurrencyIndexChanged(int)), this, SLOT(onCurrencyChange(int)));
+
+            // The core has applied -proxy and -onlynet by now. Onion-only
+            // operation precludes both of these public HTTPS endpoints.
+            QNetworkProxy proxy;
+            const bool proxied = optionsModel->getProxySettings(proxy);
+            const bool ipAllowed = !IsLimited(NET_IPV4) || !IsLimited(NET_IPV6);
+            if (comboXnaUnit && ExternalQueries::permitted(gArgs.GetBoolArg("-externalqueries", true),
+                    ipAllowed, gArgs.GetArg("-proxy", ""), proxied)) {
+                networkManager = new QNetworkAccessManager(this);
+                networkManager->setProxy(proxy);
+                networkManager->setTransferTimeout(30000);
+                // A beta may use a lower version number than the stable channel.
+                if (CLIENT_VERSION_IS_RELEASE) getLatestVersion();
+                pricingTimer->start(240000);
+            }
 
             // Init the currency display from settings
             this->onCurrencyChange(optionsModel->getDisplayCurrencyIndex());
@@ -2071,10 +1936,33 @@ void NeuraiGUI::onCurrencyChange(int newIndex)
 
 void NeuraiGUI::getPriceInfo()
 {
-    request->setUrl(QUrl(QString("https://api.coingecko.com/api/v3/simple/price?ids=neurai&vs_currencies=%1").arg(this->currentPriceDisplay->Ticker)));
-
-    https://api.coingecko.com/api/v3/simple/price?ids=neurai&vs_currencies=
-    networkManager->get(*request);
+    if (!networkManager) return;
+    const QString ticker = QString::fromLatin1(currentPriceDisplay->Ticker);
+    const QUrl url(QString("https://api.coingecko.com/api/v3/simple/price?ids=neurai&vs_currencies=%1").arg(ticker));
+    auto* reply = networkManager->get(QNetworkRequest(url));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, ticker] {
+        reply->deleteLater();
+        if (ticker != currentPriceDisplay->Ticker) return;
+        const double next = reply->error() == QNetworkReply::NoError
+            ? ExternalQueries::price(reply->readAll(), ticker) * currentPriceDisplay->Scalar : 0;
+        if (next <= 0) {
+            labelCurrentPrice->clear();
+            labelCurrentMarket->hide();
+            return;
+        }
+        bool ok;
+        const auto previous = labelCurrentPrice->text().toDouble(&ok);
+        QString style;
+        if (ok && !unitChanged && next != previous) {
+            const auto color = next < previous ? GUITheme::tokens().error : GUITheme::tokens().success;
+            style = QString(".QLabel{color: %1;}").arg(color.name());
+        }
+        unitChanged = false;
+        labelCurrentPrice->setStyleSheet(style);
+        labelCurrentPrice->setText(QString::number(next, 'f', currentPriceDisplay->Decimals));
+        labelCurrentMarket->show();
+        labelCurrentPrice->setToolTip(tr("Market price from CoinGecko"));
+    });
 }
 
 #ifdef ENABLE_WALLET
@@ -2087,8 +1975,24 @@ void NeuraiGUI::mnemonic()
 
 void NeuraiGUI::getLatestVersion()
 {
-    versionRequest->setUrl(QUrl("https://api.github.com/repos/NeuraiProject/Neurai/releases"));
-    networkVersionManager->get(*versionRequest);
+    if (!networkManager) return;
+    auto* reply = networkManager->get(QNetworkRequest(QUrl("https://api.github.com/repos/NeuraiProject/Neurai/releases")));
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) return;
+        const auto latest = ExternalQueries::latestStable(reply->readAll());
+        const QVersionNumber running(CLIENT_VERSION_MAJOR, CLIENT_VERSION_MINOR, CLIENT_VERSION_REVISION);
+        if (latest <= running) return;
+        const QString versions = tr("Currently running: %1\nLatest version: %2")
+            .arg(QString::fromStdString(FormatFullVersion()), latest.toString());
+        labelVersionUpdate->setToolTip(versions);
+        labelVersionUpdate->show();
+        if (GetRandInt(2) == 1 && uiInterface.ThreadSafeQuestion(
+                (versions + tr("\n\nWould you like to visit the releases page?")).toStdString(),
+                "", "New Wallet Version Found", CClientUIInterface::MSG_VERSION | CClientUIInterface::BTN_NO)) {
+            QDesktopServices::openUrl(QUrl("https://github.com/NeuraiProject/Neurai/releases"));
+        }
+    });
 }
 
 /** Link opening slots */

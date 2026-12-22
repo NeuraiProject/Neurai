@@ -136,7 +136,7 @@ has its own testnet activation at block 100,000.
 - NIP-028: 30-second blocks, the subsidy halved (and its halving interval
   doubled to 28,800 blocks, ~10 days as before), a 120-block reorg cap (60
   minutes, as before), the block version flag `0x40000000` required on every
-  block (and refused before block 10) and peers below protocol 70031 dropped.
+  block (and permitted before block 10) and peers below protocol 70031 dropped.
 
 The reset testnet keeps the `RUEN` message start and port 19100. It announces
 protocol 70031 and refuses older peers from the first handshake. Mainnet

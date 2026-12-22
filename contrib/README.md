@@ -21,10 +21,6 @@ Utility to generate the pnSeed[] array that is compiled into the client.
 Build Tools and Keys
 ---------------------
 
-### [Debian](/contrib/debian) ###
-Contains files used to package neuraid/neurai-qt
-for Debian-based Linux systems. If you compile neuraid/neurai-qt yourself, there are some useful files here.
-
 ### [Gitian-descriptors](/contrib/gitian-descriptors) ###
 Files used during the gitian build process. For more information about gitian, see the [the Neurai documentation repository](https://github.com/neurai-core/docs).
 
@@ -33,9 +29,6 @@ PGP keys used for signing Neurai [Gitian release](/doc/release-process.md) resul
 
 ### [MacDeploy](/contrib/macdeploy) ###
 Scripts and notes for Mac builds. 
-
-### [RPM](/contrib/rpm) ###
-RPM spec file for building neurai-core on RPM based distributions.
 
 ### [Gitian-build](/contrib/gitian-build.sh) ###
 Script for running full Gitian builds.

@@ -19,6 +19,8 @@ A public activation requires a linked verifier even for mining nodes, Qt and bui
 | Regtest | Set `-forkheight=H` for a unified rehearsal. Use H greater than zero. | Exercises the mainnet peer transition. |
 | Isolated lab | Explicit lab height and matching lab profile | Loopback only, separate data directory. |
 
+Mainnet will activate Seldon together with the other 20 Positronic rules. No activation height or date has been selected. Rehearse on a private network with Mainnet parameters before scheduling. Allow at least one month between announcing the available compatible binaries and the expected activation. Monitor node versions during this period and confirm the exact schedule with seed operators and mining pools.
+
 The default sentinel is `Consensus::NO_ACTIVATION_HEIGHT`. On the running testnet, preserve the original block-time transition at 10 and consensus cleanup at 100000. Changing a public Seldon height requires a new build.
 
 The first connected Seldon block binds the index to the network, height and verifier, even if it contains no pool activity. Before that point, a revised schedule or an unscheduled verifier build can reuse the index. The node clears an obsolete pre-activation binding only after checking that neither checkpoints nor identifiers exist. Records on disconnected branches count too.
@@ -72,5 +74,5 @@ Pruning retains the Seldon index. Each activated block adds a checkpoint, even w
 - [ ] Test each supported platform and published artifact. Record versions and checksums for the daemon, CLI, transaction tool, Qt and verifier. Check wallet-enabled and walletless nodes.
 - [ ] Exercise the deployed pool and downstream readers with the five actions. Compare raw bytes, txid, Merkle root, outputs, fees and payouts. Private spends have no transparent inputs. Their `00 04 00` bytes must remain in both txid and witness streams. An ordinary input-bearing transaction with the same numeric version remains ordinary.
 - [ ] Repeat full Mainnet replay against a recent frozen tip with the release build and compare the results with an independent reference. Test both direct upgrades and required index rebuilds.
-- [ ] Choose a future Mainnet H with adequate notice. Prefer a multiple of 14,400 blocks to avoid splitting a pre-fork subsidy period. Compute and approve the emission schedule for that exact H. The alignment is an operational recommendation.
-- [ ] Rebuild and repeat the boundary checks after assigning H. Confirm the peer version, block limits, 30-second target, subsidy, all 20 heights, eight-anchor window, fee accounting and rollback behavior. Coordinate publication and miner readiness before activation.
+- [ ] Choose a future Mainnet H with adequate notice. The build requires a multiple of 14,400 blocks to avoid splitting a pre-fork subsidy period. Compute and approve the emission schedule for that exact H.
+- [ ] Rebuild and repeat the boundary checks after assigning H. Confirm the peer version, block limits, 30-second target, subsidy, all 21 Mainnet heights including Seldon, eight-anchor window, fee accounting and rollback behavior. Coordinate publication and miner readiness before activation.

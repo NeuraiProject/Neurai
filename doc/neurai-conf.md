@@ -46,4 +46,4 @@ Windows | `%APPDATA%\Neurai\` | `C:\Users\username\AppData\Roaming\Neurai\neurai
 Linux | `$HOME/.neurai/` | `/home/username/.neurai/neurai.conf`
 macOS | `$HOME/Library/Application Support/Neurai/` | `/Users/username/Library/Application Support/Neurai/neurai.conf`
 
-You can find an example neurai.conf file in [contrib/debian/examples/neurai.conf](../contrib/debian/examples/neurai.conf).
+You can find an example neurai.conf file in [contrib/examples/neurai.conf](../contrib/examples/neurai.conf).

@@ -162,7 +162,7 @@ QIcon PlatformStyle::NavigationIcon(const QString& filename) const
     QIcon icon;
     icon.addPixmap(idle, QIcon::Normal, QIcon::Off);
     icon.addPixmap(active, QIcon::Normal, QIcon::On);
-    icon.addPixmap(active, QIcon::Active, QIcon::Off);
+    icon.addPixmap(idle, QIcon::Active, QIcon::Off);
     icon.addPixmap(active, QIcon::Active, QIcon::On);
     icon.addPixmap(disabled, QIcon::Disabled, QIcon::Off);
     icon.addPixmap(disabled, QIcon::Disabled, QIcon::On);

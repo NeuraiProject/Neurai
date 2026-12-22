@@ -562,7 +562,9 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
     bool fSupportsSegwit = GetParams().GetConsensus().nSegwitEnabled;
 
     // Update block
-    static CBlockIndex* pindexPrev;
+    // A block index can be unloaded and a different tip allocated at
+    // the same address. Identify the cached work by its actual parent.
+    CBlockIndex* const pindexPrev = chainActive.Tip();
     static int64_t nStart;
     static std::unique_ptr<CBlockTemplate> pblocktemplate;
     static std::deque<std::string> templateOrder;
@@ -573,7 +575,8 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
 #ifdef ENABLE_SELDON
     static bool lastIncomplete = false;
 #endif
-    if (pindexPrev != chainActive.Tip() ||
+    const bool newTip = !pblocktemplate || pblocktemplate->block.hashPrevBlock != pindexPrev->GetBlockHash();
+    if (newTip ||
 #ifdef ENABLE_SELDON
         lastIncomplete != seldon::RecheckIncomplete() ||
 #endif
@@ -584,17 +587,16 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
         lastIncomplete = seldon::RecheckIncomplete();
 #endif
         // A mempool refresh must not discard work already issued on this tip.
-        if (pindexPrev != chainActive.Tip()) {
+        if (newTip) {
             mapXNAKAWBlockTemplates.clear();
             templateOrder.clear();
         }
         lastheader.clear(); // The refreshed template must include the new work.
-        // Clear pindexPrev so future calls make a new block, despite any failures from here on
-        pindexPrev = nullptr;
+        // Retry construction on the next call if it fails.
+        pblocktemplate.reset();
 
         // Store the pindexBest used before CreateNewBlock, to avoid races
         nTransactionsUpdatedLast = mempool.GetTransactionsUpdated();
-        CBlockIndex* pindexPrevNew = chainActive.Tip();
         nStart = GetTime();
         fLastTemplateSupportsSegwit = fSupportsSegwit;
 
@@ -618,8 +620,6 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
         if (!pblocktemplate)
             throw JSONRPCError(RPC_OUT_OF_MEMORY, "Out of memory");
 
-        // Need to update only after we know CreateNewBlock succeeded
-        pindexPrev = pindexPrevNew;
     }
     CBlock* pblock = &pblocktemplate->block; // pointer for convenience
     const Consensus::Params& consensusParams = GetParams().GetConsensus();

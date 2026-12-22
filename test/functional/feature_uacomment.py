@@ -17,12 +17,13 @@ class UacommentTest(NeuraiTestFramework):
     def run_test(self):
         self.log.info("test multiple -uacomment")
         base_subversion = self.nodes[0].getnetworkinfo()["subversion"]
-        test_uacomment = base_subversion[-12:-1]
-        assert_equal(test_uacomment, "(testnode0)")
+        # Builds can add a label before the user-supplied comments.
+        comments = base_subversion.split("(", 1)[1]
+        assert_equal(comments.split("; ")[-1], "testnode0)/")
 
         self.restart_node(0, ["-uacomment=foo"])
-        foo_uacomment = self.nodes[0].getnetworkinfo()["subversion"][-17:-1]
-        assert_equal(foo_uacomment, "(testnode0; foo)")
+        foo_subversion = self.nodes[0].getnetworkinfo()["subversion"]
+        assert_equal(foo_subversion, base_subversion[:-2] + "; foo)/")
 
         self.log.info("test -uacomment max length")
         self.stop_node(0)

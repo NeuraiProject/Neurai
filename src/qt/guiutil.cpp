@@ -270,7 +270,7 @@ bool parseNeuraiURI(QString uri, SendCoinsRecipient *out)
     //    which will lower-case it (and thus invalidate the address).
     if(uri.startsWith("neurai://", Qt::CaseInsensitive))
     {
-        uri.replace(0, 10, "neurai:");
+        uri.replace(0, QStringLiteral("neurai://").size(), "neurai:");
     }
     QUrl uriInstance(uri);
     return parseNeuraiURI(uriInstance, out);

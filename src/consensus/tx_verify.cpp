@@ -200,6 +200,7 @@ bool GetAssetMetadataForTransfer(CAssetsCache* assetCache, const CTransaction& t
 
         int inputType = 0;
         bool fInputIsOwner = false;
+        const CStrictAuthScriptContext inputContext(coin.StrictAssetContext());
         if (!coin.out.scriptPubKey.IsAssetScript(inputType, fInputIsOwner) || inputType != TX_NEW_ASSET || fInputIsOwner) {
             continue;
         }
@@ -963,6 +964,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
         const Coin& coin = inputs.AccessCoin(prevout);
         assert(!coin.IsSpent());
 
+        const CStrictAuthScriptContext inputContext(coin.StrictAssetContext());
         if (coin.IsAsset()) {
             CAssetOutputEntry data;
             if (!GetAssetData(coin.out.scriptPubKey, data))

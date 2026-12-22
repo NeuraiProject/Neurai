@@ -644,9 +644,9 @@ void ReissueAssetDialog::buildUpdatedData()
 
     QString reissue;
     if (ui->reissuableBox->isChecked())
-        reissue = formatBlack.arg(tr("Can Reisssue"), ":", reissuable) + "\n";
+        reissue = formatBlack.arg(tr("Can Reissue"), ":", reissuable) + "\n";
     else
-        reissue = formatGreen.arg(tr("Can Reisssue"), ":", reissuable) + "\n";
+        reissue = formatGreen.arg(tr("Can Reissue"), ":", reissuable) + "\n";
 
     QString ipfs;
 
@@ -699,8 +699,8 @@ void ReissueAssetDialog::setDisplayedDataToNone()
 {
     ui->currentAssetData->clear();
     ui->updatedAssetData->clear();
-    ui->currentAssetData->setText(tr("Please select a asset from the menu to display the assets current settings"));
-    ui->updatedAssetData->setText(tr("Please select a asset from the menu to display the assets updated settings"));
+    ui->currentAssetData->setText(tr("Select an asset to see its current settings"));
+    ui->updatedAssetData->setText(tr("Select an asset to see its updated settings"));
 }
 
 /** SLOTS */

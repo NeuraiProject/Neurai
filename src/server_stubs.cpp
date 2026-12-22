@@ -22,4 +22,4 @@ bool AreAssetsDeployed() { return false; }
 unsigned int GetMaxBlockWeight() { return 8000000u; }
 
 // assets/assets.cpp
-bool CAssetsCache::TrySpendCoin(const COutPoint& /*out*/, const CTxOut& /*coin*/) { return true; }
+bool CAssetsCache::TrySpendCoin(const COutPoint& /*out*/, const Coin& /*coin*/) { return true; }

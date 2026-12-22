@@ -1356,8 +1356,10 @@ void CAssetsCache::AddToAssetBalance(const std::string& strName, const std::stri
     }
 }
 
-bool CAssetsCache::TrySpendCoin(const COutPoint& out, const CTxOut& txOut)
+bool CAssetsCache::TrySpendCoin(const COutPoint& out, const Coin& coin)
 {
+    const CStrictAuthScriptContext context(coin.StrictAssetContext());
+    const CTxOut& txOut = coin.out;
     if (!(nStateDatabases & ASSET_STATE_DB_ASSETS))
         return true; // not a change to the database this cache is for
     // Placeholder strings that will get set if you successfully get the transfer or asset from the script
@@ -1435,6 +1437,7 @@ bool CAssetsCache::ContainsAsset(const std::string& assetName)
 
 bool CAssetsCache::UndoAssetCoin(const Coin& coin, const COutPoint& out)
 {
+    const CStrictAuthScriptContext context(coin.StrictAssetContext());
     if (!(nStateDatabases & ASSET_STATE_DB_ASSETS))
         return true; // not a change to the database this cache is for
     std::string strAddress = "";
@@ -3367,6 +3370,7 @@ bool GetAssetInfoFromScript(const CScript& scriptPubKey, std::string& strName, C
 
 bool GetAssetInfoFromCoin(const Coin& coin, std::string& strName, CAmount& nAmount)
 {
+    const CStrictAuthScriptContext context(coin.StrictAssetContext());
     return GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount);
 }
 
@@ -3617,6 +3621,7 @@ bool TxSpendsDEPINOwnerTokenFromAddress(const CTransaction& tx, const CCoinsView
 
         int inputType = 0;
         bool fInputIsOwner = false;
+        const CStrictAuthScriptContext inputContext(coin.StrictAssetContext());
         if (!coin.out.scriptPubKey.IsAssetScript(inputType, fInputIsOwner))
             continue;
 
@@ -3709,6 +3714,7 @@ void BuildDepinTxContext(const CTransaction& tx, const CCoinsViewCache& inputs, 
 
         int nType = 0;
         bool fIsOwner = false;
+        const CStrictAuthScriptContext inputContext(coin.StrictAssetContext());
         if (!coin.out.scriptPubKey.IsAssetScript(nType, fIsOwner))
             continue;
 
@@ -3871,6 +3877,7 @@ bool IsDepinSelfRevocationTransaction(const CTransaction& tx, const CCoinsViewCa
         const Coin& coin = inputs.AccessCoin(txin.prevout);
         if (coin.IsSpent())
             continue;
+        const CStrictAuthScriptContext inputContext(coin.StrictAssetContext());
         if (!coin.out.scriptPubKey.IsAssetScript())
             continue;
 
@@ -3915,6 +3922,8 @@ bool GetAllMyAssetBalances(std::map<std::string, std::vector<COutput> >& outputs
     if (!vpwallets.size())
         return false;
 
+    // Keep depths and transaction pointers stable until all outputs have been decoded.
+    LOCK2(cs_main, vpwallets[0]->cs_wallet);
     // Get the map of assetnames to outputs
     vpwallets[0]->AvailableAssets(outputs, true, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, confirmations);
 
@@ -3923,6 +3932,7 @@ bool GetAllMyAssetBalances(std::map<std::string, std::vector<COutput> >& outputs
         if (prefix.empty() || pair.first.find(prefix) == 0) { // Check for prefix
             CAmount balance = 0;
             for (auto txout : pair.second) { // Compute balance of asset by summing all Available Outputs
+                const CStrictAuthScriptContext outputContext(txout.tx->StrictAssetContext());
                 CAssetOutputEntry data;
                 if (GetAssetData(txout.tx->tx->vout[txout.i].scriptPubKey, data))
                     balance += data.nAmount;
@@ -3940,6 +3950,8 @@ bool GetMyAssetBalance(const std::string& name, CAmount& balance, const int& con
     if (!vpwallets.size())
         return false;
 
+    // Keep depths and transaction pointers stable until all outputs have been decoded.
+    LOCK2(cs_main, vpwallets[0]->cs_wallet);
     // Get the map of assetnames to outputs
     std::map<std::string, std::vector<COutput> > outputs;
     vpwallets[0]->AvailableAssets(outputs, true, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, confirmations);
@@ -3948,6 +3960,7 @@ bool GetMyAssetBalance(const std::string& name, CAmount& balance, const int& con
     if (outputs.count(name)) {
         auto& ref = outputs.at(name);
         for (const auto& txout : ref) {
+            const CStrictAuthScriptContext outputContext(txout.tx->StrictAssetContext());
             CAssetOutputEntry data;
             if (GetAssetData(txout.tx->tx->vout[txout.i].scriptPubKey, data)) {
                 balance += data.nAmount;

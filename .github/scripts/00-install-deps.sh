@@ -80,6 +80,9 @@ elif [[ ${OS} == "linux" || ${OS} == "linux-disable-wallet" ]]; then
     nsis \
     pbuilder \
     pkg-config \
+    python3-zmq \
+    xauth \
+    xvfb \
     python3 \
     rename \
     ubuntu-dev-tools \

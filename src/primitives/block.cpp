@@ -29,17 +29,9 @@ BlockNetwork::BlockNetwork()
 
 void BlockNetwork::SetNetwork(const std::string& net)
 {
-    if (net == "test") {
-        fOnTestnet = true;
-        fSHA256Mining = true;
-    } else if (net == "regtest") {
-        fOnRegtest = true;
-        // Regtest was always meant to mine SHA256d like testnet (see the
-        // "SHA256 regtest" genesis comments in chainparams.cpp), but this
-        // flag was only ever set for testnet, silently leaving regtest on
-        // the X16R path with real DGW retargeting.
-        fSHA256Mining = true;
-    }
+    fOnTestnet = net == "test";
+    fOnRegtest = net == "regtest";
+    fSHA256Mining = fOnTestnet || fOnRegtest;
 }
 
 uint256 CBlockHeader::GetHash() const

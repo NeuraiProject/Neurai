@@ -218,6 +218,7 @@ NEURAI_QT_H = \
   qt/neuraiaddressvalidator.h \
   qt/neuraiamountfield.h \
   qt/neuraigui.h \
+  qt/externalqueries.h \
   qt/neuraiunits.h \
   qt/callback.h \
   qt/clientmodel.h \

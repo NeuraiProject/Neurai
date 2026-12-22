@@ -57,6 +57,8 @@ class CMnemonic
 public:
     static SecureString Generate(int strength, int languageSelected = DEFAULT_LANG);    // strength in bits
     static SecureString FromData(const SecureVector& data, int len, int languageSelected = DEFAULT_LANG);
+    // Canonical spelling of recovery words only. Never apply to passphrases.
+    static SecureString NormalizeWords(const SecureString& words);
     static bool Check(SecureString mnemonic, int languageSelected = NOT_LANG_DEFINED);
     static int DetectLanguageSeed(SecureString mnemonic);
     static std::array<LanguageDetails, NUM_LANGUAGES_BIP39_SUPPORTED> GetLanguagesDetails();

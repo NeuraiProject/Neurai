@@ -1,4 +1,13 @@
 #include "wallettests.h"
+#include "qt/externalqueries.h"
+#include "qt/coincontroldialog.h"
+#include <QDesktopServices>
+#include <QElapsedTimer>
+#include <QTableView>
+#include <QMessageBox>
+#include <QRadioButton>
+#include <QTreeWidget>
+#include "wallet/bip39.h"
 
 #include "chainparams.h"
 #include "qt/mnemonicdialog.h"
@@ -19,6 +28,7 @@
 #include "qt/assettablemodel.h"
 #include "qt/restrictedassignqualifier.h"
 #include "assets/assets.h"
+#include "assets/myassetsdb.h"
 #include <QComboBox>
 #include "qt/receivecoinsdialog.h"
 #include "qt/recentrequeststablemodel.h"
@@ -99,7 +109,7 @@ QModelIndex FindTx(const QAbstractItemModel& model, const uint256& txid)
 //     src/qt/test/test_neurai-qt -platform xcb      # Linux
 //     src/qt/test/test_neurai-qt -platform windows  # Windows
 //     src/qt/test/test_neurai-qt -platform cocoa    # macOS
-void TestGUI()
+void TestGUI(WalletTests& receiver)
 {
     // Set up wallet and chain with 105 blocks (5 mature blocks for spending).
     TestChain100Setup test;
@@ -107,6 +117,12 @@ void TestGUI()
         test.CreateAndProcessBlock({}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()));
     }
     bitdb.MakeMock();
+    CMyRestrictedDB restricted(1 << 20, true, true);
+    struct RestoreRestrictedDB {
+        CMyRestrictedDB* previous{pmyrestricteddb};
+        ~RestoreRestrictedDB() { pmyrestricteddb = previous; }
+    } restoreRestrictedDB;
+    pmyrestricteddb = &restricted;
     std::unique_ptr<CWalletDBWrapper> dbw(new CWalletDBWrapper(&bitdb, "wallet_test.dat"));
     CWallet wallet(std::move(dbw));
     bool firstRun;
@@ -124,9 +140,53 @@ void TestGUI()
     SendCoinsDialog sendCoinsDialog(platformStyle.get());
     TransactionView transactionView(platformStyle.get());
     OptionsModel optionsModel;
+    optionsModel.setData(optionsModel.index(OptionsModel::ThirdPartyTxUrls),
+                         "testexplorer://example.invalid/tx/%s");
     WalletModel walletModel(platformStyle.get(), &wallet, &optionsModel);
     sendCoinsDialog.setModel(&walletModel);
     transactionView.setModel(&walletModel);
+
+    // A previous reissue dialog may have left its burn amount in the
+    // shared state. Check while the payment dialog is actually open.
+    CoinControlDialog::payAmounts = {200 * COIN};
+    bool restored = false;
+    QTimer::singleShot(0, &sendCoinsDialog, [&] {
+        auto* modal = qobject_cast<CoinControlDialog*>(QApplication::activeModalWidget());
+        restored = modal && !CoinControlDialog::payAmounts.contains(200 * COIN);
+        if (modal) modal->reject();
+    });
+    QVERIFY(QMetaObject::invokeMethod(&sendCoinsDialog, "coinControlButtonClicked", Qt::DirectConnection));
+    QVERIFY(restored);
+
+    // Check an address and verify the actual transaction outputs follow it.
+    CoinControlDialog control(platformStyle.get());
+    control.setModel(&walletModel);
+    auto* treeMode = control.findChild<QRadioButton*>("radioTreeMode");
+    auto* tree = control.findChild<QTreeWidget*>("treeWidget");
+    QVERIFY(treeMode && tree);
+    treeMode->click();
+    auto* address = tree->topLevelItem(0);
+    QVERIFY(address && address->childCount() > 1);
+    address->setCheckState(0, Qt::Checked);
+    for (int i = 0; i < address->childCount(); ++i)
+        QCOMPARE(address->child(i)->checkState(0), Qt::Checked);
+    address->child(0)->setCheckState(0, Qt::Unchecked);
+    QCOMPARE(address->checkState(0), Qt::PartiallyChecked);
+    address->setCheckState(0, Qt::Unchecked);
+
+    // Intercept the URL locally. Never start a browser or send a request.
+    auto* tableView = transactionView.findChild<QTableView*>();
+    QVERIFY(tableView && tableView->model() && tableView->model()->rowCount() > 0);
+    QVERIFY(tableView->columnWidth(TransactionTableModel::Date) >= 190);
+    QVERIFY(tableView->columnWidth(TransactionTableModel::Amount) >= 220);
+    tableView->selectRow(0);
+    const auto hash = tableView->model()->index(0, 0).data(TransactionTableModel::TxHashRole).toString();
+    QVERIFY(!hash.isEmpty());
+    QDesktopServices::setUrlHandler("testexplorer", &receiver, "captureUrl");
+    for (auto* action : transactionView.findChildren<QAction*>())
+        if (action->text() == "example.invalid") action->trigger();
+    QDesktopServices::unsetUrlHandler("testexplorer");
+    QCOMPARE(receiver.capturedUrl, QUrl("testexplorer://example.invalid/tx/" + hash));
 
     // Send two transactions, and verify they are added to transaction list.
     TransactionTableModel* transactionTableModel = walletModel.getTransactionTableModel();
@@ -207,17 +267,44 @@ void TestGUI()
 
 void WalletTests::walletTests()
 {
-    TestGUI();
+    bool visible = false;
+    const QString text = QString::fromUtf8("ábaco 日本語 <test>");
+    QObject timerContext;
+    QTimer::singleShot(200, &timerContext, [&] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        visible = box && box->text() == text && box->textFormat() == Qt::PlainText;
+        if (box) box->reject();
+    });
+    MnemonicDialog::showRecoveryInformation(nullptr, text, 2000);
+    QVERIFY(visible);
+    QElapsedTimer elapsed;
+    elapsed.start();
+    MnemonicDialog::showRecoveryInformation(nullptr, text, 50);
+    QVERIFY(elapsed.elapsed() < 1000);
+    TestGUI(*this);
 }
 
 void WalletTests::positronicWalletSetup()
 {
-    SelectParams(CBaseChainParams::MAIN);
+    SelectParams(CBaseChainParams::MAIN, true);
+    for (const auto& language : CMnemonic::GetLanguagesDetails()) {
+        for (int i = 0; i < 2048; ++i) {
+            const QString word = QString::fromUtf8(language.wordlist[i]);
+            const auto composed = word.normalized(QString::NormalizationForm_C).toUtf8();
+            QCOMPARE(MnemonicDialog::normalizedWords(QString::fromUtf8(composed)), word);
+            const auto normalized = CMnemonic::NormalizeWords(SecureString(composed.begin(), composed.end()));
+            QCOMPARE(QString::fromUtf8(normalized.data(), normalized.size()), word);
+        }
+    }
     auto check = [](int activation, int candidate, bool allowSetup, bool active) {
         UpdateUnifiedForkHeight(activation);
         SetSignatureOpcodeCandidateHeight(candidate);
         CStrictAuthScriptContext context(GetParams().GetConsensus().IsStrictAuthScriptActive(candidate));
         MnemonicDialog dialog;
+        for (auto* button : dialog.findChildren<QPushButton*>()) {
+            QVERIFY(button->minimumWidth() >= button->fontMetrics().horizontalAdvance(button->text()) + 32);
+            QVERIFY(button->minimumHeight() >= button->fontMetrics().height() + 14);
+        }
         int choices = 0;
         for (auto* card : dialog.findChildren<QFrame*>("choiceCard")) {
             if (!card->property("selected").isValid()) continue; // welcome page
@@ -236,6 +323,24 @@ void WalletTests::positronicWalletSetup()
     check(500, 500, true, true);
     check(500, 499, true, false);
     SelectParams(CBaseChainParams::MAIN);
+}
+
+void WalletTests::externalReplies()
+{
+    QVERIFY(!ExternalQueries::permitted(false, true, "", false));
+    QVERIFY(!ExternalQueries::permitted(true, false, "", false));
+    QVERIFY(!ExternalQueries::permitted(true, true, "127.0.0.1:9050", false));
+    QVERIFY(ExternalQueries::permitted(true, true, "127.0.0.1:9050", true));
+    QVERIFY(ExternalQueries::permitted(true, true, "", false));
+    const QByteArray ticker = R"({"neurai":{"usd":2.809e-05,"eur":0.00002222}})";
+    QCOMPARE(ExternalQueries::price(ticker, "usd"), 0.00002809);
+    QCOMPARE(ExternalQueries::price(ticker, "eur"), 0.00002222);
+    QCOMPARE(ExternalQueries::price(ticker, "gbp"), 0.);
+    QCOMPARE(ExternalQueries::price("bad", "usd"), 0.);
+    QCOMPARE(ExternalQueries::latestStable(R"([{"tag_name":"v3.0.0","prerelease":true},
+        {"tag_name":"v2.1.0_TEST"},{"tag_name":"v2.0.1"},{"tag_name":"2.0.2"}])"), QVersionNumber(2, 0, 2));
+    QCOMPARE(ExternalQueries::latestStable(R"([{"tag_name":"v2.0.1"}])"), QVersionNumber(2, 0, 1));
+    QVERIFY(ExternalQueries::latestStable("bad").isNull());
 }
 
 void WalletTests::qualifierPreflight()

@@ -25,6 +25,10 @@ on:
 env:
   SCRIPTS: ${{ GITHUB.WORKSPACE }}/.github/scripts
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   check-jobs:
       # continue-on-error: true # Uncomment once integration is finished
@@ -33,7 +37,11 @@ jobs:
     outputs:
       should_skip: ${{ steps.skip_check.outputs.should_skip }}
     steps:
+      - name: Always build every target for the Positronic beta
+        if: github.ref == 'refs/heads/release-0.9.0-Positronic-Beta'
+        run: echo "All beta packages must come from $GITHUB_SHA"
       - id: skip_check
+        if: github.ref != 'refs/heads/release-0.9.0-Positronic-Beta'
         uses: fkirc/skip-duplicate-actions@v5
         with:
           # All of these options are optional, so you can remove them if you are happy with the defaults
@@ -42,9 +50,7 @@ jobs:
           paths_ignore: '[
                           "binaries/**",
                           "community/**",
-                          "doc/**",
                           "roadmap/**",
-                          "share/**",
                           "static-builds/**",
                           "whitepaper/**",
                           "**/*.md"
@@ -57,6 +63,7 @@ jobs:
     env:
       MAC_ARCH: ${{ matrix.mac_arch || 'x86_64' }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - OS: windows
@@ -73,6 +80,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         fetch-depth: 0
+        persist-credentials: false
 
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Install Build Tools
@@ -99,11 +107,24 @@ jobs:
       
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Build dependencies.
-      run: ${SCRIPTS}/02-copy-build-dependencies.sh ${{ MATRIX.OS }} ${{ GITHUB.WORKSPACE }} ${{ GITHUB.BASE_REF }} ${{ GITHUB.REF }}
+      run: '"${SCRIPTS}/02-copy-build-dependencies.sh" "${{ matrix.OS }}" "$GITHUB_WORKSPACE" "${GITHUB_BASE_REF:-$GITHUB_REF}"'
 
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Add Dependencies to the System PATH
       run: ${SCRIPTS}/03-export-path.sh ${{ MATRIX.OS }} ${{ GITHUB.WORKSPACE }}
+
+    - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
+      name: Build public Seldon verifier
+      shell: bash
+      run: |
+        rustup toolchain install 1.97.0 --profile minimal
+        case "${{ matrix.OS }}" in
+          windows) rustup target add --toolchain 1.97.0 x86_64-pc-windows-gnu ;;
+          osx) rustup target add --toolchain 1.97.0 x86_64-apple-darwin aarch64-apple-darwin ;;
+        esac
+        archive=$(doc/docker/create-bin/build-seldon.sh "${{ matrix.OS }}")
+        sha256sum "$archive"
+        echo "SELDON_ARCHIVE=$archive" >> "$GITHUB_ENV"
 
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Build Config
@@ -121,13 +142,105 @@ jobs:
       name: Check Binary Security
       run: ${SCRIPTS}/05-binary-checks.sh ${{ MATRIX.OS }} ${{ GITHUB.WORKSPACE }}
 
+    - if: ${{ needs.check-jobs.outputs.should_skip != 'true' && matrix.OS == 'linux' }}
+      name: Select Python with asyncore for the P2P test framework
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - if: ${{ needs.check-jobs.outputs.should_skip != 'true' && matrix.OS == 'linux' }}
+      name: Test release recipes, GUI startup and functional behavior
+      run: |
+        python3 -m pip install --only-binary=:all: pyzmq==26.4.0
+        NEURAI_GUI_BINARY=src/qt/neurai-qt NEURAI_CLI_BINARY=src/neurai-cli \
+          python3 -B -m unittest discover -s doc/docker/create-bin/tests
+        NEURAI_REQUIRE_SELDON=1 python3 -B test/functional/test_runner.py --jobs=3
+
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Package Up the Build
-      run: ${SCRIPTS}/06-package.sh ${{ MATRIX.OS }} ${{ GITHUB.WORKSPACE }} ${{ GITHUB.BASE_REF }} ${{ GITHUB.REF }}
+      run: |
+        if [[ "$GITHUB_REF" == "refs/heads/release-0.9.0-Positronic-Beta" ]]; then
+          grep -Fx '#define PACKAGE_VERSION "0.9.0-Positronic-Beta"' src/config/neurai-config.h
+          grep -Fx '#define CLIENT_VERSION_IS_RELEASE false' src/config/neurai-config.h
+          grep -Fx '#define CLIENT_BUILD_TAG "Positronic-Beta"' src/config/neurai-config.h
+          grep -q '^SELDON_ARCHIVE = .*libneurai_seldon.a$' src/Makefile
+        fi
+        "${SCRIPTS}/06-package.sh" "${{ matrix.OS }}" "$GITHUB_WORKSPACE" "${GITHUB_BASE_REF:-$GITHUB_REF}"
     
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Upload Artifacts to Job
       uses: actions/upload-artifact@v4
       with:
         name: ${{ MATRIX.OS }}-${{ matrix.mac_arch || 'native' }}
-        path: ${{ GITHUB.WORKSPACE }}/release
+        path: |
+          release/*.zip
+          release/*.exe
+          release/*.tar.gz
+          release/*.sha256*
+          release/macos-build.json
+        if-no-files-found: error
+
+  publish-beta:
+    needs: build
+    if: github.event_name == 'push' && github.repository == 'NeuraiProject/Neurai' && github.ref == 'refs/heads/release-0.9.0-Positronic-Beta'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: 0.9.0-Positronic-Beta
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: builds
+
+      - name: Collect verified builds and generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir packages
+          name="neurai-$VERSION"
+          cp "builds/windows-native/$name-win64.zip" packages/
+          cp "builds/windows-native/$name-win64-setup-unsigned.exe" packages/
+          cp "builds/linux-native/$name-x86_64-linux-gnu.tar.gz" packages/
+          cp "builds/linux-disable-wallet-native/$name-x86_64-linux-gnu.tar.gz" "packages/$name-x86_64-linux-gnu-no-wallet.tar.gz"
+          for arch in arm64 x86_64; do
+            cp "builds/osx-$arch/$name-macos-$arch.tar.gz" packages/
+            cp "builds/osx-$arch/$name-macos-$arch-unsigned.zip" packages/
+          done
+          cd packages
+          for file in *; do
+            test -s "$file"
+            case "$file" in
+              *.zip) unzip -tq "$file" ;;
+              *.tar.gz) tar -tzf "$file" >/dev/null ;;
+            esac
+          done
+          sha256sum * > SHA256SUMS
+          sha256sum --check SHA256SUMS
+
+      - name: Publish Positronic as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
+          existing=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$VERSION" --jq '.[].ref')
+          test -z "$existing"
+          cat > notes.md <<'NOTES'
+          **Testing release. Use test funds and a separate data directory.** Back up your wallet before testing. No mainnet hard fork height or date is scheduled.
+
+          This beta includes the public Seldon verifier, initial sync improvements and the updated Qt wallet with Spanish translations.
+
+          - Windows x64 includes a portable ZIP and an unsigned installer.
+          - Linux x86-64 includes the wallet build and a separate package without wallet support.
+          - macOS includes unsigned apps and command-line tools for Apple Silicon (arm64) and Intel (x86_64).
+
+          Check the downloads against SHA256SUMS. The Windows installer and macOS apps are unsigned.
+          NOTES
+          printf '\n[Source and testing notes](https://github.com/%s/blob/%s/doc/release-notes.md)\n' "$GH_REPO" "$GITHUB_SHA" >> notes.md
+          gh release create "$VERSION" packages/* --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Neurai $VERSION" --notes-file notes.md
+          gh release view "$VERSION" --json isDraft,isPrerelease,assets,url \
+            --jq 'select(.isPrerelease and (.isDraft | not) and (.assets | length == 9)) | .url' | grep -F "/releases/tag/$VERSION"

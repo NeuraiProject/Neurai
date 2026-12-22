@@ -230,6 +230,18 @@ public:
     uint64_t nNonce64;
     uint256 mix_hash;
 
+    //! Full KAWPOW verification in this process only. Never serialized.
+    bool fKawpowVerified;
+
+    bool MatchesKawpowHeader(const CBlockHeader& header) const
+    {
+        // nNonce belongs to the legacy encoding. KAWPOW uses nNonce64.
+        return pprev && header.hashPrevBlock == pprev->GetBlockHash() &&
+               header.nVersion == nVersion && header.hashMerkleRoot == hashMerkleRoot &&
+               header.nTime == nTime && header.nBits == nBits && int64_t(header.nHeight) == nHeight &&
+               header.nNonce64 == nNonce64 && header.mix_hash == mix_hash;
+    }
+
     //! (memory only) Sequential id assigned to distinguish order in which blocks are received.
     int32_t nSequenceId;
 
@@ -249,6 +261,7 @@ public:
         nTx = 0;
         nChainTx = 0;
         nStatus = 0;
+        fKawpowVerified = false;
         nSequenceId = 0;
         nTimeMax = 0;
 

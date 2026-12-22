@@ -4,6 +4,8 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "coins.h"
+#include "chainparams.h"
+#include "txmempool.h"
 
 #include "consensus/consensus.h"
 #include "memusage.h"
@@ -16,6 +18,20 @@
 #include <assert.h>
 #include <tuple>
 #include <assets/assets.h>
+
+bool Coin::StrictAssetContext() const
+{
+    return nHeight == MEMPOOL_HEIGHT ? IsStrictAuthScriptActiveInContext()
+                                     : GetParams().GetConsensus().IsStrictAuthScriptActive(nHeight);
+}
+
+bool Coin::IsAsset() const
+{
+    int type, offset;
+    bool owner;
+    AssetMarker marker;
+    return out.scriptPubKey.IsAssetScript(type, owner, offset, marker, StrictAssetContext());
+}
 
 bool CCoinsView::GetCoin(const COutPoint &outpoint, Coin &coin) const { return false; }
 uint256 CCoinsView::GetBestBlock() const { return uint256(); }
@@ -99,11 +115,9 @@ bool CCoinsViewCache::SpendCoin(const COutPoint &outpoint, Coin* moveout, CAsset
     CCoinsMap::iterator it = FetchCoin(outpoint);
     if (it == cacheCoins.end())
         return false;
+    if (assetsCache && AreAssetsDeployed() && !assetsCache->TrySpendCoin(outpoint, it->second.coin))
+        return error("%s : Failed to spend the asset. COutPoint : %s", __func__, outpoint.ToString());
     cachedCoinsUsage -= it->second.coin.DynamicMemoryUsage();
-
-    /** XNA START */
-    Coin tempCoin = it->second.coin;
-    /** XNA END */
 
     if (moveout) {
         *moveout = std::move(it->second.coin);
@@ -114,16 +128,6 @@ bool CCoinsViewCache::SpendCoin(const COutPoint &outpoint, Coin* moveout, CAsset
         it->second.flags |= CCoinsCacheEntry::DIRTY;
         it->second.coin.Clear();
     }
-
-    /** XNA START */
-    if (AreAssetsDeployed()) {
-        if (assetsCache) {
-            if (!assetsCache->TrySpendCoin(outpoint, tempCoin.out)) {
-                return error("%s : Failed to try and spend the asset. COutPoint : %s", __func__, outpoint.ToString());
-            }
-        }
-    }
-    /** XNA END */
 
     return true;
 }

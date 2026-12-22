@@ -34,6 +34,7 @@
 #include "utilmoneystr.h"
 #include "utilstrencodings.h"
 #include "validationinterface.h"
+#include "warnings.h"
 
 #include <tuple>
 
@@ -241,6 +242,9 @@ struct CNodeState {
     const CService address;
     //! Whether we have a fully established connection.
     bool fCurrentlyConnected{false};
+    int outboundProtocol{0};
+    // Keep only the most recent block announced during another peer's sync.
+    uint256 deferredHeader;
     //! Accumulated misbehaviour score for this peer.
     int nMisbehavior{0};
     //! Whether this peer should be disconnected and banned (unless whitelisted).
@@ -330,6 +334,53 @@ struct CNodeState {
 
 /** Map maintaining per-node state. Requires cs_main. */
 std::map<NodeId, CNodeState> mapNodeState;
+
+void UpdatePeerProtocolWarning()
+{
+    AssertLockHeld(cs_main);
+    int peers = 0, newer = 0;
+    for (const auto& entry : mapNodeState) {
+        const int version = entry.second.outboundProtocol;
+        if (version == 0) continue;
+        ++peers;
+        if (version > GetParams().ProtocolVersion()) ++newer;
+    }
+    if (SetNewerPeerProtocolWarning(newer >= 3 && newer * 2 > peers))
+        uiInterface.NotifyAlertChanged();
+}
+
+// The initial GETHEADERS and subsequent INV messages can all request
+// overlapping ranges. Coordinate only while the best header is far behind.
+// A full response renews the timeout. A stalled peer cannot renew it by INV.
+NodeId ibdHeaderPeer GUARDED_BY(cs_main) = -1;
+int64_t ibdHeaderDeadline GUARDED_BY(cs_main) = 0;
+constexpr int64_t IBD_HEADER_TIMEOUT = 120;
+
+bool HistoricalHeaderSync()
+{
+    AssertLockHeld(cs_main);
+    return pindexBestHeader && pindexBestHeader->GetBlockTime() < GetAdjustedTime() - 24 * 60 * 60 &&
+           IsInitialBlockDownload();
+}
+
+bool HeaderRequestPending()
+{
+    AssertLockHeld(cs_main);
+    return ibdHeaderPeer != -1 && GetTime() < ibdHeaderDeadline;
+}
+
+void TrackHeaderRequest(NodeId peer)
+{
+    AssertLockHeld(cs_main);
+    ibdHeaderPeer = peer;
+    ibdHeaderDeadline = GetTime() + IBD_HEADER_TIMEOUT;
+}
+
+void ReleaseHeaderRequest(NodeId peer)
+{
+    AssertLockHeld(cs_main);
+    if (ibdHeaderPeer == peer) ibdHeaderPeer = -1;
+}
 
 // Requires cs_main.
 CNodeState *State(NodeId pnode) {
@@ -658,7 +709,10 @@ void PeerLogicValidation::FinalizeNode(NodeId nodeid, bool& fUpdateConnectionTim
     g_outbound_peers_with_protect_from_disconnect -= state->m_chain_sync.m_protect;
     assert(g_outbound_peers_with_protect_from_disconnect >= 0);
 
+    const bool updateWarning = state->outboundProtocol != 0;
+    ReleaseHeaderRequest(nodeid);
     mapNodeState.erase(nodeid);
+    if (updateWarning) UpdatePeerProtocolWarning();
 
     if (mapNodeState.empty()) {
         // Do a consistency check after the last peer is removed.
@@ -1467,7 +1521,8 @@ bool ProcessHeadersMessage(CNode *pfrom, CConnman *connman, std::vector<CBlockHe
     const int64_t validation_start_us = GetTimeMicros();
 
     if (nCount == 0) {
-        // Nothing interesting. Stop asking this peers for more headers.
+        LOCK(cs_main);
+        ReleaseHeaderRequest(pfrom->GetId());
         return true;
     }
 
@@ -1620,7 +1675,14 @@ bool ProcessHeadersMessage(CNode *pfrom, CConnman *connman, std::vector<CBlockHe
             nodestate->m_last_block_announcement = GetTime();
         }
 
-        if (nCount == MAX_HEADERS_RESULTS) {
+        const bool historical = HistoricalHeaderSync();
+        if (nCount != MAX_HEADERS_RESULTS) ReleaseHeaderRequest(pfrom->GetId());
+        // A late batch after failover need not start a second download of
+        // the same branch. Retain requests for competing branches.
+        const bool redundant = historical && HeaderRequestPending() && ibdHeaderPeer != pfrom->GetId() &&
+            pindexBestHeader->GetAncestor(pindexLast->nHeight) == pindexLast;
+        if (nCount == MAX_HEADERS_RESULTS && !redundant) {
+            if (historical) TrackHeaderRequest(pfrom->GetId());
             // Headers message had its maximum size; the peer may have more headers.
             // TODO: optimize: if pindexLast is an ancestor of chainActive.Tip or pindexBestHeader, continue
             // from there instead.
@@ -2383,7 +2445,12 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
         if (!pfrom->fInbound) {
             // Mark this node as currently connected, so we update its timestamp later.
             LOCK(cs_main);
-            State(pfrom->GetId())->fCurrentlyConnected = true;
+            auto& peer = *State(pfrom->GetId());
+            peer.fCurrentlyConnected = true;
+            if (!pfrom->fClient && !pfrom->fFeeler && !pfrom->fOneShot) {
+                peer.outboundProtocol = pfrom->nVersion.load();
+                UpdatePeerProtocolWarning();
+            }
         }
 
         if (pfrom->nVersion >= SENDHEADERS_VERSION) {
@@ -2539,6 +2606,13 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
             if (inv.type == MSG_BLOCK) {
                 UpdateBlockAvailability(pfrom->GetId(), inv.hash);
                 if (!fAlreadyHave && !fImporting && !fReindex && !mapBlocksInFlight.count(inv.hash)) {
+                    if (HistoricalHeaderSync()) {
+                        if (HeaderRequestPending()) {
+                            State(pfrom->GetId())->deferredHeader = inv.hash;
+                            continue;
+                        }
+                        TrackHeaderRequest(pfrom->GetId());
+                    }
                     // We used to request the full block here, but since headers-announcements are now the
                     // primary method of announcement on the network, and since, in the case that a node
                     // fell back to inv we probably have a reorg which we should get the headers for first,
@@ -3862,7 +3936,13 @@ bool PeerLogicValidation::SendMessages(CNode* pto, std::atomic<bool>& interruptM
         bool fFetch = state.fPreferredDownload || (nPreferredDownload == 0 && !pto->fClient && !pto->fOneShot); // Download if this is a nice peer, or we have no nice peers and this one might do.
         if (!state.fSyncStarted && !pto->fClient && !fImporting && !fReindex) {
             // Only actively request headers from a single peer, unless we're close to today.
-            if ((nSyncStarted == 0 && fFetch) || pindexBestHeader->GetBlockTime() > GetAdjustedTime() - 24 * 60 * 60) {
+            const bool historical = HistoricalHeaderSync();
+            if ((nSyncStarted == 0 && fFetch && !(historical && HeaderRequestPending())) ||
+                pindexBestHeader->GetBlockTime() > GetAdjustedTime() - 24 * 60 * 60) {
+                // A peer at our height may itself be in IBD and ignore
+                // this probe. Let its first announcement start the download.
+                if (historical && pto->nStartingHeight > pindexBestHeader->nHeight)
+                    TrackHeaderRequest(pto->GetId());
                 state.fSyncStarted = true;
                 // NIP-028: spacing helper at the headers-sync front
                 state.nHeadersSyncTimeout = GetTimeMicros() + HEADERS_DOWNLOAD_TIMEOUT_BASE + HEADERS_DOWNLOAD_TIMEOUT_PER_HEADER * (GetAdjustedTime() - pindexBestHeader->GetBlockTime())/(GetEffectivePowTargetSpacing(pindexBestHeader ? pindexBestHeader->nHeight : 0, consensusParams));
@@ -3880,6 +3960,17 @@ bool PeerLogicValidation::SendMessages(CNode* pto, std::atomic<bool>& interruptM
                 LogPrint(BCLog::NET, "initial getheaders (%d) to peer=%d (startheight:%d)\n", pindexStart->nHeight, pto->GetId(), pto->nStartingHeight);
                 RecordHeadersRequest(pto->GetId(), pindexStart);
                 connman->PushMessage(pto, msgMaker.Make(NetMsgType::GETHEADERS, chainActive.GetLocator(pindexStart), uint256()));
+            }
+        }
+
+        if (!state.deferredHeader.IsNull() && !fImporting && !fReindex) {
+            const uint256 stop = state.deferredHeader;
+            if (mapBlockIndex.count(stop) || mapBlocksInFlight.count(stop)) {
+                state.deferredHeader.SetNull();
+            } else if (!HistoricalHeaderSync() || !HeaderRequestPending()) {
+                state.deferredHeader.SetNull();
+                if (HistoricalHeaderSync()) TrackHeaderRequest(pto->GetId());
+                connman->PushMessage(pto, msgMaker.Make(NetMsgType::GETHEADERS, chainActive.GetLocator(pindexBestHeader), stop));
             }
         }
 

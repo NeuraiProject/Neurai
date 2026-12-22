@@ -2,14 +2,14 @@ PACKAGE=native_qt
 
 # Same source as qt.mk — only qtbase + qttools are needed.
 # qttranslations is not required for the host-tools-only build.
-$(package)_version=6.8.3
+$(package)_version=6.8.6
 $(package)_download_path=https://download.qt.io/archive/qt/6.8/$($(package)_version)/submodules
-$(package)_suffix=everywhere-src-$($(package)_version).tar.xz
+$(package)_suffix=everywhere-opensource-src-$($(package)_version).tar.xz
 $(package)_file_name=qtbase-$($(package)_suffix)
-$(package)_sha256_hash=56001b905601bb9023d399f3ba780d7fa940f3e4861e496a7c490331f49e0b80
+$(package)_sha256_hash=6bfa041753e7106174ea0863c39e010f9adda2b49753896b47136fd752e7d893
 
 $(package)_qttools_file_name=qttools-$($(package)_suffix)
-$(package)_qttools_sha256_hash=02a4e219248b94f1333df843d25763f35251c1074cdc4fb5bda67d340f8c8b3a
+$(package)_qttools_sha256_hash=f9d04ce3aada2230073ed914897553895234193f0a2947627ceb2dffd3c2677a
 
 $(package)_extra_sources = $($(package)_qttools_file_name)
 
@@ -36,7 +36,7 @@ define $(package)_extract_cmds
 endef
 
 define $(package)_preprocess_cmds
-  : # intentionally empty — no patches needed for Qt 6.8.3
+  : # intentionally empty — no patches needed for Qt 6.8.6
 endef
 
 # Minimal feature set: only what is required to build the host tools.

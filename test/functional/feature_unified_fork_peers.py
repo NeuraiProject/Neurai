@@ -30,7 +30,7 @@ import time
 from test_framework.messages import MsgVersion
 from test_framework.mininode import NetworkThread, NodeConn, NodeConnCB
 from test_framework.test_framework import NeuraiTestFramework
-from test_framework.util import assert_equal, connect_nodes_bi, p2p_port, sync_blocks, wait_until
+from test_framework.util import assert_equal, connect_nodes, connect_nodes_bi, disconnect_nodes, p2p_port, sync_blocks, wait_until
 
 H = 200
 FAR = 1000000
@@ -56,6 +56,7 @@ class UnifiedForkPeersTest(NeuraiTestFramework):
 
     def run_test(self):
         self.test_before_the_fork()
+        self.test_peer_version_warning()
         self.test_fork_height_drops_old_peers()
         self.test_old_handshake_refused()
         self.test_reconnection_loop()
@@ -86,6 +87,19 @@ class UnifiedForkPeersTest(NeuraiTestFramework):
         assert_equal(node0.getnetworkinfo()["protocolversion"], FORK_VERSION)
         assert_equal(self.nodes[1].getnetworkinfo()["protocolversion"], OLD_1_0_7)
         assert_equal(self.versions(node0), [OLD_1_0_7] * 2 + [UNSCHEDULED] * 2 + [FORK_VERSION] * 2)
+
+    def test_peer_version_warning(self):
+        old = self.nodes[2]
+        warning = "Most outbound peers advertise a newer protocol"
+        connect_nodes(old, 4)
+        assert warning not in old.getnetworkinfo()["warnings"]
+        connect_nodes(old, 5)
+        wait_until(lambda: warning in old.getnetworkinfo()["warnings"],
+                   err_msg="three upgraded outbound peers", timeout=30)
+        disconnect_nodes(old, 5)
+        wait_until(lambda: warning not in old.getnetworkinfo()["warnings"],
+                   err_msg="clear advisory after disconnect", timeout=30)
+        disconnect_nodes(old, 4)
 
     def test_fork_height_drops_old_peers(self):
         node0 = self.nodes[0]

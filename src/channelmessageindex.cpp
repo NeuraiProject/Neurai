@@ -94,12 +94,14 @@ void BuildBlockMessages(const CBlock& block, const CBlockUndo& undo, const CBloc
                         std::vector<ChannelMessage>& out)
 {
     out.clear();
+    const CStrictAuthScriptContext blockContext(GetParams().GetConsensus().IsStrictAuthScriptActive(pindex->nHeight));
     for (size_t i = 1; i < block.vtx.size() && i - 1 < undo.vtxundo.size(); ++i) {
         const CTransaction& tx = *block.vtx[i];
 
         // As in CheckTxAssets: the first input of each asset names its sender
         std::map<std::string, std::string> senders;
         for (const Coin& coin : undo.vtxundo[i - 1].vprevout) {
+            const CStrictAuthScriptContext inputContext(coin.StrictAssetContext());
             CAssetOutputEntry data;
             if (GetAssetData(coin.out.scriptPubKey, data))
                 senders.insert(std::make_pair(data.assetName, EncodeDestination(data.destination)));

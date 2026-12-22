@@ -80,9 +80,10 @@ public:
         return out.IsNull();
     }
 
-    bool IsAsset() const {
-        return out.scriptPubKey.IsAssetScript();
-    }
+    // Interpret existing asset data under its creation rules. Unconfirmed
+    // parents inherit the caller's candidate-block context.
+    bool StrictAssetContext() const;
+    bool IsAsset() const;
 
     size_t DynamicMemoryUsage() const {
         return memusage::DynamicUsage(out.scriptPubKey);

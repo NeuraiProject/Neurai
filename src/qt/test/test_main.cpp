@@ -23,6 +23,7 @@
 #include <QApplication>
 #include <QObject>
 #include <QTest>
+#include <QSettings>
 
 #include <openssl/ssl.h>
 
@@ -56,12 +57,15 @@ extern void noui_connect();
 // This is all you need to run all the tests
 int main(int argc, char *argv[])
 {
-    // Only the silentpayments and positronic suites exercise the current UI.
-    // The legacy tests remain disabled until adapted.
-    const char* selected = getenv("NEURAI_QT_TEST");
-    const bool silentPaymentsOnly = selected && std::string(selected) == "silentpayments";
-    const bool positronicOnly = selected && std::string(selected) == "positronic";
-    if (!silentPaymentsOnly && !positronicOnly) return 0;
+    const QString selected = qEnvironmentVariable("NEURAI_QT_TEST");
+    QStringList suites{"uri", "compat", "rpc"};
+#ifdef ENABLE_WALLET
+    suites << "payments" << "wallet" << "positronic" << "silentpayments";
+#endif
+    if (!selected.isEmpty() && !suites.contains(selected)) {
+        qCritical("Unknown NEURAI_QT_TEST selector");
+        return 1;
+    }
     SetupEnvironment();
     SetupNetworking();
     SelectParams(CBaseChainParams::MAIN);
@@ -89,47 +93,31 @@ int main(int argc, char *argv[])
 
     QApplication app(qt_argc, const_cast<char **>(&qt_argv));
     app.setApplicationName("Neurai-Qt-test");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, QString::fromStdString(pathTemp.string()));
 
     SSL_library_init();
 
-    if (!silentPaymentsOnly && !positronicOnly) {
-    URITests test1;
-    if (QTest::qExec(&test1) != 0)
-    {
-        fInvalid = true;
-    }
+    const auto run = [&](const QString& name, QObject& suite, QStringList cases = {}) {
+        if (!selected.isEmpty() && selected != name) return;
+        cases.prepend("test_neurai-qt");
+        if (QTest::qExec(&suite, cases) != 0) fInvalid = true;
+    };
+    URITests uri;
+    run("uri", uri);
+    CompatTests compat;
+    run("compat", compat);
+    RPCNestedTests rpc;
+    run("rpc", rpc);
 #ifdef ENABLE_WALLET
-    PaymentServerTests test2;
-    if (QTest::qExec(&test2) != 0) {
-        fInvalid = true;
-    }
-#endif
-    RPCNestedTests test3;
-    if (QTest::qExec(&test3) != 0)
-    {
-        fInvalid = true;
-    }
-    CompatTests test4;
-    if (QTest::qExec(&test4) != 0)
-    {
-        fInvalid = true;
-    }
-#ifdef ENABLE_WALLET
-    WalletTests test5;
-    if (QTest::qExec(&test5) != 0) {
-        fInvalid = true;
-    }
-#endif
-    }
-#ifdef ENABLE_WALLET
-    if (positronicOnly) {
-        Q_INIT_RESOURCE(neurai);
-        WalletTests wallet;
-        fInvalid = QTest::qExec(&wallet, QStringList{"test_neurai-qt", "positronicWalletSetup", "qualifierPreflight"}) != 0;
-    } else {
-        SilentPaymentTests test6;
-        if (QTest::qExec(&test6) != 0) fInvalid = true;
-    }
+    Q_INIT_RESOURCE(neurai);
+    PaymentServerTests payments;
+    run("payments", payments);
+    WalletTests wallet;
+    run("wallet", wallet, {"walletTests"});
+    run("positronic", wallet, {"positronicWalletSetup", "qualifierPreflight", "externalReplies"});
+    SilentPaymentTests silent;
+    run("silentpayments", silent);
 #endif
 
     fs::remove_all(pathTemp);

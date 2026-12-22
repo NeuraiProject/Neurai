@@ -771,7 +771,7 @@
             <item>
              <widget class="QLineEdit" name="lineEditVerifierString">
               <property name="placeholderText">
-               <string>Create a verifier string built from Qualifier names e.g (#KYC &amp; #VALID). Leave blank not change this</string>
+               <string>Create a verifier string built from Qualifier names e.g (#KYC &amp; #VALID). Leave blank to keep it unchanged.</string>
               </property>
              </widget>
             </item>

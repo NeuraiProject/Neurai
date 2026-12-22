@@ -1,3 +1,4 @@
 *
 !build-release.sh
+!build-seldon.sh
 !export-binaries.sh

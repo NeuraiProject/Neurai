@@ -19,9 +19,6 @@ if [[ "$OS" == osx ]]; then
     exit 0
 fi
 
-echo "----------------------------------------"
-env
-echo "----------------------------------------"
 
 if [[ ! ${OS} || ! ${GITHUB_WORKSPACE} || ! ${GITHUB_BASE_REF} ]]; then
     echo "Error: Invalid options"
@@ -85,10 +82,13 @@ if [[ ${OS} == "windows" ]]; then
     if [[ -e ${RELEASE_LOCATION} ]]; then
         find ./${DISTNAME} -not -name "*.dbg"  -type f | sort | zip -X@ ./${DISTNAME}-x86_64-w64-mingw32.zip
         mv ./${DISTNAME}-x86_64-*.zip ${RELEASE_LOCATION}/${DISTNAME}-win64.zip
-        cp -rf ${GITHUB_WORKSPACE}/contrib/windeploy ${RELEASE_LOCATION}
-        cd ${RELEASE_LOCATION}/windeploy
-        mkdir unsigned
+        # Only the signing archive should contain signing scripts.
+        signing_dir=$(mktemp -d "$STAGE_DIR/windeploy.XXXXXX")
+        cp -R "$GITHUB_WORKSPACE/contrib/windeploy/." "$signing_dir/"
+        cd "$signing_dir"
+        mkdir -p unsigned
         mv ${GITHUB_WORKSPACE}/${DISTNAME}-win64-setup-unsigned.exe ${RELEASE_LOCATION}
+        cp "${RELEASE_LOCATION}/${DISTNAME}-win64-setup-unsigned.exe" unsigned/
         find . | sort | tar --no-recursion --mode='u+rw,go+r-w,a+X' --owner=0 --group=0 -c -T - | gzip -9n > ${RELEASE_LOCATION}/${DISTNAME}-win64-unsigned.tar.gz
     else
         echo "${RELEASE_LOCATION} doesn't exist"
@@ -114,7 +114,7 @@ if [[ ${OS} == "windows" ]]; then
         fi
     done
 
-    for rmfile in detach-sig-create.sh win-codesign.cert neurai-cli.exe neurai-qt.exe neuraid.exe; do
+    for rmfile in win-codesign.cert neurai-cli.exe neurai-qt.exe neuraid.exe; do
         if [[ -e ${rmfile} ]]; then
             rm -f ${rmfile}
         fi

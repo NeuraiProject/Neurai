@@ -78,6 +78,8 @@ void PaymentServerTests::paymentServerTests()
     std::vector<unsigned char> data;
     SendCoinsRecipient r;
     QString merchant;
+    // The test CA was valid from 2012 to 2022. Use a fixed clock for these fixtures.
+    const QDateTime fixtureTime = QDateTime::fromSecsSinceEpoch(1451606400);
 
     // Now feed PaymentRequests to server, and observe signals it produces
 
@@ -85,31 +87,31 @@ void PaymentServerTests::paymentServerTests()
     // caCert1 certificate authority:
     data = DecodeBase64(paymentrequest1_cert1_BASE64);
     r = handleRequest(server, data);
-    r.paymentRequest.getMerchant(caStore, merchant);
+    r.paymentRequest.getMerchantAtTime(caStore, merchant, fixtureTime);
     QCOMPARE(merchant, QString("testmerchant.org"));
 
     // Signed, but expired, merchant cert in the request:
     data = DecodeBase64(paymentrequest2_cert1_BASE64);
     r = handleRequest(server, data);
-    r.paymentRequest.getMerchant(caStore, merchant);
+    r.paymentRequest.getMerchantAtTime(caStore, merchant, fixtureTime);
     QCOMPARE(merchant, QString(""));
 
     // 10-long certificate chain, all intermediates valid:
     data = DecodeBase64(paymentrequest3_cert1_BASE64);
     r = handleRequest(server, data);
-    r.paymentRequest.getMerchant(caStore, merchant);
+    r.paymentRequest.getMerchantAtTime(caStore, merchant, fixtureTime);
     QCOMPARE(merchant, QString("testmerchant8.org"));
 
     // Long certificate chain, with an expired certificate in the middle:
     data = DecodeBase64(paymentrequest4_cert1_BASE64);
     r = handleRequest(server, data);
-    r.paymentRequest.getMerchant(caStore, merchant);
+    r.paymentRequest.getMerchantAtTime(caStore, merchant, fixtureTime);
     QCOMPARE(merchant, QString(""));
 
     // Validly signed, but by a CA not in our root CA list:
     data = DecodeBase64(paymentrequest5_cert1_BASE64);
     r = handleRequest(server, data);
-    r.paymentRequest.getMerchant(caStore, merchant);
+    r.paymentRequest.getMerchantAtTime(caStore, merchant, fixtureTime);
     QCOMPARE(merchant, QString(""));
 
     // Try again with no root CA's, verifiedMerchant should be empty:
@@ -117,7 +119,7 @@ void PaymentServerTests::paymentServerTests()
     PaymentServer::LoadRootCAs(caStore);
     data = DecodeBase64(paymentrequest1_cert1_BASE64);
     r = handleRequest(server, data);
-    r.paymentRequest.getMerchant(caStore, merchant);
+    r.paymentRequest.getMerchantAtTime(caStore, merchant, fixtureTime);
     QCOMPARE(merchant, QString(""));
 
     // Load second root certificate
@@ -190,7 +192,7 @@ void PaymentServerTests::paymentServerTests()
     // compares 50001 <= BIP70_MAX_PAYMENTREQUEST_SIZE == false
     QCOMPARE(PaymentServer::verifySize(tempFile.size()), false);
 
-    // Payment request with amount overflow (amount is set to 21000001 XNA):
+    // This historical Bitcoin overflow fixture is within the Neurai money range.
     data = DecodeBase64(paymentrequest5_cert2_BASE64);
     byteArray = QByteArray((const char*)data.data(), data.size());
     r.paymentRequest.parse(byteArray);
@@ -198,11 +200,12 @@ void PaymentServerTests::paymentServerTests()
     QVERIFY(r.paymentRequest.IsInitialized());
     // Extract address and amount from the request
     QList<std::pair<CScript, CAmount> > sendingTos = r.paymentRequest.getPayTo();
-    for (const std::pair<CScript, CAmount>& sendingTo : sendingTos) {
-        CTxDestination dest;
-        if (ExtractDestination(sendingTo.first, dest))
-            QCOMPARE(PaymentServer::verifyAmount(sendingTo.second), false);
-    }
+    QVERIFY(!sendingTos.isEmpty());
+    for (const auto& sendingTo : sendingTos)
+        QVERIFY(PaymentServer::verifyAmount(sendingTo.second));
+    QVERIFY(PaymentServer::verifyAmount(MAX_MONEY));
+    QVERIFY(!PaymentServer::verifyAmount(MAX_MONEY + 1));
+    QVERIFY(!PaymentServer::verifyAmount(-1));
 
     delete server;
 }

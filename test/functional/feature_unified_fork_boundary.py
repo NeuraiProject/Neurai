@@ -206,10 +206,12 @@ class UnifiedForkBoundaryTest(NeuraiTestFramework):
         node = self.node
         self.log.info("B-02: block H-1 rejects a spend that needs OP_CAT")
         self.assert_block_rejected([self.cat_spend], "mandatory-script-verify-flag-failed")
-        self.log.info("B-03: block H-1 with the NIP-028 version flag is rejected")
+        self.log.info("B-03: block H-1 with the NIP-028 version flag is valid, as in 1.0.7")
         tmpl = node.getblocktemplate({"rules": ["segwit"]})
         assert not tmpl["version"] & NIP028_FLAG
-        self.assert_block_rejected([], "bad-version-nip028-early", version=tmpl["version"] | NIP028_FLAG)
+        block = self.build_block([], version=tmpl["version"] | NIP028_FLAG)
+        assert_equal(node.getblocktemplate({"mode": "proposal",
+                                            "data": block.serialize(with_witness=True).hex()}), None)
 
     def test_connecting_h1(self):
         node = self.node
@@ -218,10 +220,12 @@ class UnifiedForkBoundaryTest(NeuraiTestFramework):
         rvn_transfer = node.transfer(ASSET, 1, node.getnewaddress())[0]
         payment = node.sendrawtransaction(self.raw_payment([]))
         assert_equal(sorted(node.getrawmempool()), sorted([signal, rvn_transfer, payment]))
-        self.check_template(flag=False, subsidy=self.subsidy(H - 1))
+        tmpl = self.check_template(flag=False, subsidy=self.subsidy(H - 1))
 
         self.log.info("B-04: connecting H-1 evicts what block H cannot hold")
-        block_h1 = self.build_block(txs=[])
+        # Connect the early signal as well as checking proposal mode. The
+        # subsequent reorg disconnects and reconsiders this exact header.
+        block_h1 = self.build_block(txs=[], version=tmpl["version"] | NIP028_FLAG)
         assert_equal(self.submit(block_h1), None)
         assert_equal(node.getblockcount(), H - 1)
         assert_equal(node.getblockchaininfo()["asset_marker"], "xna")

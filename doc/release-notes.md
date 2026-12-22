@@ -1,21 +1,17 @@
-(note: this is a temporary file, to be added-to by anybody, and moved to
-release-notes at release time)
+# Neurai 0.9.0-Positronic-Beta
 
-Neurai version 2.0.0 is now available from:
+This preview is for testing. Use a separate data directory and test funds.
+Keep your production wallet and backups separate. The beta uses its own
+version series and does not schedule a mainnet or public Seldon activation.
 
-  <https://github.com/NeuraiProject/Neurai/releases>
-
-<!-- TODO: release date (not scheduled yet). The tag will be `2.0.0`
-(existing tags have no "v" prefix, e.g. 1.0.7). -->
-
-This is a new major version release. It brings the rule set developed on the
+This build includes the rule set developed on the
 `DePIN-Test` branch: AuthScript with post-quantum (ML-DSA-44) signatures,
 covenant and introspection opcodes, zero-knowledge proof verification, DePIN
 assets and messaging, silent payments and Seldon v1 privacy pool support.
 
 **Positronic has no mainnet activation height in this release.** The single
 constant `POSITRONIC_HEIGHT` in [chainparams.cpp](../src/chainparams.cpp)
-controls all 20 rule groups in the Seldon build. It defaults to `Consensus::NO_ACTIVATION_HEIGHT`
+controls all 21 rule groups in the Seldon build. It defaults to `Consensus::NO_ACTIVATION_HEIGHT`
 (`INT_MAX`). Once scheduled, block H is the first block enforcing the rules.
 With the tip at H−1, mining and mempool admission already target H. See
 [Consensus](#consensus).
@@ -219,6 +215,19 @@ and macOS minimums come from Qt 6.8, which the wallet GUI is built with
 ([Qt 6.8 supported platforms](https://doc.qt.io/qt-6.8/supported-platforms.html));
 earlier Windows releases (Vista, 7, 8) and macOS releases are not supported.
 
+The GitHub Actions beta is built on Ubuntu 24.04. The separate Linux Docker recipe targets Ubuntu 22.04.
+CI binaries are for testing and may require a newer system. Windows packages
+include the daemon, CLI and an optional GUI installer. The standalone
+transaction editor is omitted on Windows pending a linker fix.
+
+Choose the macOS build for your CPU (arm64 or x86_64). The app bundles lack
+Developer ID signing and Apple notarization. Verify the source and checksum
+before opening a download. If macOS blocks a verified app, use Open Anyway
+in System Settings under Privacy & Security after attempting to open it.
+
+Use the wallet option `-externalqueries=0` to disable both the CoinGecko price
+lookup and the GitHub version check.
+
 Neurai should also work on most other Unix-like systems but is not
 frequently tested on them.
 
@@ -248,7 +257,7 @@ height revalidates the mempool.
   rule. `-announceversion=<n>` makes a regtest node announce an older protocol
   version, to play a node that has not upgraded.
 - **Below the strict AuthScript height scripts are read as 1.0.7 reads
-  them**, so that 2.0 and 1.0.7 accept the same blocks until mainnet
+  them**, so that this beta and 1.0.7 accept the same blocks until mainnet
   activates the fork. An asset part after any 25 bytes belongs to the holder
   in bytes 3 to 22, an asset data push of any length names a destination in
   its bytes 2 to 21 (the burn of an issuance can be one), and neither the
@@ -260,7 +269,7 @@ height revalidates the mempool.
 - **Version 3 transactions read and sign as in 1.0.7** unless they announce
   reference inputs with flag `0x02` of the extended serialization, which
   1.0.7 cannot read and which is only valid from the reference inputs height.
-  A version 3 transaction mined by 1.0.7 used to be unreadable for 2.0. Below
+  A version 3 transaction mined by 1.0.7 used to be unreadable for earlier Positronic builds. Below
   that height version 3 is valid but not relayed, as in 1.0.7, and a
   reorganization below it removes transactions with reference inputs.
   Under standard policy the node also drops version 3 transactions without
@@ -301,7 +310,7 @@ height revalidates the mempool.
 | [Qualifier and subqualifier rules](#qualifiers-at-the-positronic-upgrade) | — | not scheduled | 10 | 0, `-qualifierremoveexactheight` |
 | No-RBF sequence rule: every non-coinbase input uses sequence `0xffffffff`, `0xfffffffe` or, in a version 2 or 3 transaction, a BIP 68 relative lock; a value that only signals BIP 125 replaceability makes the transaction invalid (`bad-txns-rbf-sequence`). See [No-RBF sequence rule](#no-rbf-sequence-rule) | — | not scheduled | 10 | 0, `-rbfbanheight` |
 | Consensus cleanup covering block times, legacy signature operations and 64-byte transactions | BIP-54 adaptation | not scheduled | 100,000 | 0, `-consensuscleanupheight` |
-| Block time 60 s → 30 s, subsidy halved with the halving interval doubled to 28,800 blocks (from the 3,000 XNA tranche on, half the reward of the tranche below: 1,000, 500, 250 and 125 XNA), 120-block reorganization limit, block version bit `0x40000000` required from the activation height and refused below it | NIP-028 | not scheduled | 10 | not scheduled, `-blocktimereductionheight` |
+| Block time 60 s → 30 s, subsidy halved with the halving interval doubled to 28,800 blocks (from the 3,000 XNA tranche on, half the reward of the tranche below: 1,000, 500, 250 and 125 XNA), 120-block reorganization limit, block version bit `0x40000000` required from the activation height and permitted below it | NIP-028 | not scheduled | 10 | not scheduled, `-blocktimereductionheight` |
 
 <!-- TODO: confirm the NIP numbers. No NIP is given in doc/ for AuthScript,
 the strict families, the first opcode set, the strict OP_XNA_ASSET rule, the
@@ -869,14 +878,14 @@ Build system
 ------------
 
 - C++20 is required (was C++17): GCC 12 or later, or Clang 14 or later.
-- The GUI uses Qt 6 (6.8.3 in depends) instead of Qt 5 (5.12.11 in 1.0.7),
-  with Wayland support on Linux.
+- The GUI uses Qt 6.8.6 in `depends`, with Wayland support on Linux.
 - liboqs 0.16.0 is required, with ML-DSA and ML-KEM-768; `configure` fails
   without it. The depends system builds it. The node checks both algorithms
   against known-answer vectors at startup.
 - Boost 1.81 or later is required.
-- Ubuntu 24.04 is the minimum for native builds; 22.04 is no longer
-  supported (build with Docker there). See [build-ubuntu.md](build-ubuntu.md)
+- Native builds using Ubuntu packages target 24.04 or later. The Linux
+  release builder uses Ubuntu 22.04 and builds its own dependencies.
+  See [build-ubuntu.md](build-ubuntu.md)
   and [build-docker.md](build-docker.md).
 - The pinned NIP-018 `mcl` backend only supports x86-64 and ARM64, so 32-bit
   ARM is no longer supported. 32-bit Windows is not supported (Qt 6). See
@@ -890,7 +899,7 @@ Build system
   `linux-disable-wallet`, `osx` `x86_64` and `osx` `arm64`. See
   [release-process.md](release-process.md).
 - New `--with-build-tag=TAG` appends a tag to the user agent, for example
-  `/Neurai:2.0.0(20261014-28d3403)/`.
+  `/Neurai:0.9.0(20261014-28d3403)/`.
 - New bundled code: the `mcl` pairing library (pinned, private namespaces),
   libsodium's ref10 Ed25519 backend, the Fiat Cryptography P-256 field and
   scalar arithmetic and BLAKE3. They are listed in [dependencies.md](dependencies.md).

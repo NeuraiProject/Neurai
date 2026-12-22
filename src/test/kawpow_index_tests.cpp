@@ -547,11 +547,26 @@ BOOST_AUTO_TEST_CASE(runtime_recovery_disconnects_invalid_active_chain)
     BOOST_CHECK(Index(bad.GetHash())->nStatus & BLOCK_FAILED_VALID);
 }
 
-BOOST_AUTO_TEST_CASE(runtime_allocation_error_leaves_known_header_retryable)
+BOOST_AUTO_TEST_CASE(verified_header_survives_epoch_eviction)
 {
     const auto block = Block();
     CValidationState state;
     BOOST_REQUIRE(ProcessNewBlockHeaders({block.GetBlockHeader()}, state, GetParams(), nullptr));
+    EvictEpochZero();
+    const auto before = GetFullKawpowCheckCount();
+    FailContextAllocation fail;
+    BOOST_REQUIRE(ProcessNewBlock(GetParams(), std::make_shared<const CBlock>(block), true, nullptr));
+    BOOST_CHECK_EQUAL(GetFullKawpowCheckCount(), before);
+    BOOST_CHECK_EQUAL(chainActive.Height(), 1);
+}
+
+BOOST_AUTO_TEST_CASE(runtime_allocation_error_leaves_known_header_retryable)
+{
+    const auto block = Block();
+    CValidationState state;
+    // A trusted anchor admits the header without any reusable full check.
+    const std::vector<uint8_t> anchored{1};
+    BOOST_REQUIRE(ProcessNewBlockHeaders({block.GetBlockHeader()}, state, GetParams(), nullptr, nullptr, &anchored));
     EvictEpochZero();
     bool accepted;
     {

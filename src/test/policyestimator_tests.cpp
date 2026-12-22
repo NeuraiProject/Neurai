@@ -4,7 +4,10 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include "clientversion.h"
+#include "streams.h"
 #include "policy/policy.h"
+#include <cstdio>
 #include "policy/fees.h"
 #include "txmempool.h"
 #include "uint256.h"
@@ -15,6 +18,21 @@
 #include <boost/test/unit_test.hpp>
 
 BOOST_FIXTURE_TEST_SUITE(policyestimator_tests, BasicTestingSetup)
+
+    BOOST_AUTO_TEST_CASE(fee_file_roundtrip)
+    {
+        CAutoFile file(std::tmpfile(), SER_DISK, CLIENT_VERSION);
+        BOOST_REQUIRE(file.Get());
+        CBlockPolicyEstimator original, restored;
+        BOOST_REQUIRE(original.Write(file));
+        std::rewind(file.Get());
+        int required, writer;
+        file >> required >> writer;
+        BOOST_CHECK_EQUAL(required, 149900);
+        BOOST_CHECK_GE(writer, required);
+        std::rewind(file.Get());
+        BOOST_REQUIRE(restored.Read(file));
+    }
 
     BOOST_AUTO_TEST_CASE(block_policy_estimates_test)
     {

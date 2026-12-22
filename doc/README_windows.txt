@@ -18,6 +18,6 @@ However, it downloads and stores the entire history of Neurai transactions;
 depending on the speed of your computer and network connection, the synchronization
 process can take anywhere from a few hours to a day or more.
 
-See the neurai wiki at:
-  https://neurai.wiki/wiki/Neurai_Wiki
+See the Neurai documentation at
+  https://github.com/NeuraiProject/Neurai/tree/main/doc
 for more help and information.

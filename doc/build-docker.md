@@ -6,7 +6,7 @@ Overview
 ---------------------
 - Install a recent Docker Engine (24.x or newer recommended).
 - These two images do **not** build your local checkout: each Dockerfile runs
-  `git clone` of the `DePIN-Test` branch of the public repository and builds
+  `git clone` of the `positronic-upgrade-v1` branch of the public repository and builds
   it. Run `docker build` from the
   repository root only so the Dockerfile path resolves.
 - The Dockerfiles live under `doc/docker/`. This guide covers Linux

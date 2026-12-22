@@ -148,19 +148,19 @@ class UnifiedForkTest(NeuraiTestFramework):
             self.assert_start_raises_init_error(1, ["-forkheight=%s" % value], "Invalid -forkheight")
             self.assert_start_raises_init_error(1, ["-qualifierremoveexactheight=%s" % value],
                                                 "Invalid -qualifierremoveexactheight")
-        self.start_node(1, ["-forkheight=2147483647"])
+        self.start_node(1, ["-assetindex", "-forkheight=2147483647"])
         disabled = self.nodes[1].getblockchaininfo()["positronic"]
         assert disabled["unified"] and disabled["activation_height"] is None
         assert_equal(set(disabled["heights"].values()), {None})
         assert not disabled["active_at_tip"] and not disabled["active_for_next_block"]
         assert_equal(self.nodes[1].getnetworkinfo()["protocolversion"], 70031)
         for value, expected in ((0, 0), (7, 7), (2147483647, None)):
-            self.restart_node(1, ["-forkheight=600", "-qualifierremoveexactheight=%d" % value])
+            self.restart_node(1, ["-assetindex", "-forkheight=600", "-qualifierremoveexactheight=%d" % value])
             split = self.nodes[1].getblockchaininfo()["positronic"]
             assert not split["unified"]
             assert_equal(split["heights"].pop("qualifier_remove_exact"), expected)
             assert_equal(set(split["heights"].values()), {600})
-        self.restart_node(1, ["-forkheight=600", "-zkpublictreeheight=7"])
+        self.restart_node(1, ["-assetindex", "-forkheight=600", "-zkpublictreeheight=7"])
         info = self.nodes[1].getblockchaininfo()
         assert_equal(info["zk_portable_tree"]["activation_height"], 600)
         assert_equal(info["zk_public_tree"]["activation_height"], 7)

@@ -136,6 +136,7 @@ BOOST_AUTO_TEST_CASE(valid_batch_is_verified_outside_main_and_accepted)
     BOOST_REQUIRE(ProcessHeadersWithParallelPoW(headers, state, GetParams(), &last, nullptr));
     BOOST_REQUIRE(last);
     BOOST_CHECK_EQUAL(last->nHeight, 65);
+    BOOST_CHECK(last->fKawpowVerified);
     BOOST_CHECK(last->GetBlockHash() == headers.back().GetHash());
     BOOST_CHECK_EQUAL(GetFullKawpowCheckCount() - before, headers.size());
     BOOST_CHECK_EQUAL(constructions, 1);

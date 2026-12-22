@@ -49,10 +49,26 @@ if sys.argv[1] == "build":
         sys.exit(17)
 ''')
         docker.chmod(0o755)
+        # Real local refs, no network and no Docker daemon.
+        self.repo = self.root / "source repo"
+        self.repo.mkdir()
+        def git(*args):
+            return subprocess.check_output(
+                ["git", "-c", "user.name=Build Test", "-c", "user.email=build@example.invalid",
+                 "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
+                cwd=self.repo, text=True).strip()
+        git("init", "-q", "-b", "positronic-upgrade-v1")
+        git("commit", "-q", "--allow-empty", "-m", "Build test")
+        git("tag", "-a", "v2.0.0", "-m", "Annotated")
+        git("tag", "lightweight")
+        git("tag", "ambiguous")
+        git("branch", "ambiguous")
+        self.commit = git("rev-parse", "HEAD")
         self.environment = dict(
             os.environ,
             PATH=str(tool_dir) + os.pathsep + os.environ["PATH"],
-            SOURCE_COMMIT="a" * 40,
+            REPOSITORY=str(self.repo),
+            SOURCE_COMMIT="",
             JOBS="2",
             IMAGE="neurai-build-test:local",
             NEURAI_TEST_SCRIPT=str(self.script),
@@ -81,8 +97,28 @@ if sys.argv[1] == "build":
             return []
         return [json.loads(line) for line in self.capture.read_text().splitlines()]
 
+    def test_resolves_commit_for_branches_and_tags(self):
+        for ref in ("positronic-upgrade-v1", "v2.0.0", "lightweight"):
+            with self.subTest(ref=ref):
+                self.capture.unlink(missing_ok=True)
+                result = self.run_build("linux", ref)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                build, _ = self.docker_calls()
+                self.assertIn("SOURCE_COMMIT=" + self.commit, build)
+
+    def test_rejects_mismatched_tag(self):
+        result = self.run_build("linux", "v2.0.0", extra_environment={"SOURCE_COMMIT": "a" * 40})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.docker_calls(), [])
+
+    def test_rejects_unknown_or_ambiguous_ref(self):
+        for ref in ("missing", "ambiguous"):
+            result = self.run_build("linux", ref)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(self.docker_calls(), [])
+
     def test_script_edit_during_build_does_not_interrupt_extraction(self):
-        result = self.run_build("linux", "DePIN-Test", "user", mode="edit-script")
+        result = self.run_build("linux", "positronic-upgrade-v1", "user", mode="edit-script")
         self.assertEqual(result.returncode, 0, result.stderr)
         build, run = self.docker_calls()
         self.assertEqual(build[0], "build")
@@ -95,7 +131,7 @@ if sys.argv[1] == "build":
             '--volume "$output_dir:/output" "$image"',
             '--volume "$output_dir:/output" "$image',
         ))
-        result = self.run_build("linux", "DePIN-Test", "user")
+        result = self.run_build("linux", "positronic-upgrade-v1", "user")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.docker_calls(), [])
 
@@ -109,7 +145,7 @@ if sys.argv[1] == "build":
         for arguments, working_directory in (
             (("linux",), self.working_directory),
             (("windows",), self.script.parent),
-            (("macos", "DePIN-Test", "user", "arm64"), self.root),
+            (("macos", "positronic-upgrade-v1", "user", "arm64"), self.root),
         ):
             with self.subTest(arguments=arguments):
                 self.capture.unlink(missing_ok=True)
@@ -127,7 +163,7 @@ if sys.argv[1] == "build":
     def test_no_cache_is_only_forwarded_to_build(self):
         for arguments in (
             ("linux", "--no-cache"),
-            ("--no-cache", "macos", "DePIN-Test", "user", "arm64"),
+            ("--no-cache", "macos", "positronic-upgrade-v1", "user", "arm64"),
         ):
             with self.subTest(arguments=arguments):
                 self.capture.unlink(missing_ok=True)

@@ -45,7 +45,6 @@ class QToolButton;
 class QProgressBar;
 class QProgressDialog;
 class QNetworkAccessManager;
-class QNetworkRequest;
 QT_END_NAMESPACE
 
 /**
@@ -165,10 +164,7 @@ private:
     QComboBox *comboXnaUnit = nullptr;
     QTimer *pricingTimer = nullptr;
     QNetworkAccessManager* networkManager = nullptr;
-    QNetworkRequest* request = nullptr;
     QLabel *labelVersionUpdate = nullptr;
-    QNetworkAccessManager* networkVersionManager = nullptr;
-    QNetworkRequest* versionRequest = nullptr;
 
     QLabel *labelToolbar = nullptr;
     QToolBar *m_toolbar = nullptr;

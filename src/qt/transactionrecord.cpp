@@ -39,6 +39,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const CWallet *
     CAmount nDebit = wtx.GetDebit(ISMINE_ALL);
     CAmount nNet = nCredit - nDebit;
     uint256 hash = wtx.GetHash();
+    const CStrictAuthScriptContext outputContext(wtx.StrictAssetContext());
     std::map<std::string, std::string> mapValue = wtx.mapValue;
 
     
@@ -315,6 +316,7 @@ bool TransactionRecord::isSwapTransaction(const CWallet *wallet, const CWalletTx
     if(!AreAssetsDeployed()) return false;
 
     bool isSwap = false;
+    const CStrictAuthScriptContext outputContext(wtx.StrictAssetContext());
     std::map<std::string, std::string> mapValue = wtx.mapValue;
     for(size_t i=0; i < wtx.tx->vin.size(); i++)
     {

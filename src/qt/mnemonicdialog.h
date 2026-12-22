@@ -39,6 +39,9 @@ public:
     explicit MnemonicDialog(QWidget *parent = nullptr);
     ~MnemonicDialog();
 
+    static QString normalizedWords(const QString& text);
+    static void showRecoveryInformation(QWidget* parent, const QString& text, int timeoutMs = 5 * 60 * 1000);
+
 private Q_SLOTS:
     /** Starts two seconds of extra randomness collection; the words follow. */
     void generateWords();

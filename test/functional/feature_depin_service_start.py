@@ -46,6 +46,10 @@ class DepinServiceStartTest(NeuraiTestFramework):
             node_stderr.seek(0)
             console = node_stderr.read().decode('utf-8')
         assert NOT_RUNNING in console and part in console, console
+        if '-assetindex' in extra_args:
+            # This datadir was created without the index. Starting with the
+            # switch alone must warn and keep the original setting.
+            assert 'stored asset index' in console and '-reindex' in console, console
 
     def run_test(self):
         node = self.nodes[0]
@@ -65,7 +69,7 @@ class DepinServiceStartTest(NeuraiTestFramework):
                                         "Invalid DePIN freshness limits")
 
         self.log.info("Without -depinmsg nothing is reported")
-        self.restart_node(0, ['-assetindex'])
+        self.start_node(0, [])
         assert NOT_RUNNING not in node.getnetworkinfo()['warnings']
         assert_raises_rpc_error(-1, "is not enabled", node.depinsendmsg, "&TOKEN", "hello", node.getnewaddress())
 

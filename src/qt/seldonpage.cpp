@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #ifdef ENABLE_SELDON
+#include <chainparams.h>
 #include "seldonpage.h"
 
 #include "clientmodel.h"
@@ -261,7 +262,9 @@ SeldonPage::SeldonPage(WalletModel& wallet, ClientModel& client) : wallet(wallet
     history->addWidget(receipts);
     tabs->addTab(activity, tr("Receipts"));
     layout->addWidget(tabs, 1);
-    layout->addWidget(paragraph(tr("Experimental Seldon v1  •  Use test funds only. Deposits, public payouts and fees are visible on chain.")));
+    layout->addWidget(paragraph(GetParams().NetworkIDString() == CBaseChainParams::MAIN
+        ? tr("Experimental Seldon v1. Deposits, public payouts and fees are visible on chain.")
+        : tr("Experimental Seldon v1  •  Use test funds only. Deposits, public payouts and fees are visible on chain.")));
 
     expiry = new QTimer(this);
     expiry->setSingleShot(true);
