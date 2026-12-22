@@ -217,12 +217,13 @@ define $(package)_extract_cmds
   tar --no-same-owner --strip-components=1 -xf $($(package)_source_dir)/$($(package)_qtwayland_file_name) -C qtwayland
 endef
 
-# No patches are required for Qt 6.8.6.  All issues addressed by the Qt5 patches
-# (qmake mkspecs, Android JNI, lrelease path, lib paths, endian headers, etc.)
-# are either fixed upstream in Qt6 or handled differently by CMake.
+# Qt 6.8.6's XCB backend calls an OpenGL-only method in raster builds.
+ifeq ($(host_os),linux)
+$(package)_patches=qt-6.8.6-xcb-no-opengl.patch
 define $(package)_preprocess_cmds
-  : # intentionally empty
+  patch -d qtbase -p1 < $($(package)_patch_dir)/qt-6.8.6-xcb-no-opengl.patch
 endef
+endif
 
 # depends/hosts/linux.mk sets x86_64_linux_CXX="g++ -m64" — compiler + flag in one
 # variable.  CMake requires CMAKE_CXX_COMPILER to be the bare executable; the

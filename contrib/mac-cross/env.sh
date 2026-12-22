@@ -24,6 +24,11 @@ mac_paths() {
 mac_environment() {
     mac_paths "$1"
     local conf target flavor
+    # setup.sh runs in a child shell. OSXCross still needs the unversioned
+    # LLVM tools when building dependencies, before Actions exports its PATH.
+    if [[ -d /usr/lib/llvm-18/bin ]]; then
+        export PATH="/usr/lib/llvm-18/bin:$PATH"
+    fi
     if [[ ! -x "$OSXCROSS_ROOT/bin/osxcross-conf" ]]; then
         echo "OSXCross is missing: run contrib/mac-cross/setup.sh with MAC_WORKDIR=$MAC_WORKDIR" >&2
         return 1
@@ -44,7 +49,10 @@ mac_environment() {
     BASE_CACHE=${BASE_CACHE:-"$MAC_WORKDIR/cache/depends"}
     MAC_CONSENSUS_LIBS=${MAC_CONSENSUS_LIBS:-yes}
     # ld64.lld does not support the relocatable -r link used by libtool.
-    if [[ "$flavor" == llvm ]]; then MAC_CONSENSUS_LIBS=no; fi
+    if [[ "$flavor" == llvm ]]; then
+        MAC_CONSENSUS_LIBS=no
+        command -v llvm-ar >/dev/null || { echo "OSXCross requires llvm-ar on PATH" >&2; return 1; }
+    fi
     export PATH="$OSXCROSS_ROOT/bin:$PATH"
     export MACOSX_DEPLOYMENT_TARGET="$OSX_MIN_VERSION"
     export MAC_HOST OSX_SDK OSX_SDK_VERSION MAC_DEPENDS_PREFIX MAC_CONSENSUS_LIBS
