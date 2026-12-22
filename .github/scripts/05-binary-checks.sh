@@ -6,9 +6,6 @@ set -euo pipefail
 OS=${1:-}
 GITHUB_WORKSPACE=${2:-}
 
-# "all" is too much log information. This will increase from verbosity from error"
-#export BOOST_TEST_LOG_LEVEL=all
-
 if [[ ${OS} == "windows" ]]; then
     echo "----------------------------------------"
     echo "Checking binary security for ${OS}"
@@ -40,7 +37,8 @@ elif [[ ${OS} == "linux" || ${OS} == "linux-disable-wallet" ]]; then
     # test_neurai plus the util, secp256k1 and univalue checks. VERBOSE=1
     # prints the log of whatever fails. (test_neurai used to run a second time
     # here as "functional tests": it is the same unit test binary.)
-    make check VERBOSE=1
+    # Keep Boost's file:line errors readable by report-build-errors.sh.
+    BOOST_TEST_COLOR_OUTPUT=no make check VERBOSE=1
 elif [[ ${OS} == "arm32v7" || ${OS} == "arm32v7-disable-wallet" || ${OS} == "aarch64" || ${OS} == "aarch64-disable-wallet" ]]; then
     echo "----------------------------------------"
     echo "No binary checks available for ${OS}"

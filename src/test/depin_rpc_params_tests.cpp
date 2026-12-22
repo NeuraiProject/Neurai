@@ -16,6 +16,10 @@
 // Protocol 5 converts one complete request object. Field types and defaults
 // are checked by its common parser; numeric strings are deliberately rejected.
 
+#ifdef HAVE_CONFIG_H
+#include "config/neurai-config.h"
+#endif
+
 // amount.h first: assets/assetdb.h declares CAmount parameters without
 // including it, so it only compiles when the includer got there first.
 #include "amount.h"
@@ -312,8 +316,9 @@ BOOST_AUTO_TEST_CASE(legacy_cli_arguments_and_signers_are_rejected)
 {
     BOOST_CHECK_THROW(RPCConvertValues("depinclearmsg",{"&TEST","address","nonce","sig","all"}),std::exception);
     BOOST_CHECK(!tableRPC["depinsignchallenge"]);BOOST_CHECK(!tableRPC["depinsignrequest"]);BOOST_CHECK(!tableRPC["depinsignreadseq"]);
-    BOOST_REQUIRE(tableRPC["depinsignrpc"]);
+    // The CLI can send requests to a wallet-enabled node in either build.
     const auto p=RPCConvertValues("depinsignrpc",{"depinclearmsg","{\"protocol\":5}"});
+    BOOST_REQUIRE_EQUAL(p.size(), 2U);
     BOOST_CHECK(p[0].isStr());BOOST_CHECK(p[1].isObject());
 }
 BOOST_AUTO_TEST_CASE(clearmsg_rejects_noninteger_hours_without_consuming_nonce)
@@ -334,7 +339,15 @@ BOOST_AUTO_TEST_CASE(argnames_match_v5_objects_and_local_wallet_helpers)
         BOOST_REQUIRE(tableRPC[method]);const auto& names=tableRPC[method]->argNames;
         BOOST_REQUIRE_EQUAL(names.size(),1U);BOOST_CHECK_EQUAL(names[0],"request");
     }
-    const auto& signer=tableRPC["depinsignrpc"]->argNames;BOOST_REQUIRE_EQUAL(signer.size(),2U);BOOST_CHECK_EQUAL(signer[0],"method");BOOST_CHECK_EQUAL(signer[1],"request");
+    const auto* signer = tableRPC["depinsignrpc"];
+#ifdef ENABLE_WALLET
+    BOOST_REQUIRE(signer);
+    BOOST_REQUIRE_EQUAL(signer->argNames.size(), 2U);
+    BOOST_CHECK_EQUAL(signer->argNames[0], "method");
+    BOOST_CHECK_EQUAL(signer->argNames[1], "request");
+#else
+    BOOST_CHECK(!signer);
+#endif
 }
 BOOST_AUTO_TEST_CASE(named_invocation_reaches_authenticated_read)
 {
