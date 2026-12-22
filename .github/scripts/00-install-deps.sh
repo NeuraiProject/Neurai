@@ -29,8 +29,7 @@ if [[ ${OS} == "windows" ]]; then
     build-essential \
     cmake \
     curl \
-    mingw-w64 \
-    mingw-w64-x86-64-dev \
+    g++-mingw-w64-x86-64-posix \
     git \
     libcurl4-openssl-dev \
     libssl-dev \
@@ -44,7 +43,8 @@ if [[ ${OS} == "windows" ]]; then
     zip \
     bison
 
-    update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix 
+    update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+    update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
 
 
 elif [[ ${OS} == "osx" ]]; then

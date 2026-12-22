@@ -75,6 +75,8 @@ define $(package)_config_cmds
     -DQT_FEATURE_system_harfbuzz=OFF
 endef
 
+# Qt Tools probes WrapLibClang before it checks FEATURE_clang. Skip this
+# optional parser to avoid importing partially installed system LLVM targets.
 # Build order:
 #   1. Build + locally install qtbase  → qt_install (provides CMake config for qttools)
 #   2. Configure + build qttools       (needs lrelease/lupdate)
@@ -91,6 +93,7 @@ define $(package)_build_cmds
     -DQT_BUILD_EXAMPLES=OFF \
     -DQT_BUILD_TESTS=OFF \
     -DFEATURE_assistant=OFF \
+    -DCMAKE_DISABLE_FIND_PACKAGE_WrapLibClang=ON \
     -DFEATURE_clang=OFF \
     -DFEATURE_clangcpp=OFF \
     -DFEATURE_designer=OFF \

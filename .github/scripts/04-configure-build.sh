@@ -13,7 +13,7 @@ fi
 BUILD_TAG_OPT=${NEURAI_BUILD_TAG:+--with-build-tag=${NEURAI_BUILD_TAG}}
 
 if [[ ${OS} == "windows" ]]; then
-    CONFIG_SITE=${GITHUB_WORKSPACE}/depends/x86_64-w64-mingw32/share/config.site ./configure --prefix=/ --disable-ccache --disable-maintainer-mode --disable-dependency-tracking --enable-reduce-exports --disable-bench --disable-tests --disable-gui-tests --enable-shared=no CFLAGS="-O2 -g" CXXFLAGS="-O2 -g" ${BUILD_TAG_OPT}
+    CONFIG_SITE=${GITHUB_WORKSPACE}/depends/x86_64-w64-mingw32/share/config.site ./configure --prefix=/ --disable-ccache --disable-maintainer-mode --disable-dependency-tracking --enable-reduce-exports --disable-bench --disable-tests --disable-gui-tests --enable-shared=no CFLAGS="-O2 -g0" CXXFLAGS="-O2 -g0" ${BUILD_TAG_OPT}
 elif [[ ${OS} == "osx" ]]; then
     set -euo pipefail
     source "${GITHUB_WORKSPACE}/contrib/mac-cross/env.sh"
@@ -32,7 +32,7 @@ elif [[ ${OS} == "linux" || ${OS} == "linux-disable-wallet" ]]; then
         gui_tests=--disable-gui-tests
         EXTRA_OPTS="--disable-wallet"
     fi
-    CONFIG_SITE=${GITHUB_WORKSPACE}/depends/x86_64-linux-gnu/share/config.site ./configure --prefix=/ --disable-ccache --disable-maintainer-mode --disable-dependency-tracking --enable-glibc-back-compat --enable-reduce-exports --disable-bench "$gui_tests" CFLAGS="-O2 -g" CXXFLAGS="-O2 -g" LDFLAGS="-static-libstdc++" ${EXTRA_OPTS} ${BUILD_TAG_OPT}
+    CONFIG_SITE=${GITHUB_WORKSPACE}/depends/x86_64-linux-gnu/share/config.site ./configure --prefix=/ --disable-ccache --disable-maintainer-mode --disable-dependency-tracking --enable-glibc-back-compat --enable-reduce-exports --disable-bench --with-tx "$gui_tests" CFLAGS="-O2 -g0" CXXFLAGS="-O2 -g0" LDFLAGS="-static-libstdc++" ${EXTRA_OPTS} ${BUILD_TAG_OPT}
 elif [[ ${OS} == "arm32v7" || ${OS} == "arm32v7-disable-wallet" ]]; then
     if [[ ${OS} == "arm32v7-disable-wallet" ]]; then
         EXTRA_OPTS="--disable-wallet"

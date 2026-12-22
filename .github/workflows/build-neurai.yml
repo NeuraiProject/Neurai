@@ -133,7 +133,8 @@ jobs:
           windows) rustup target add --toolchain 1.97.0 x86_64-pc-windows-gnu ;;
           osx) rustup target add --toolchain 1.97.0 x86_64-apple-darwin aarch64-apple-darwin ;;
         esac
-        archive=$(doc/docker/create-bin/build-seldon.sh "${{ matrix.OS }}")
+        bash "$SCRIPTS/report-build-errors.sh" doc/docker/create-bin/build-seldon.sh "${{ matrix.OS }}" | tee "$RUNNER_TEMP/seldon.log"
+        archive=$(tail -1 "$RUNNER_TEMP/seldon.log")
         sha256sum "$archive"
         echo "SELDON_ARCHIVE=$archive" >> "$GITHUB_ENV"
 
@@ -164,8 +165,8 @@ jobs:
       run: |
         python3 -m pip install --only-binary=:all: pyzmq==26.4.0
         NEURAI_GUI_BINARY=src/qt/neurai-qt NEURAI_CLI_BINARY=src/neurai-cli \
-          python3 -B -m unittest discover -s doc/docker/create-bin/tests
-        NEURAI_REQUIRE_SELDON=1 python3 -B test/functional/test_runner.py --jobs=3
+          bash "$SCRIPTS/report-build-errors.sh" python3 -B -m unittest discover -s doc/docker/create-bin/tests
+        NEURAI_REQUIRE_SELDON=1 bash "$SCRIPTS/report-build-errors.sh" python3 -B test/functional/test_runner.py --jobs=3
 
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Package Up the Build
