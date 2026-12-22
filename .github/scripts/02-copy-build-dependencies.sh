@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
-OS=${1}
-GITHUB_WORKSPACE=${2}
-GITHUB_REF=${3:-}
+OS=${1:-}
+GITHUB_WORKSPACE=${2:-}
+JOBS=${JOBS:-2}
 
 if [[ ! ${OS} || ! ${GITHUB_WORKSPACE} ]]; then
     echo "Error: Invalid options"
@@ -21,11 +22,16 @@ echo "----------------------------------------"
 echo "Building Dependencies for ${OS}"
 echo "----------------------------------------"
 
+# Catch an unavailable source or a checksum mismatch before compiling Qt.
+build_dependencies() {
+    make "$@" download-one
+    make -j"$JOBS" JOBS="$JOBS" "$@"
+}
+
 cd "$GITHUB_WORKSPACE/depends"
 if [[ ${OS} == "windows" ]]; then
-    make HOST=x86_64-w64-mingw32 -j2
+    build_dependencies HOST=x86_64-w64-mingw32
 elif [[ ${OS} == "osx" ]]; then
-    set -euo pipefail
     source "${GITHUB_WORKSPACE}/contrib/mac-cross/env.sh"
     mac_paths "$GITHUB_WORKSPACE"
     if [[ ! -x "$OSXCROSS_ROOT/bin/osxcross-conf" ]] || \
@@ -33,13 +39,16 @@ elif [[ ${OS} == "osx" ]]; then
         "${GITHUB_WORKSPACE}/contrib/mac-cross/setup.sh"
     fi
     mac_environment "$GITHUB_WORKSPACE"
-    make -j"$JOBS" HOST="$MAC_HOST" PREFIX="$MAC_DEPENDS_PREFIX" \
+    build_dependencies HOST="$MAC_HOST" PREFIX="$MAC_DEPENDS_PREFIX" \
       OSXCROSS_ROOT="$OSXCROSS_ROOT" OSX_SDK="$OSX_SDK" \
-      OSX_SDK_VERSION="$OSX_SDK_VERSION" OSX_MIN_VERSION="$OSX_MIN_VERSION" JOBS="$JOBS"
+      OSX_SDK_VERSION="$OSX_SDK_VERSION" OSX_MIN_VERSION="$OSX_MIN_VERSION"
 elif [[ ${OS} == "linux" || ${OS} == "linux-disable-wallet" ]]; then
-    make HOST=x86_64-linux-gnu -j2
+    build_dependencies HOST=x86_64-linux-gnu
 elif [[ ${OS} == "arm32v7" || ${OS} == "arm32v7-disable-wallet" ]]; then
-    make HOST=arm-linux-gnueabihf -j2
+    build_dependencies HOST=arm-linux-gnueabihf
 elif [[ ${OS} == "aarch64" || ${OS} == "aarch64-disable-wallet" ]]; then
-    make HOST=aarch64-linux-gnu -j2
+    build_dependencies HOST=aarch64-linux-gnu
+else
+    echo "Unknown target: $OS" >&2
+    exit 2
 fi
