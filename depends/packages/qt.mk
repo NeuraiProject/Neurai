@@ -153,6 +153,10 @@ $(package)_config_opts += -DQT_FEATURE_undoview=OFF
 $(package)_config_opts += -DQT_FEATURE_xml=OFF
 
 # --- Linux: XCB platform, system freetype/fontconfig, D-Bus runtime ---
+# Qt can find optional host libraries through CMake even with an isolated
+# PKG_CONFIG_LIBDIR. The static Qt .pc files above do not link those libraries.
+$(package)_config_opts_linux += -DFEATURE_zstd=OFF -DFEATURE_brotli=OFF
+$(package)_config_opts_linux += -DFEATURE_system_doubleconversion=OFF -DFEATURE_system_libb2=OFF
 $(package)_config_opts_linux += -DQT_FEATURE_xcb=ON
 $(package)_config_opts_linux += -DQT_FEATURE_xcb_xlib=OFF
 $(package)_config_opts_linux += -DQT_FEATURE_xlib=OFF

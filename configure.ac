@@ -831,7 +831,7 @@ fi
 NEURAI_QT_INIT
 
 dnl sets $neurai_enable_qt, $neurai_enable_qt_test, $neurai_enable_qt_dbus
-NEURAI_QT_CONFIGURE([$use_pkgconfig], [qt6])
+NEURAI_QT_CONFIGURE([6.0.0])
 
 if test x$build_neurai_cli$build_neurai_tx$build_neuraid$neurai_enable_qt$use_tests$use_bench = xnononononono; then
     use_boost=no

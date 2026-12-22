@@ -32,7 +32,18 @@ elif [[ ${OS} == "linux" || ${OS} == "linux-disable-wallet" ]]; then
         gui_tests=--disable-gui-tests
         EXTRA_OPTS="--disable-wallet"
     fi
-    CONFIG_SITE=${GITHUB_WORKSPACE}/depends/x86_64-linux-gnu/share/config.site ./configure --prefix=/ --disable-ccache --disable-maintainer-mode --disable-dependency-tracking --enable-glibc-back-compat --enable-reduce-exports --disable-bench --with-tx "$gui_tests" CFLAGS="-O2 -g0" CXXFLAGS="-O2 -g0" LDFLAGS="-static-libstdc++" ${EXTRA_OPTS} ${BUILD_TAG_OPT}
+    # Both Linux archives ship neurai-qt. Never silently omit the GUI if a
+    # static plugin fails its link test. Report the linker's actual error.
+    CONFIG_SITE="$GITHUB_WORKSPACE/depends/x86_64-linux-gnu/share/config.site" ./configure \
+      --prefix=/ --disable-ccache --disable-maintainer-mode --disable-dependency-tracking \
+      --enable-glibc-back-compat --enable-reduce-exports --disable-bench --with-tx \
+      --with-gui=qt6 "$gui_tests" CFLAGS="-O2 -g0" CXXFLAGS="-O2 -g0" \
+      LDFLAGS="-static-libstdc++" ${EXTRA_OPTS} ${BUILD_TAG_OPT} || {
+        awk '/checking for QMinimalIntegrationPlugin/ {qt=1}
+             /checking whether to build Neurai GUI/ {qt=0}
+             qt && /undefined reference|cannot find -l|: (fatal )?error:/ {print; if (++n == 12) exit}' config.log >&2
+        exit 1
+      }
 elif [[ ${OS} == "arm32v7" || ${OS} == "arm32v7-disable-wallet" ]]; then
     if [[ ${OS} == "arm32v7-disable-wallet" ]]; then
         EXTRA_OPTS="--disable-wallet"
