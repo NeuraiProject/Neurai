@@ -63,6 +63,10 @@ public:
     static int DetectLanguageSeed(SecureString mnemonic);
     static std::array<LanguageDetails, NUM_LANGUAGES_BIP39_SUPPORTED> GetLanguagesDetails();
     static const char * const* GetLanguageWords(int lang);
+    // Uses both texts byte by byte. BIP39 asks for the NFKD form of the passphrase:
+    // CHDChain::SetMnemonic applies it once, and the wallet stores the result.
+    // Do not normalize here: wallets created before that store the passphrase
+    // as it was typed, and their seed only matches those bytes.
     static void ToSeed(SecureString mnemonic, SecureString passphrase, SecureVector& seedRet);
 private:
     CMnemonic() {};

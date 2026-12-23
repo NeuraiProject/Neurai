@@ -156,7 +156,10 @@ public:
     bool IsPQEnabled() const        { return bUsePQ; }
 
 
-    bool SetMnemonic(const SecureString& ssMnemonic, const SecureString& ssMnemonicPassphrase, SecureVector& vchSeed);
+    //! The passphrase is used in NFKD form, as BIP39 asks; std::invalid_argument
+    //! if it is not valid UTF-8. legacyPassphrase uses its bytes as given, like the
+    //! versions that did not normalize it, to restore the wallets they created.
+    bool SetMnemonic(const SecureString& ssMnemonic, const SecureString& ssMnemonicPassphrase, SecureVector& vchSeed, bool legacyPassphrase = false);
 };
 
 class CKeyMetadata

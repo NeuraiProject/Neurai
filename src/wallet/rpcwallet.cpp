@@ -431,6 +431,7 @@ UniValue getmywords(const JSONRPCRequest& request)
                 "\n"
                 "Result:\n"
                 "An object with word_list (space-separated words) and optional passphrase (string).\n"
+                "If the passphrase only restores this wallet with -mnemonicpassphraselegacy, a warning (string) says so.\n"
                 "\nExamples:\n"
                 + HelpExampleCli("getmywords", "")
                 + HelpExampleRpc("getmywords", "")
@@ -456,6 +457,9 @@ UniValue getmywords(const JSONRPCRequest& request)
     ret.pushKV("word_list", std::string(vchWords.begin(), vchWords.end()));
     if (vchPassphrase.size())
         ret.pushKV("passphrase", std::string(vchPassphrase.begin(), vchPassphrase.end()));
+    const std::string warning = LegacyPassphraseWarning(vchPassphrase);
+    if (!warning.empty())
+        ret.pushKV("warning", warning);
 
     return ret;
 }

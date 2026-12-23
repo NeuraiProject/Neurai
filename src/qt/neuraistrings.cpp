@@ -50,6 +50,11 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 "single IP (e.g. 1.2.3.4), a network/netmask (e.g. 1.2.3.4/255.255.255.0) or "
 "a network/CIDR (e.g. 1.2.3.4/24). This option can be specified multiple times"),
 QT_TRANSLATE_NOOP("neurai-core", ""
+"An earlier version created this wallet without the BIP39 normalization of "
+"the passphrase. To restore it from the recovery words, use -"
+"mnemonicpassphraselegacy or the matching option of the setup window. Other "
+"BIP39 wallets open a different wallet with this passphrase."),
+QT_TRANSLATE_NOOP("neurai-core", ""
 "Asset must be a qualifier, sub qualifier, restricted asset, or DEPIN asset"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Bind to given address and always listen on it. Use [host]:port notation for "
@@ -325,6 +330,11 @@ QT_TRANSLATE_NOOP("neurai-core", ""
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Rescans are not possible in pruned mode. You will need to use -reindex which "
 "will download the whole blockchain again."),
+QT_TRANSLATE_NOOP("neurai-core", ""
+"Restore, with -mnemonic, a wallet that an earlier version created with "
+"accents or other special characters in the passphrase. Those versions did "
+"not apply the BIP39 normalization of the text, so the same passphrase opened "
+"a different wallet (default: %u)"),
 QT_TRANSLATE_NOOP("neurai-core", ""
 "Same as -assetmessages=0, kept for compatibility. DePIN messaging is "
 "controlled by -depinmsg (default: %u)"),
@@ -744,6 +754,7 @@ QT_TRANSLATE_NOOP("neurai-core", "Starting network threads..."),
 QT_TRANSLATE_NOOP("neurai-core", "The DePIN service is not running: %s. The node runs without it."),
 QT_TRANSLATE_NOOP("neurai-core", "The chainstate is empty but the asset databases still contain state"),
 QT_TRANSLATE_NOOP("neurai-core", "The chainstate tip is missing from the block index"),
+QT_TRANSLATE_NOOP("neurai-core", "The passphrase of the recovery words is not valid UTF-8 text."),
 QT_TRANSLATE_NOOP("neurai-core", "The source code is available from %s."),
 QT_TRANSLATE_NOOP("neurai-core", "The symbol: '"),
 QT_TRANSLATE_NOOP("neurai-core", "The transaction amount is too small to pay the fee"),

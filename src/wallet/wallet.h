@@ -54,6 +54,13 @@ extern bool bSpendZeroConfChange;
 
 extern std::string my_words;
 extern std::string my_passphrase;
+//! Set by the first-run GUI dialog: restore with the passphrase as typed, like
+//! the versions that did not normalize it (-mnemonicpassphraselegacy).
+extern bool my_passphrase_legacy;
+
+//! What to tell the owner of a wallet whose stored BIP39 passphrase is not
+//! normalized, because the words alone do not restore it. Empty for the rest.
+std::string LegacyPassphraseWarning(const SecureVector& passphrase);
 //! Set by the first-run GUI dialog when the words restore an existing wallet
 //! (Silent Payments then scan the chain from the start).
 extern bool my_mnemonic_restore;

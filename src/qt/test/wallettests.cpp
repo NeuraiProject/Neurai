@@ -40,6 +40,8 @@
 #include <QCheckBox>
 #include <QFrame>
 #include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -295,6 +297,41 @@ void WalletTests::positronicWalletSetup()
             const auto normalized = CMnemonic::NormalizeWords(SecureString(composed.begin(), composed.end()));
             QCOMPARE(QString::fromUtf8(normalized.data(), normalized.size()), word);
         }
+    }
+    {
+        // The option for old wallets appears only with a passphrase that BIP39 normalizes.
+        MnemonicDialog dialog;
+        auto* legacy = dialog.findChild<QCheckBox*>("legacyPassphrase");
+        QVERIFY(legacy);
+        auto* passphrase = legacy->parentWidget()->parentWidget()->findChild<QLineEdit*>();
+        QVERIFY(passphrase);
+        const auto offered = [&] { return !legacy->parentWidget()->isHidden(); };
+        QVERIFY(!offered());
+        passphrase->setText("  Test 0 ");
+        QVERIFY(!offered());
+        passphrase->setText(QString::fromUtf8("contrase\u00f1a"));
+        QVERIFY(offered());
+        QVERIFY(!legacy->isChecked());
+        legacy->setChecked(true);
+        passphrase->setText("contrasena");
+        QVERIFY(!offered());
+        QVERIFY(!legacy->isChecked());
+        passphrase->setText(QString::fromUtf8("contrasen\u0303a"));
+        QVERIFY(!offered());
+
+        // What the dialog hands to the wallet
+        dialog.findChild<QPlainTextEdit*>()->setPlainText("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about");
+        passphrase->setText(QString::fromUtf8("contrase\u00f1a"));
+        legacy->setChecked(true);
+        QVERIFY(QMetaObject::invokeMethod(&dialog, "restoreWallet"));
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+        QCOMPARE(my_passphrase, std::string("contrase\u00f1a"));
+        QVERIFY(my_passphrase_legacy);
+        my_words.clear();
+        my_passphrase.clear();
+        my_passphrase_legacy = false;
+        my_mnemonic_restore = false;
+        my_address_type.reset();
     }
     auto check = [](int activation, int candidate, bool allowSetup, bool active) {
         UpdateUnifiedForkHeight(activation);

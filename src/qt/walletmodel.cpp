@@ -936,7 +936,9 @@ QString WalletModel::getMyWords() const
     // Add Passphrase if bigger than initialized.
     if (myPass_isize < myPass.size())
         myWords.append(myPass);
-    
+    const std::string warning = LegacyPassphraseWarning(vchPassphrase);
+    if (!warning.empty()) myWords.append("\n\n" + QString::fromStdString(warning));
+
     // Lock wallet - we got what we wanted.
     wallet->Lock();
     return myWords;

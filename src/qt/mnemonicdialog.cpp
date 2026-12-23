@@ -13,6 +13,7 @@
 #include <support/cleanse.h>
 #include <util.h>
 #include <wallet/bip39.h>
+#include <wallet/unicode_nfkd.h>
 #include <wallet/wallet.h>
 
 #include <QCheckBox>
@@ -552,6 +553,20 @@ QWidget* MnemonicDialog::createRestorePage()
     layout->addSpacing(4);
     layout->addWidget(createPassphraseField(restorePassphrase,
         tr("Only if the wallet was created with an extension word.")));
+    connect(restorePassphrase, &QLineEdit::textChanged, this, &MnemonicDialog::updateLegacyPassphrase);
+
+    legacyPassphraseBox = new QWidget();
+    QVBoxLayout* legacyLayout = new QVBoxLayout(legacyPassphraseBox);
+    legacyLayout->setContentsMargins(0, 0, 0, 0);
+    legacyLayout->setSpacing(6);
+    legacyPassphrase = new QCheckBox(tr("An earlier version of Neurai created this wallet"));
+    legacyPassphrase->setObjectName("legacyPassphrase");
+    legacyLayout->addWidget(legacyPassphrase);
+    legacyLayout->addWidget(MakeLabel(tr("This extension word has accents or other special characters. Earlier versions of Neurai Core "
+                                         "opened a different wallet with it than this version, the web wallet and the mobile wallet do. "
+                                         "Mark it only for a wallet created in one of those versions."), "hintText"));
+    layout->addWidget(legacyPassphraseBox);
+    updateLegacyPassphrase();
 
     restoreError = MakeLabel(QString(), "errorText");
     restoreError->hide();
@@ -683,6 +698,7 @@ void MnemonicDialog::createWallet()
 
     my_words = generatedWords;
     my_passphrase = createPassphrase->text().toStdString();
+    my_passphrase_legacy = false;
     my_mnemonic_restore = false;
     my_address_type = StrictTypesAllowed() ? ADDRESS_TYPES[createType] : WalletAddressType::LEGACY;
     accept();
@@ -701,6 +717,16 @@ void MnemonicDialog::updateRestoreState()
     restoreButton->setEnabled(count > 0);
 }
 
+void MnemonicDialog::updateLegacyPassphrase()
+{
+    const QByteArray typed = restorePassphrase->text().toUtf8();
+    const SecureString passphrase(typed.begin(), typed.end());
+    SecureString normalized;
+    const bool affected = !NormalizeNFKD(passphrase, normalized) || normalized != passphrase;
+    if (!affected) legacyPassphrase->setChecked(false);
+    legacyPassphraseBox->setVisible(affected);
+}
+
 void MnemonicDialog::restoreWallet()
 {
     const std::string words = normalizedWords(restoreWords->toPlainText()).toStdString();
@@ -715,6 +741,7 @@ void MnemonicDialog::restoreWallet()
 
     my_words = words;
     my_passphrase = restorePassphrase->text().toStdString();
+    my_passphrase_legacy = legacyPassphrase->isChecked();
     my_mnemonic_restore = true;
     my_address_type = StrictTypesAllowed() ? ADDRESS_TYPES[restoreType] : WalletAddressType::LEGACY;
     accept();

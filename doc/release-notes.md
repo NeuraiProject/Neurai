@@ -215,6 +215,11 @@ and macOS minimums come from Qt 6.8, which the wallet GUI is built with
 ([Qt 6.8 supported platforms](https://doc.qt.io/qt-6.8/supported-platforms.html));
 earlier Windows releases (Vista, 7, 8) and macOS releases are not supported.
 
+On Windows 10 version 1903 or later and Windows 11, the programs now use UTF-8
+for command-line arguments, `neurai.conf` and file names, as on the other
+systems. If your `neurai.conf` has accents or other special characters, for
+example in `datadir=`, save it as UTF-8 before you update.
+
 The GitHub Actions beta is built on Ubuntu 24.04. The separate Linux Docker recipe targets Ubuntu 22.04.
 CI binaries are for testing and may require a newer system. Windows packages
 include the daemon, CLI and an optional GUI installer. The standalone
@@ -671,6 +676,27 @@ Wallet
   the seed. Wallets with 12 or 18 words keep working and can still be
   restored; `depinkeminfo` warns when a 12-word wallet publishes a reception
   key.
+- **Passphrases with accents.** The BIP39 passphrase (`-mnemonicpassphrase`,
+  "seed extension word" in the GUI) is now normalized to Unicode NFKD, as
+  BIP39 requires. The same words and passphrase open the same wallet in the
+  node, the Neurai libraries and other BIP39 software. Earlier versions used
+  the bytes as typed, so a passphrase such as `contraseña` opened a different
+  wallet.
+  - Existing wallet files keep their keys and addresses. No action is needed
+    to go on using them.
+  - Passphrases made only of plain ASCII characters are not affected.
+  - To restore, from its words, a wallet that an earlier version created with
+    accents or other special characters in the passphrase, add
+    `-mnemonicpassphraselegacy` to `-mnemonic` and `-mnemonicpassphrase`, or
+    mark "An earlier version of Neurai created this wallet" in the GUI.
+    `getmywords` and `dumpwallet` show a warning in those wallets. To use
+    them in other software, move the funds to a new wallet.
+  - A passphrase that is not valid UTF-8 is refused, unless that option is set.
+  - On Windows, earlier versions received the passphrase in the system code
+    page (such as Windows-1252) when it was typed on the command line. To
+    restore such a wallet, write `mnemonicpassphrase=` in a `neurai.conf`
+    saved in that code page (ANSI) and set the option. `dumpwallet` shows the
+    stored passphrase; `getmywords` cannot, because it is not UTF-8.
 - **Silent payments (NIP-047).** A wallet of type `ecdsa`, or one with an
   imported view key, has a reusable payment code (`nsp1…` / `tnsp1…`,
   Bech32m, derived under `m/352'`). Every payment to the code lands on a new
@@ -696,7 +722,9 @@ GUI:
   status badges, redesigned overview.
 - Redesigned first-run dialog: create or restore, recovery words, choice of
   address type (preset to `-addresstype`) and backup confirmation. When
-  restoring, the type must be the one the wallet was created with.
+  restoring, the type must be the one the wallet was created with. If the
+  passphrase has accents or other special characters, a checkbox restores
+  wallets created by earlier versions.
 - New option "Use the test network (testnet) from the next start";
   `-testnet`/`-regtest` take precedence.
 - DePIN management in the restricted assets page.

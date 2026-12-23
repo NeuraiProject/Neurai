@@ -35,6 +35,7 @@
 #include "utilmoneystr.h"
 #include "wallet/fees.h"
 #include "wallet/bip39.h"
+#include "wallet/unicode_nfkd.h"
 
 #include <algorithm>
 #include <assert.h>
@@ -60,6 +61,7 @@ const uint32_t BIP32_HARDENED_KEY_LIMIT = 0x80000000;
 
 std::string my_words;
 std::string my_passphrase;
+bool my_passphrase_legacy = false;
 bool my_mnemonic_restore = false;
 std::optional<WalletAddressType> my_address_type;
 
@@ -2292,6 +2294,16 @@ CAmount CWallet::GetChange(const CTransaction& tx) const
     return nChange;
 }
 
+std::string LegacyPassphraseWarning(const SecureVector& passphrase)
+{
+    const SecureString stored(passphrase.begin(), passphrase.end());
+    SecureString normalized;
+    if (NormalizeNFKD(stored, normalized) && normalized == stored) return "";
+    return _("An earlier version created this wallet without the BIP39 normalization of the passphrase. "
+             "To restore it from the recovery words, use -mnemonicpassphraselegacy or the matching option of the setup window. "
+             "Other BIP39 wallets open a different wallet with this passphrase.");
+}
+
 CPubKey CWallet::GenerateNewSeed()
 {
     // If bip44 is not set to true on wallet creation
@@ -2309,9 +2321,12 @@ CPubKey CWallet::GenerateNewSeed()
 	std::string strMnemonic = gArgs.GetArg("-mnemonic", "");
 	// NOTE: default mnemonic passphrase is an empty string
 	std::string strMnemonicPassphrase = gArgs.GetArg("-mnemonicpassphrase", "");
+    // Only to restore: a new wallet always follows BIP39.
+    bool legacyPassphrase = !strMnemonic.empty() && gArgs.GetBoolArg("-mnemonicpassphraselegacy", false);
 
     if (!my_words.empty()) {
         strMnemonic = my_words;
+        legacyPassphrase = my_passphrase_legacy;
     }
 
     if (!my_passphrase.empty()) {
@@ -2322,8 +2337,8 @@ CPubKey CWallet::GenerateNewSeed()
 	SecureString vchMnemonicPassphrase(strMnemonicPassphrase.begin(), strMnemonicPassphrase.end());
 
 	SecureVector& vchSeed = newHdChain.vchSeed;
-	if (!newHdChain.SetMnemonic(vchMnemonic, vchMnemonicPassphrase, vchSeed))
-		throw std::invalid_argument("Invalid mnemonic. Check the recovery words and checksum.");
+	if (!newHdChain.SetMnemonic(vchMnemonic, vchMnemonicPassphrase, vchSeed, legacyPassphrase))
+		throw std::invalid_argument(_("Invalid mnemonic. Check the recovery words and checksum."));
 
 	g_vchSeed = vchSeed;
 
@@ -2337,6 +2352,7 @@ CPubKey CWallet::GenerateNewSeed()
 	SetHDChain(newHdChain, false);
 
 	my_passphrase.clear();
+	my_passphrase_legacy = false;
 	my_words.clear();
 
 	return seed;
@@ -6452,8 +6468,8 @@ CWallet* CWallet:: CreateWalletFromFile(const std::string walletFile)
         if (walletInstance->hdChain.IsBip44()) {
             try {
                 walletInstance->GenerateNewSeed();
-            } catch (const std::invalid_argument&) {
-                InitError(_("Invalid mnemonic. Check the recovery words and checksum."));
+            } catch (const std::invalid_argument& e) {
+                InitError(e.what());
                 return nullptr;
             }
         }

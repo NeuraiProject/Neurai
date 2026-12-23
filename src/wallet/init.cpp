@@ -47,6 +47,8 @@ std::string GetWalletHelpString(bool showDebug)
     strUsage += HelpMessageOpt("-mixsilentpayments", strprintf(_("Let automatic coin selection combine received silent payments with each other or with other coins when nothing covers an amount on its own; spending them together links them on the blockchain (default: %u)"), DEFAULT_MIX_SILENT_PAYMENTS));
     strUsage += HelpMessageOpt("-mnemonic=<word-list>", strprintf(_("Space-separated recovery words for importing a BIP44 wallet")));
     strUsage += HelpMessageOpt("-mnemonicpassphrase=<passphrase>", strprintf(_("Passphrase securing your recovery words")));
+    strUsage += HelpMessageOpt("-mnemonicpassphraselegacy", strprintf(_("Restore, with -mnemonic, a wallet that an earlier version created with accents or other special characters in the passphrase. "
+                                                                               "Those versions did not apply the BIP39 normalization of the text, so the same passphrase opened a different wallet (default: %u)"), false));
     strUsage += HelpMessageOpt("-paytxfee=<amt>", strprintf(_("Fee (in %s/kB) to add to transactions you send (default: %s)"), CURRENCY_UNIT, FormatMoney(payTxFee.GetFeePerK())));
     strUsage += HelpMessageOpt("-rescan", _("Rescan the block chain for missing wallet transactions on startup"));
     strUsage += HelpMessageOpt("-salvagewallet", _("Attempt to recover private keys from a corrupt wallet on startup"));

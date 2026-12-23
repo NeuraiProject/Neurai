@@ -93,6 +93,20 @@ gen-manpages.sh
 A small script to automatically create manpages in ../../doc/man by running the release binaries with the -help option.
 This requires help2man which can be found at: https://www.gnu.org/software/help2man/
 
+gen-nfkd-table.py
+=================
+
+Generates `src/wallet/unicode_nfkd_data.h`, the Unicode tables used to
+normalize BIP39 passphrases (NFKD):
+
+```
+contrib/devtools/gen-nfkd-table.py > src/wallet/unicode_nfkd_data.h
+```
+
+The data comes from the Python that runs the script. Run it only to add the
+characters of a newer Unicode version: the normalization of the existing ones
+never changes. The digest in `src/test/bip39_tests.cpp` must be updated too.
+
 git-subtree-check.sh
 ====================
 

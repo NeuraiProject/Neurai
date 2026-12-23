@@ -16,6 +16,7 @@
 #include "ui_interface.h"
 #include "util.h"
 #include "utiltime.h"
+#include "wallet/unicode_nfkd.h"
 #include "wallet/wallet.h"
 
 #include <atomic>
@@ -1388,9 +1389,12 @@ void CHDChain::SetSeedFromSeedId()
         throw std::runtime_error(std::string(__func__) + ": wallet not found");
 }
 
-bool CHDChain::SetMnemonic(const SecureString& ssMnemonic, const SecureString& ssMnemonicPassphrase, SecureVector& vchSeed)
+bool CHDChain::SetMnemonic(const SecureString& ssMnemonic, const SecureString& ssMnemonicPassphrase, SecureVector& vchSeed, bool legacyPassphrase)
 {
     SecureString ssMnemonicTmp = CMnemonic::NormalizeWords(ssMnemonic);
+    SecureString ssPassphrase = ssMnemonicPassphrase;
+    if (!legacyPassphrase && !NormalizeNFKD(ssMnemonicPassphrase, ssPassphrase))
+        throw std::invalid_argument(_("The passphrase of the recovery words is not valid UTF-8 text."));
 
     // can't (re)set mnemonic if seed was already set
     if (!IsNull())
@@ -1406,10 +1410,10 @@ bool CHDChain::SetMnemonic(const SecureString& ssMnemonic, const SecureString& s
         return false;
     }
 
-    CMnemonic::ToSeed(ssMnemonicTmp, ssMnemonicPassphrase, vchSeed);
+    CMnemonic::ToSeed(ssMnemonicTmp, ssPassphrase, vchSeed);
 
     vchMnemonic = SecureVector(ssMnemonicTmp.begin(), ssMnemonicTmp.end());
-    vchMnemonicPassphrase = SecureVector(ssMnemonicPassphrase.begin(), ssMnemonicPassphrase.end());
+    vchMnemonicPassphrase = SecureVector(ssPassphrase.begin(), ssPassphrase.end());
 
     return true;
 }

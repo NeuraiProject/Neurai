@@ -28,9 +28,9 @@ class QStackedWidget;
 class QTimer;
 
 /** First-run wallet setup: create a wallet from new BIP39 words or restore one.
- *  On success it fills my_words, my_passphrase and my_address_type (wallet.h)
- *  and closes. Closing it without finishing lets the wallet generate its own
- *  words with the default address type. */
+ *  On success it fills my_words, my_passphrase, my_passphrase_legacy and
+ *  my_address_type (wallet.h) and closes. Closing it without finishing lets the
+ *  wallet generate its own words with the default address type. */
 class MnemonicDialog : public QDialog
 {
     Q_OBJECT
@@ -51,6 +51,7 @@ private Q_SLOTS:
     void createWallet();
     void restoreWallet();
     void updateRestoreState();
+    void updateLegacyPassphrase();
     void updateCreateButton();
 
 private:
@@ -88,6 +89,8 @@ private:
     QPlainTextEdit *restoreWords = nullptr;
     QLabel *restoreCounter = nullptr;
     QLineEdit *restorePassphrase = nullptr;
+    QWidget *legacyPassphraseBox = nullptr; //!< shown only for passphrases that BIP39 normalizes
+    QCheckBox *legacyPassphrase = nullptr;
     QList<QFrame*> restoreTypeCards;
     int restoreType = 0;
     QPushButton *restoreButton = nullptr;

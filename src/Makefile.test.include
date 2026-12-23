@@ -13,6 +13,7 @@ TEST_BINARY=test/test_neurai$(EXEEXT)
 
 JSON_TEST_FILES = \
   test/data/sph_compat.json \
+  test/data/bip39_vectors.json \
   test/data/depin_rpc_v3.json \
   test/data/depin_rpc_v4.json \
   test/data/depin_rpc_v5.json \
@@ -222,6 +223,7 @@ if ENABLE_WALLET
 NEURAI_TESTS += \
   wallet/test/wallet_test_fixture.cpp \
   wallet/test/wallet_test_fixture.h \
+  test/bip39_tests.cpp \
   wallet/test/accounting_tests.cpp \
   wallet/test/depin_sections_wallet_tests.cpp \
   wallet/test/depinpoolkey_wallet_tests.cpp \

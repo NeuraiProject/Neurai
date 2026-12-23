@@ -255,6 +255,8 @@ NEURAI_CORE_H = \
   wallet/walletdb.h \
   wallet/bip39.h \
   wallet/bip39_english.h \
+  wallet/unicode_nfkd.h \
+  wallet/unicode_nfkd_data.h \
   warnings.h \
   zmq/zmqabstractnotifier.h \
   zmq/zmqconfig.h\
@@ -372,6 +374,7 @@ libneurai_wallet_a_SOURCES = \
   wallet/wallet.cpp \
   wallet/walletdb.cpp \
   wallet/bip39.cpp \
+  wallet/unicode_nfkd.cpp \
   $(NEURAI_CORE_H)
 
 # crypto primitives library
@@ -704,6 +707,7 @@ CLEANFILES += obj/build.h
 
 EXTRA_DIST = $(CTAES_DIST)
 EXTRA_DIST += qrkude/LICENSE qrkude/NOTICE qrkude/README.neurai.md
+EXTRA_DIST += neurai.manifest
 
 
 config/neurai-config.h: config/stamp-h1

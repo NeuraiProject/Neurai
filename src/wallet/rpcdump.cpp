@@ -792,6 +792,8 @@ UniValue dumpwallet(const JSONRPCRequest& request)
 			file << "# HD seed: " << HexStr(vchSeed) << "\n";
 			file << "# mnemonic: " << std::string(vchWords.begin(), vchWords.end()).c_str() << "\n";
 			file << "# mnemonic passphrase: " << std::string(vchPassphrase.begin(), vchPassphrase.end()).c_str() << "\n";
+            const std::string warning = LegacyPassphraseWarning(vchPassphrase);
+            if (!warning.empty()) file << "# mnemonic passphrase warning: " << warning << "\n";
 			file << "# hash of words: " << hash.GetHex() << "\n\n";
 		}
     }

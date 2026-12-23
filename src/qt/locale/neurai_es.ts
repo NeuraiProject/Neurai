@@ -1750,6 +1750,14 @@ Se recomienda esperar a que la cartera termine de sincronizarse antes de enviar 
         <translation>Solo si creaste la cartera con una palabra de extensión.</translation>
     </message>
     <message>
+        <source>An earlier version of Neurai created this wallet</source>
+        <translation>Una versión anterior de Neurai creó esta cartera</translation>
+    </message>
+    <message>
+        <source>This extension word has accents or other special characters. Earlier versions of Neurai Core opened a different wallet with it than this version, the web wallet and the mobile wallet do. Mark it only for a wallet created in one of those versions.</source>
+        <translation>Esta palabra de extensión lleva acentos u otros caracteres especiales. Con ella, las versiones anteriores de Neurai Core abrían una cartera distinta de la que abren esta versión, la cartera web y la móvil. Marca la casilla solo si creaste la cartera con una de esas versiones.</translation>
+    </message>
+    <message>
         <source>Restore wallet</source>
         <translation>Restaurar cartera</translation>
     </message>
@@ -7354,6 +7362,18 @@ Establecer la serialización de las transacciones sin procesar o el bloque hex d
     <message>
         <source>Passphrase securing your recovery words</source>
         <translation>Frase de contraseña que protege tus palabras de recuperación</translation>
+    </message>
+    <message>
+        <source>Restore, with -mnemonic, a wallet that an earlier version created with accents or other special characters in the passphrase. Those versions did not apply the BIP39 normalization of the text, so the same passphrase opened a different wallet (default: %u)</source>
+        <translation>Restaura, junto con -mnemonic, una cartera que una versión anterior creó con acentos u otros caracteres especiales en la frase de contraseña. Esas versiones no aplicaban la normalización BIP39 del texto, así que la misma frase abría una cartera distinta (predeterminado: %u)</translation>
+    </message>
+    <message>
+        <source>An earlier version created this wallet without the BIP39 normalization of the passphrase. To restore it from the recovery words, use -mnemonicpassphraselegacy or the matching option of the setup window. Other BIP39 wallets open a different wallet with this passphrase.</source>
+        <translation>Una versión anterior creó esta cartera sin la normalización BIP39 de la frase de contraseña. Para restaurarla con las palabras de recuperación, usa -mnemonicpassphraselegacy o la casilla correspondiente del asistente. Otras carteras BIP39 abren una cartera distinta con esta frase.</translation>
+    </message>
+    <message>
+        <source>The passphrase of the recovery words is not valid UTF-8 text.</source>
+        <translation>La frase de contraseña de las palabras de recuperación no es texto UTF-8 válido.</translation>
     </message>
     <message>
         <source>Plaintext characters per response fragment (default: %u)</source>
