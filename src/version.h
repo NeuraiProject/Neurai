@@ -60,10 +60,12 @@ static const int ASSETDATA_VERSION_UPDATED = 70020;
 //! In this version, 'rip5 (messaging and restricted assets)' was introduced
 static const int MESSAGING_RESTRICTED_ASSETS_VERSION = 70026;
 
-//! Reset testnet and builds without a mainnet activation height.
+//! Minimum of the reset testnet from the first handshake. Announced by builds
+//! without a mainnet activation height.
 static const int UNIFIED_FORK_VERSION = 70031;
 
-//! Announced with a scheduled Positronic height and required from tip H.
+//! Announced with a scheduled Positronic height, or a scheduled Seldon height on
+//! testnet, and required from tip H.
 //! Negotiated message formats remain capped at PROTOCOL_VERSION.
 static const int POSITRONIC_VERSION = 70032;
 

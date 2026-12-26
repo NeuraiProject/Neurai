@@ -182,7 +182,13 @@ BOOST_AUTO_TEST_CASE(mainnet_past_the_fork_matches_testnet)
         BOOST_CHECK_MESSAGE(mainSwitches[i].second == testSwitches[i].second,
             mainSwitches[i].first << " differs between mainnet and testnet");
     }
-    BOOST_CHECK_EQUAL(testnet->ProtocolVersion(), 70031);
+    // Seldon runs from block 10 like the other rules. That raises the announced
+    // version and the minimum required from tip 10, not the handshake minimum.
+    BOOST_CHECK_EQUAL(test.nSeldonHeight, 10);
+    BOOST_CHECK(!test.IsSeldonActive(9));
+    BOOST_CHECK(test.IsSeldonActive(10));
+    BOOST_CHECK_EQUAL(testnet->ProtocolVersion(), 70032);
+    BOOST_CHECK_EQUAL(testnet->ForkMinPeerProtocolVersion(), 70032);
     BOOST_CHECK_EQUAL(testnet->MinPeerProtocolVersion(), 70031);
     for (const auto& height : ForkHeights(test)) {
         const int expected = height.first == "nConsensusCleanupHeight" ? 100000 : 10;

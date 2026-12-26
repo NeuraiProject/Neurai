@@ -139,7 +139,17 @@ It is recommended to use Berkeley DB 4.8. If you want to build it yourself, we r
 Seldon v1 verifier
 ------------------
 
-See the [build instructions](../contrib/privacypool/seldon/README.md#build-for-public-network-parameters) for the public archive and the [deployment checklist](seldon-deployment.md) for network settings. Use a fresh build tree for each profile. The public verifier is required once a public height is compiled in. It works with `--disable-wallet`.
+Every build requires the public Seldon verifier, also with `--disable-wallet`,
+because the testnet activation height is compiled in. The
+[depends system](../depends/README.md#seldon-verifier) builds it, and
+`configure` finds it in the depends prefix. No Rust installation is needed.
+
+A build against system libraries needs its own archive. Follow the
+[build instructions](../contrib/privacypool/seldon/README.md#build-for-public-network-parameters)
+and pass `--with-seldon=/absolute/path/to/libneurai_seldon.a`, or export the path
+as `SELDON_ARCHIVE` before `./configure`. The archive must match the target
+platform. Use a fresh build tree for each profile. See the
+[deployment checklist](seldon-deployment.md) for network settings.
 
 Optional SQLite wallet storage
 ------------------------------

@@ -1,6 +1,14 @@
 packages:=boost openssl libevent zeromq liboqs
 native_packages := native_ccache native_b2
 
+# Every node build needs the Seldon verifier. NO_SELDON=1 leaves it out, for the
+# isolated Seldon lab or a build that gives configure its own archive.
+ifeq ($(NO_SELDON),)
+ifneq ($(filter x86_64_linux aarch64_linux x86_64_mingw32 x86_64_darwin aarch64_darwin,$(host_arch)_$(host_os)),)
+packages += seldon
+endif
+endif
+
 qt_native_packages = native_protobuf
 ifeq ($(host_os),linux)
 qt_native_packages += native_gperf

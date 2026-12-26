@@ -2,7 +2,7 @@ dnl require autoconf 2.60 (AS_ECHO/AS_ECHO_N)
 AC_PREREQ([2.60])
 define(_CLIENT_VERSION_MAJOR, 0)
 define(_CLIENT_VERSION_MINOR, 9)
-define(_CLIENT_VERSION_REVISION, 0)
+define(_CLIENT_VERSION_REVISION, 1)
 define(_CLIENT_VERSION_BUILD, 0)
 define(_CLIENT_VERSION_RC, 0)
 define(_CLIENT_VERSION_LABEL, [Positronic-Beta])
@@ -358,7 +358,7 @@ AC_ARG_WITH([daemon],
 
 AC_ARG_WITH([build-tag],
   [AS_HELP_STRING([--with-build-tag=TAG],
-  [identify this build in the user agent sent to peers, e.g. --with-build-tag=20261014-28d3403 announces /Neurai:0.9.0(20261014-28d3403)/])],
+  [identify this build in the user agent sent to peers, e.g. --with-build-tag=20261014-28d3403 announces /Neurai:0.9.1(20261014-28d3403)/])],
   [build_tag=$withval],
   [build_tag=m4_if(_CLIENT_VERSION_LABEL, [], [no], _CLIENT_VERSION_LABEL)])
 if test "x$build_tag" != xno && test "x$build_tag" != xyes && test "x$build_tag" != x; then

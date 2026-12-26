@@ -49,7 +49,7 @@ jobs:
           depends/work
         # Everything that decides how depends builds; a miss restores the
         # latest cache and depends rebuilds only what changed.
-        key: ubuntu-24.04-debug-${{ hashFiles('depends/Makefile', 'depends/funcs.mk', 'depends/config.site.in', 'depends/hosts/**', 'depends/builders/**', 'depends/packages/**', 'depends/patches/**') }}
+        key: ubuntu-24.04-debug-${{ hashFiles('depends/Makefile', 'depends/funcs.mk', 'depends/config.site.in', 'depends/hosts/**', 'depends/builders/**', 'depends/packages/**', 'depends/patches/**', 'contrib/privacypool/seldon/Cargo.*', 'contrib/privacypool/seldon/**/*.rs') }}
         restore-keys: |
           ubuntu-24.04-debug-
 

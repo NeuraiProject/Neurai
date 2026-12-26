@@ -44,11 +44,16 @@ If you install it elsewhere, pass `CPPFLAGS="-I<prefix>/include"` and
 `LDFLAGS="-L<prefix>/lib"` to `configure`. The depends system builds liboqs
 automatically.
 
-# Build Berkeley DB 4.8 and Neurai
+# Build the Seldon verifier, Berkeley DB 4.8 and Neurai
+The Seldon verifier is required and needs [Rust](https://rustup.rs) 1.97.0.
+The depends system builds it without a Rust installation.
 ```
 cd ~
 git clone https://github.com/NeuraiProject/Neurai
 cd Neurai/
+cargo +1.97.0 build --manifest-path contrib/privacypool/seldon/Cargo.toml \
+    --locked --release --lib --features public-network
+export SELDON_ARCHIVE="$(pwd)/contrib/privacypool/seldon/target/release/libneurai_seldon.a"
 ./contrib/install_db4.sh `pwd`
 export BDB_PREFIX="$(pwd)/db4"
 ./autogen.sh

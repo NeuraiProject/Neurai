@@ -17,13 +17,13 @@ const LEGACY_PATH_LEAVES: u64 = 200_000;
 #[cfg(feature = "public-network")]
 #[no_mangle]
 pub extern "C" fn neurai_seldon_public_network() -> i32 {
-    1
+    2
 }
 
 #[cfg(not(feature = "public-network"))]
 #[no_mangle]
 pub extern "C" fn neurai_seldon_isolated_testnet() -> i32 {
-    3
+    4
 }
 
 fn wallet_input_limit(op: u32) -> usize {

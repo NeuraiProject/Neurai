@@ -61,6 +61,8 @@ The following can be set when running make: make FOO=bar
     FALLBACK_DOWNLOAD_PATH: If a source file can't be fetched, try here before giving up
     NO_QT: Don't download/build/cache qt and its dependencies
     NO_ZMQ: Don't download/build/cache packages needed for enabling zeromq
+    NO_SELDON=1: Leave out the Seldon verifier. Neurai then needs its own archive in --with-seldon.
+    SELDON_CRATE_PATH: Seldon crate to build. The default is contrib/privacypool/seldon in this repository.
     NO_WALLET: Don't download/build/cache libs needed to enable the wallet
     WITH_SQLITE=1: Build the optional SQLite library for POSIX wallets alongside Berkeley DB. Enable it with --with-sqlite when configuring Neurai.
     NO_UPNP: Don't download/build/cache packages needed for enabling upnp
@@ -70,6 +72,23 @@ The following can be set when running make: make FOO=bar
 
 If some packages are not built, for example `make NO_WALLET=1`, the appropriate
 options will be passed to Neurai's configure. In this case, `--disable-wallet`.
+
+### Seldon verifier
+
+The `seldon` package builds the public Seldon v1 verifier, a Rust static library
+that every Neurai build links. No Rust installation is needed. The package
+downloads a pinned Rust toolchain and the crates listed in the crate's
+`Cargo.lock`, about 130 MB for a native build, and checks the SHA-256 of each
+file. The compilation itself runs offline. Only `lib/libneurai_seldon.a` reaches
+the prefix, and `configure` finds it there. A change to the crate rebuilds the
+package.
+
+To build on a machine without network access, run `make download-linux` (or
+`download-win`, `download-osx`) elsewhere for the same build platform and copy
+the `SOURCES_PATH` directory.
+
+The package supports x86-64 and ARM64 Linux, x86-64 Windows and macOS targets.
+Other targets skip it.
 
 ### Additional targets
 

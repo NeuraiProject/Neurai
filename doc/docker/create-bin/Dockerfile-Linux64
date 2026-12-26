@@ -10,17 +10,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ln -s /usr/bin/g++-12 /usr/local/bin/g++ \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=rust:1.97.0-slim /usr/local/cargo /usr/local/cargo
-COPY --from=rust:1.97.0-slim /usr/local/rustup /usr/local/rustup
-ENV CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup PATH=/usr/local/cargo/bin:$PATH
-RUN rustup target add --toolchain 1.97.0 x86_64-unknown-linux-gnu
-
 ARG REPOSITORY=https://github.com/NeuraiProject/Neurai.git
 ARG BRANCH=positronic-upgrade-v1
 ARG SOURCE_COMMIT
 ARG BUILD_TYPE=user
 ARG JOBS=2
-COPY --chmod=755 build-seldon.sh /usr/local/bin/build-seldon
 COPY --chmod=755 build-release.sh /usr/local/bin/build-release
 RUN --mount=type=cache,id=neurai-release-linux-sources,target=/cache/sources,sharing=locked \
     --mount=type=cache,id=neurai-release-linux-built,target=/cache/built,sharing=locked \

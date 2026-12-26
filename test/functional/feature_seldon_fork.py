@@ -4,11 +4,14 @@
 
 """Check the public Seldon verifier at a unified, regtest-only fork."""
 
+import hashlib
 import os
 from decimal import Decimal
 
+from test_framework.address import bech32m_address
+from test_framework.messages import COutPoint, CTransaction, CTxInWitness, from_hex, to_hex
 from test_framework.test_framework import NeuraiTestFramework, SkipTest
-from test_framework.util import assert_equal, connect_nodes_bi, wait_until
+from test_framework.util import assert_equal, assert_raises_rpc_error, connect_nodes_bi, wait_until
 
 H = 500
 PROFILE = "f73c7cb9dd489949ec009b174446a114ef0baae13654684758b68378dbef5976"
@@ -49,16 +52,34 @@ class SeldonForkTest(NeuraiTestFramework):
         self.restart_node(0, self.extra_args[0])
         connect_nodes_bi(self.nodes, 0, 1)
         miner.generate(H - 2)
-        address = miner.getnewaddress("", "legacy")
+        # Strict outputs cannot be funded below the fork. P2SH can fund
+        # the very first Seldon deposit, and still exercises scriptSig.
+        address = miner.addmultisigaddress(1, [miner.getnewaddress("", "legacy")])
+        legacy = miner.getnewaddress("", "legacy")
         txid = miner.sendtoaddress(address, Decimal("1.1"))
+        legacy_txid = miner.sendtoaddress(legacy, Decimal("1.1"))
         miner.generate(1)
         self.sync_all()
         coin = next(u for u in miner.listunspent() if u["txid"] == txid and u["address"] == address)
         first_address = miner.getnewprivateaddress()
+        legacy_coin = next(u for u in miner.listunspent() if u["txid"] == legacy_txid and u["address"] == legacy)
+        for method in (miner.privatedeposit, miner.prepareprivatedeposit):
+            assert_raises_rpc_error(-4, "P2SH or AuthScript", method, legacy_txid, legacy_coin["vout"], 100000000, 10000000)
         deposit = miner.privatedeposit(txid, coin["vout"], 100000000, 10000000)
         self.sync_all()
         assert deposit in miner.getrawmempool()
         assert deposit in indexed.getrawmempool()
+        # Exercise the node independently of the deposit RPC. Update the
+        # carrier's funding hash so that it passes Row() and reaches CheckReserve.
+        bad = from_hex(CTransaction(), miner.getrawtransaction(deposit))
+        prevout = COutPoint(int(legacy_txid, 16), legacy_coin["vout"])
+        bad.vin[0].prevout = prevout
+        bad.vin[0].scriptSig = b""
+        script = bad.vout[0].scriptPubKey
+        bad.vout[0].scriptPubKey = script[:17] + hashlib.sha256(prevout.serialize()).digest() + script[49:]
+        signed = miner.signrawtransaction(to_hex(bad))
+        assert signed["complete"]
+        assert_raises_rpc_error(-26, "bad-seldon-reserve", indexed.sendrawtransaction, signed["hex"])
         for node in self.nodes:
             self.check_tip(node, H - 1)
         first = miner.generate(1)[0]
@@ -102,10 +123,76 @@ class SeldonForkTest(NeuraiTestFramework):
         confirm(miner.privatesend(30000000, fee, first_address), 90000000, 3, 1)
         confirm(miner.privatesend(80000000, fee, first_address), 80000000, 4, 3)
         confirm(miner.privatesend(70000000, fee, second_address), 70000000, 5, 4)
-        destination = miner.getnewaddress("", "legacy")
-        confirm(miner.privatewithdraw(60000000, fee, destination, 1), 0, 5, 5)
+        assert_raises_rpc_error(-5, "P2SH or AuthScript", miner.privatewithdraw, 60000000, fee, legacy, 1)
+        destination = miner.getnewaddress("", "ecdsa")
+        withdrawal = miner.privatewithdraw(60000000, fee, destination, 1)
+        # Even with a matching payout hash, P2PKH is invalid at the format layer.
+        bad = from_hex(CTransaction(), miner.getrawtransaction(withdrawal))
+        payout = bytes.fromhex(miner.validateaddress(legacy)["scriptPubKey"])
+        script = bad.vout[0].scriptPubKey
+        bad.vout[0].scriptPubKey = script[:81] + hashlib.sha256(payout).digest() + script[113:]
+        bad.vout[1].scriptPubKey = payout
+        assert_raises_rpc_error(-26, "bad-seldon-form", indexed.sendrawtransaction, to_hex(bad))
+        confirm(withdrawal, 0, 5, 5)
         assert_equal(miner.getreceivedbyaddress(destination), Decimal("0.6"))
         assert_equal(miner.rescanprivatewallet("start")["confirmed"], "0")
+        self.check_public_scripts(address, destination)
+
+    def check_public_scripts(self, p2sh, ecdsa):
+        miner, pq = self.nodes
+        pq_args = ["-forkheight=%d" % H, "-addressindex", "-addresstype=pq", "-seldonwallet=1"]
+        self.restart_node(1, pq_args)
+        connect_nodes_bi(self.nodes, 0, 1)
+        pq.getnewprivateaddress()
+        # A minimal authType 0 contract. Supply its witness externally.
+        witness_script = b"\x51"
+        tag = hashlib.sha256(b"NeuraiAuthScript").digest()
+        program = hashlib.sha256(tag + tag + b"\x01\x00" + hashlib.sha256(witness_script).digest()).digest()
+        contract = bech32m_address("tnc", 1, program)
+        for wallet, address in [(miner, ecdsa), (pq, pq.getnewaddress("", "pq")), (miner, contract), (miner, p2sh)]:
+            self.log.info("Seldon round trip for %s", address)
+            txid = miner.sendtoaddress(address, Decimal("1.1"))
+            funding = miner.getrawtransaction(txid, True)
+            vout = next(o["n"] for o in funding["vout"] if address in o["scriptPubKey"].get("addresses", []))
+            miner.generate(1)
+            self.sync_all()
+            args = [txid, vout, 100000000, 10000000]
+            if address == contract:
+                assert_raises_rpc_error(-4, "P2SH or AuthScript", wallet.privatedeposit, *args)
+                unsigned = wallet.prepareprivatedeposit(*args)
+                template = from_hex(CTransaction(), unsigned)
+                assert not template.vin[0].scriptSig and template.wit.is_null()
+                assert_equal(wallet.getrawmempool(), [])
+                assert_raises_rpc_error(-26, None, wallet.sendrawtransaction, unsigned)
+                template.wit.vtxinwit = [CTxInWitness()]
+                template.wit.vtxinwit[0].scriptWitness.stack = [b"\x00", witness_script]
+                deposit = wallet.sendrawtransaction(template.serialize_with_witness().hex())
+            else:
+                deposit = wallet.privatedeposit(*args)
+            self.sync_all()
+            raw = miner.getrawtransaction(deposit, True)
+            assert_equal(bool(raw["vin"][0].get("txinwitness")), address != p2sh)
+            assert deposit in miner.getblock(miner.generate(1)[0])["tx"]
+            self.sync_all()
+            assert_equal(wallet.getprivatebalance()["confirmed"], "100000000")
+            payment = wallet.privatewithdraw(90000000, 10000000, address)
+            self.sync_all()
+            paid = miner.getrawtransaction(payment, True)["vout"][1]
+            assert_equal(paid["value"], Decimal("0.9"))
+            assert_equal(paid["scriptPubKey"]["addresses"], [address])
+            assert payment in miner.getblock(miner.generate(1)[0])["tx"]
+            self.sync_all()
+            assert_equal(wallet.getprivatebalance()["confirmed"], "0")
+            assert_equal(miner.getseldonstate(), pq.getseldonstate())
+
+        # Rebuild from blocks containing both scriptSig and witness deposits.
+        expected = miner.getseldonstate()
+        assert_equal(expected["deposited"], expected["outflow"], "500000000")
+        self.restart_node(1, pq_args + ["-reindex"])
+        wait_until(lambda: pq.getbestblockhash() == expected["blockhash"], err_msg="Seldon witness reindex", timeout=120)
+        assert_equal(pq.getseldonstate(), expected)
+        for node in self.nodes:
+            assert_equal(node.rescanprivatewallet("start")["confirmed"], "0")
 
 
 if __name__ == "__main__":

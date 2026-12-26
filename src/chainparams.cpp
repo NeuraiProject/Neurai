@@ -426,10 +426,13 @@ public:
         ConfigurePositronic(consensus);
         SetPositronicHeights(consensus, 10);
         consensus.nConsensusCleanupHeight = 100000;
-        // Never reinterpret the existing testnet from height 10. Only change
-        // this constant for a coordinated, future testnet deployment.
-        static constexpr int SELDON_TESTNET_HEIGHT = Consensus::NO_ACTIVATION_HEIGHT;
-        static_assert(SELDON_TESTNET_HEIGHT > 10);
+        // Seldon was added after the reset and is retroactive from block 10:
+        // no transaction through block 144,901 (2026-12-26) carries its marker
+        // or version, so the existing history is valid under the rule. Private
+        // transactions commit to this height: with a deposit on chain, any other
+        // value makes its block invalid.
+        static constexpr int SELDON_TESTNET_HEIGHT = 10;
+        static_assert(SELDON_TESTNET_HEIGHT >= 10);
 #ifndef ENABLE_SELDON
         static_assert(SELDON_TESTNET_HEIGHT == Consensus::NO_ACTIVATION_HEIGHT,
                       "Scheduled testnet activation requires --with-seldon");
@@ -629,9 +632,10 @@ public:
         nMaxReorganizationDepthPost = 120;
         nMinReorganizationPeers = 6;
         nMinReorganizationAge = 60 * 60 * 12; // 12 hours
-        // The mainnet fork version, required from the first handshake: it
-        // separates the reset testnet from nodes of the previous one, which
-        // share the "RUEN" message start and announce protocol 70030.
+        // 70031 from the first handshake separates the reset testnet from
+        // nodes of the previous one, which share the "RUEN" message start and
+        // announce protocol 70030. With Seldon scheduled, the node announces
+        // 70032 and requires it once its tip reaches SELDON_TESTNET_HEIGHT.
         nProtocolVersion = SELDON_TESTNET_HEIGHT == Consensus::NO_ACTIVATION_HEIGHT
             ? UNIFIED_FORK_VERSION : POSITRONIC_VERSION;
         nMinPeerProtocolVersion = UNIFIED_FORK_VERSION;

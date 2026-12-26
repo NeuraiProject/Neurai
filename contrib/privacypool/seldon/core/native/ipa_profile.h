@@ -11,10 +11,10 @@ namespace seldon_ipa {
 #ifdef ENABLE_SELDON_LAB
 extern "C" int neurai_seldon_isolated_testnet();
 // The Rust adapter's build check is independent of the public protocol version.
-constexpr int LAB_ABI = 3;
+constexpr int LAB_ABI = 4;
 #else
 extern "C" int neurai_seldon_public_network();
-constexpr int PUBLIC_ABI = 1;
+constexpr int PUBLIC_ABI = 2;
 constexpr char PUBLIC_PROFILE[] = "f73c7cb9dd489949ec009b174446a114ef0baae13654684758b68378dbef5976";
 #endif
 constexpr int PROTOCOL_VERSION = 1;

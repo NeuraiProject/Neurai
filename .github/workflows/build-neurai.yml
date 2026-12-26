@@ -38,10 +38,10 @@ jobs:
       should_skip: ${{ steps.skip_check.outputs.should_skip }}
     steps:
       - name: Always build every target for the Positronic beta
-        if: github.ref == 'refs/heads/release-0.9.0-Positronic-Beta'
+        if: github.ref == 'refs/heads/release-0.9.1-Positronic-Beta'
         run: echo "All beta packages must come from $GITHUB_SHA"
       - id: skip_check
-        if: github.ref != 'refs/heads/release-0.9.0-Positronic-Beta'
+        if: github.ref != 'refs/heads/release-0.9.1-Positronic-Beta'
         uses: fkirc/skip-duplicate-actions@v5
         with:
           # All of these options are optional, so you can remove them if you are happy with the defaults
@@ -98,11 +98,11 @@ jobs:
         ${{ GITHUB.WORKSPACE }}/MAC/downloads
         ${{ GITHUB.WORKSPACE }}/MAC/cache/depends
        # Runner image and everything that decides how depends builds (recipes,
-       # patches, host and builder settings) in the key: with a stale key the
-       # restored cache never matches and depends rebuilds on every run. A key
+       # patches, host and builder settings, the Seldon crate) in the key: with
+       # a stale key the restored cache never matches and depends rebuilds on every run. A key
        # miss still restores the latest cache for this OS, and depends then
        # rebuilds only the packages that changed.
-       key: ubuntu-24.04-${{ MATRIX.OS }}-${{ matrix.mac_arch || 'native' }}-${{ hashFiles('depends/Makefile', 'depends/funcs.mk', 'depends/config.site.in', 'depends/hosts/**', 'depends/builders/**', 'depends/packages/**', 'depends/patches/**') }}
+       key: ubuntu-24.04-${{ MATRIX.OS }}-${{ matrix.mac_arch || 'native' }}-${{ hashFiles('depends/Makefile', 'depends/funcs.mk', 'depends/config.site.in', 'depends/hosts/**', 'depends/builders/**', 'depends/packages/**', 'depends/patches/**', 'contrib/privacypool/seldon/Cargo.*', 'contrib/privacypool/seldon/**/*.rs') }}
        restore-keys: |
         ubuntu-24.04-${{ MATRIX.OS }}-${{ matrix.mac_arch || 'native' }}-
       
@@ -123,20 +123,6 @@ jobs:
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Add Dependencies to the System PATH
       run: ${SCRIPTS}/03-export-path.sh ${{ MATRIX.OS }} ${{ GITHUB.WORKSPACE }}
-
-    - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
-      name: Build public Seldon verifier
-      shell: bash
-      run: |
-        rustup toolchain install 1.97.0 --profile minimal
-        case "${{ matrix.OS }}" in
-          windows) rustup target add --toolchain 1.97.0 x86_64-pc-windows-gnu ;;
-          osx) rustup target add --toolchain 1.97.0 x86_64-apple-darwin aarch64-apple-darwin ;;
-        esac
-        bash "$SCRIPTS/report-build-errors.sh" doc/docker/create-bin/build-seldon.sh "${{ matrix.OS }}" | tee "$RUNNER_TEMP/seldon.log"
-        archive=$(tail -1 "$RUNNER_TEMP/seldon.log")
-        sha256sum "$archive"
-        echo "SELDON_ARCHIVE=$archive" >> "$GITHUB_ENV"
 
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Build Config
@@ -171,8 +157,8 @@ jobs:
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Package Up the Build
       run: |
-        if [[ "$GITHUB_REF" == "refs/heads/release-0.9.0-Positronic-Beta" ]]; then
-          grep -Fx '#define PACKAGE_VERSION "0.9.0-Positronic-Beta"' src/config/neurai-config.h
+        if [[ "$GITHUB_REF" == "refs/heads/release-0.9.1-Positronic-Beta" ]]; then
+          grep -Fx '#define PACKAGE_VERSION "0.9.1-Positronic-Beta"' src/config/neurai-config.h
           grep -Fx '#define CLIENT_VERSION_IS_RELEASE false' src/config/neurai-config.h
           grep -Fx '#define CLIENT_BUILD_TAG "Positronic-Beta"' src/config/neurai-config.h
           grep -q '^SELDON_ARCHIVE = .*libneurai_seldon.a$' src/Makefile
@@ -194,12 +180,12 @@ jobs:
 
   publish-beta:
     needs: build
-    if: github.event_name == 'push' && github.repository == 'NeuraiProject/Neurai' && github.ref == 'refs/heads/release-0.9.0-Positronic-Beta'
+    if: github.event_name == 'push' && github.repository == 'NeuraiProject/Neurai' && github.ref == 'refs/heads/release-0.9.1-Positronic-Beta'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     env:
-      VERSION: 0.9.0-Positronic-Beta
+      VERSION: 0.9.1-Positronic-Beta
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -243,7 +229,9 @@ jobs:
           cat > notes.md <<'NOTES'
           **Testing release. Use test funds and a separate data directory.** Back up your wallet before testing. No mainnet hard fork height or date is scheduled.
 
-          This beta includes the public Seldon verifier, initial sync improvements and the updated Qt wallet with Spanish translations.
+          **Testnet runs Seldon v1 private transactions from block 10.** Upgrade every testnet node: 0.9.0 can no longer follow the network. Start a node that is already synced once with `-reindex-chainstate`. Use `-reindex` instead if it is pruned or its address, spent or public key indexes come from a build older than 0.9.0.
+
+          Wallets now open the same addresses as other BIP39 software when the passphrase has accents or other special characters. Existing wallet files are not affected. The source notes explain how to restore older wallets of this kind from their words.
 
           - Windows x64 includes a portable ZIP and an unsigned installer.
           - Linux x86-64 includes the wallet build and a separate package without wallet support.

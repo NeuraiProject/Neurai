@@ -61,6 +61,25 @@ inline bool Enabled(int height)
     return height > 0 && GetParams().GetConsensus().IsSeldonActive(height);
 }
 
+// The same transparent boundary applies in both directions. Match the entire
+// script, without destination extraction (which also recognizes asset suffixes).
+inline bool IsPoolScript(const CScript& script)
+{
+    return script.IsPayToScriptHash() ||
+           (script.size() == 34 && script[1] == 32 &&
+            (script[0] == OP_1 || script[0] == OP_2 || script[0] == OP_3));
+}
+
+// Use the candidate block height, not the current tip, for consensus checks.
+inline bool IsActivePoolScript(const CScript& script, int height)
+{
+    if (!IsPoolScript(script)) return false;
+    if (script.IsPayToScriptHash()) return true;
+    const auto& consensus = GetParams().GetConsensus();
+    return consensus.nSegwitEnabled && consensus.IsPQWitnessActive(height) &&
+           (script[0] == OP_1 || consensus.IsStrictAuthScriptActive(height));
+}
+
 inline bool MatchesHash(const unsigned char* data, size_t size, const unsigned char* expected)
 {
     std::array<unsigned char, 32> digest{};
@@ -116,12 +135,13 @@ inline bool Row(const CTransaction& tx, Bytes& row)
         row.assign(data.begin() + tag.size(), data.end());
     }
     if (row.empty()) return !IsSeldonSpend(tx);
-    if (tx.HasRefInputs() || tx.nLockTime != 0 || tx.HasWitness()) return false;
+    if (tx.HasRefInputs() || tx.nLockTime != 0) return false;
     if (row.front() == 1) {
+        // Deposits spend a real coin. Its ordinary script rules validate the witness.
         if (tx.nVersion != 2 || tx.vin.size() != 1 || tx.vin[0].nSequence != CTxIn::SEQUENCE_FINAL)
             return false;
     } else {
-        if (!IsSeldonSpend(tx) || tx.vout[0].nValue != 0 ||
+        if (!IsSeldonSpend(tx) || tx.HasWitness() || tx.vout[0].nValue != 0 ||
             row.front() < 2 || row.front() > 5 || row.size() != seldon_ipa::ROW[row.front()] + 8 ||
             !FeeQuote(PoolFee(tx))) return false;
         row.resize(row.size() - 8);
@@ -144,7 +164,7 @@ inline bool Row(const CTransaction& tx, Bytes& row)
     case 3: {
         if (row.size() != Config::withdrawalSize || tx.vout.size() != 2) return false;
         const auto& pay = tx.vout[1];
-        if (!pay.scriptPubKey.IsPayToPublicKeyHash() ||
+        if (!IsPoolScript(pay.scriptPubKey) ||
             pay.nValue <= 0 || value != static_cast<uint64_t>(pay.nValue)) return false;
         return MatchesHash(pay.scriptPubKey.data(), pay.scriptPubKey.size(), row.data() + 73);
     }
@@ -188,7 +208,7 @@ inline bool BindInput(const CTransaction& tx, const CCoinsViewCache* view, Bytes
     if (tx.vin.size() != 1) return false;
     const auto& input = tx.vin.front();
     const auto& coin = view->AccessCoin(input.prevout);
-    if (coin.IsSpent() || !MoneyRange(coin.out.nValue) || !coin.out.scriptPubKey.IsPayToPublicKeyHash()) return false;
+    if (coin.IsSpent() || !MoneyRange(coin.out.nValue) || !IsPoolScript(coin.out.scriptPubKey)) return false;
     static const std::string domain = Settings().InputDomain();
     CSHA256 hash;
     hash.Write(reinterpret_cast<const unsigned char*>(domain.data()), domain.size());
@@ -220,8 +240,8 @@ inline Result CheckReserve(const CTransaction& tx, const CCoinsViewCache& inputs
     if (row.empty()) return Result::Valid;
     if (row.front() == 1) {
         const auto& coin = inputs.AccessCoin(tx.vin[0].prevout);
-        if (coin.nHeight >= static_cast<unsigned int>(height) ||
-            !coin.out.scriptPubKey.IsPayToPublicKeyHash()) return Result::Invalid;
+        if (coin.IsSpent() || coin.nHeight >= static_cast<unsigned int>(height) ||
+            !IsActivePoolScript(coin.out.scriptPubKey, height)) return Result::Invalid;
         return Result::Valid;
     }
     // Account for exactly one pool fee. Full parent-state verification
@@ -229,6 +249,7 @@ inline Result CheckReserve(const CTransaction& tx, const CCoinsViewCache& inputs
     if (valueIn != 0) return Result::Invalid;
     valueIn = static_cast<CAmount>(PoolFee(tx));
     if (row.front() != 3) return Result::Valid;
+    if (!IsActivePoolScript(tx.vout[1].scriptPubKey, height)) return Result::Invalid;
     const auto& keys = Settings().Keys();
     const CAmount released = tx.vout[1].nValue;
     if (!MoneyRange(released) || valueIn > MAX_MONEY - released || !BindInput(tx, &inputs, row))

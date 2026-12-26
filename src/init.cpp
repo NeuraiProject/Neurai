@@ -1841,8 +1841,8 @@ static std::string CheckDestinationIndexes(const CChainParams& params, CBlockTre
         return _("Incompatible or unreadable destination index format");
 
     writeSchema = legacy || previous != consensus.nStrictAuthScriptHeight;
-    // Only on Mainnet does Seldon start at the destination index boundary.
-    // 1.0.7 can reopen an adopted directory without updating its marker.
+    // Only a Mainnet directory can be reopened by 1.0.7, which connects blocks
+    // from H without updating the marker. No 1.0.7 node runs the reset testnet.
     const bool verifyCheckpoints = mainnet && consensus.nSeldonHeight != Consensus::NO_ACTIVATION_HEIGHT;
     if (!writeSchema && !verifyCheckpoints) return {};
 

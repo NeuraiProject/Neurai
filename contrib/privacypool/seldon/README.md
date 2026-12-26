@@ -2,11 +2,11 @@
 
 Seldon is the Neurai privacy protocol. Version 1 combines Pasta curves, Halo2 IPA with Zakura, a shared Priority scheduler and ML-KEM-768 for note delivery. The node derives its verification keys locally and checks the configured fingerprint. ML-KEM protects note delivery. The proof system and transaction authorization have separate security assumptions.
 
-This implementation is experimental and awaits independent review. Public testnet and mainnet have no scheduled Seldon height. Use disposable funds for rehearsals. See the [activation and upgrade guide](../../../doc/seldon-deployment.md).
+This implementation is experimental and awaits independent review. This branch sets Seldon activation at block 10 for public testnet. Mainnet has no scheduled height. Use disposable funds for rehearsals. See the [activation and upgrade guide](../../../doc/seldon-deployment.md).
 
 ## Protocol identity
 
-Positronic schedules the network upgrade. Seldon has its own protocol version. Run `neurai-cli -testnet -datadir="$DATADIR" getseldonstate` against a configured testnet node. Check `protocol` (`Seldon`), `version` (`1`) and `profile` before using a wallet or reader. The version describes the protocol independently of the Cargo package release and the verifier fingerprint.
+Positronic schedules the network upgrade. Seldon has its own protocol version. Run `neurai-cli -testnet -datadir="$DATADIR" getseldonstate` against a testnet node. Check `protocol` (`Seldon`), `version` (`1`) and `profile` before using a wallet or reader. The version describes the protocol independently of the Cargo package release and the verifier fingerprint.
 
 | Version | Carrier | Address prefix and family | State | Lab network magic |
 |---|---|---|---|---|
@@ -16,7 +16,9 @@ Start with a fresh lab directory and wallet. Issue new private addresses. Previo
 
 ## Build for public network parameters
 
-Use a fresh build tree with the [normal dependencies](../../../doc/build-unix.md) and Rust 1.97. From the repository root, build the locked Rust library for the same target as the node. The following example uses the portable profile.
+The [depends system](../../../depends/README.md#seldon-verifier) builds this library with a pinned toolchain, and `configure` finds it. That path needs neither Rust nor the steps below.
+
+To build it yourself, use a fresh build tree with the [normal dependencies](../../../doc/build-unix.md) and Rust 1.97. From the repository root, build the locked Rust library for the same target as the node. The following example uses the portable profile.
 
 ```sh
 pool=contrib/privacypool/seldon
@@ -34,18 +36,18 @@ The verifier runs independently of the wallet. Enable wallet operations with `-s
 
 Configure the build above with wallet support and `--with-gui=qt6`, then run `make -C src qt/neurai-qt`. The **Seldon** tab uses the integrated node and the current wallet. It needs no separate RPC server, credentials or external proof parameters. Builds without Seldon omit the tab.
 
-On a scheduled network use a backed-up BIP39 wallet with full history and `-seldonwallet=1 -prune=0`. Wait for synchronization and for the activation block to connect. For local testing, use a fresh, disposable data directory with `-regtest -forkheight=4`. Public networks currently have no scheduled activation. Leave private wallet operations disabled there.
+On a scheduled network use a backed-up BIP39 wallet with full history and `-seldonwallet=1 -prune=0`. Wait for synchronization and for the activation block to connect. For local testing, use a fresh, disposable data directory with `-regtest -forkheight=4`. The public testnet activation height is set to block 10. Mainnet has no scheduled activation. Leave private wallet operations disabled there.
 
 1. Select **Refresh** to read the wallet. If restoring from seed, [recover the accounts](#validation-and-recovery) before issuing addresses. **New private address** reserves one of 64 accounts. Back up the wallet after each issue. Selecting an existing account retrieves the same address without reserving another.
-2. Use **Receive** to copy the entire private address. **Deposit** consumes a single confirmed, spendable P2PKH output and credits its value minus the selected fee. Check the funding outpoint and net credit before approving.
-3. **Private send** takes a complete Seldon address and a net XNA amount. **Withdraw** pays a public P2PKH address from an exact note. Select a recent note to calculate the payout or enter the net amount for an older note. The chosen account pays the fee. Check the account, destination and total debit before confirming.
+2. Use **Receive** to copy the entire private address. **Deposit** consumes one confirmed P2SH, PQ v2 or ECDSA v3 output the wallet can sign and credits its value minus the selected fee. Check the funding outpoint and net credit before approving.
+3. **Private send** takes a complete Seldon address and a net XNA amount. **Withdraw** pays a P2SH, AuthScript v1, PQ v2 or ECDSA v3 address from an exact note. Select a recent note to calculate the payout or enter the net amount for an older note. The chosen account pays the fee. Check the account, destination and total debit before confirming.
 4. Save the transaction ID. Refresh after a block or payment to update the selected account's balances. **Receipts** shows the latest 100 receipts across all accounts, including spending transaction IDs. If a submission is interrupted, [check the saved payment](#reviewing-an-interrupted-outgoing-payment) before sending again. Qt never resubmits automatically.
 
 Scans and proofs run on a worker thread. If the wallet was locked, Qt requests an unlock for the operation and restores the lock when it finishes. **Hide details** clears the page. Leaving the tab also clears it, and encrypted wallets hide the displayed snapshot after two minutes. Text copied to the system clipboard can remain there.
 
 ## Build the isolated node
 
-Use a fresh Linux x86-64 source tree for each build configuration. Configure Neurai with wallet support and Berkeley DB. Use Rust 1.97 and the locked dependencies. The additional makefile sets `ENABLE_SELDON` for this build. From this directory, build the library and link it into the daemon.
+Use a fresh Linux x86-64 source tree for each build configuration. Configure Neurai with wallet support and Berkeley DB. With a depends prefix, add `--without-seldon` to leave out the public verifier. Use Rust 1.97 and the locked dependencies. The additional makefile sets `ENABLE_SELDON` for this build. From this directory, build the library and link it into the daemon.
 
 ```sh
 cargo build --locked --release --lib --features asm
@@ -66,7 +68,17 @@ The isolated network uses the testnet genesis, distinct wire magic, the `testnet
   -seldonwallet=1
 ```
 
-Use the same profile and height for all peers and for reindexing. The height is part of the wallet scope and the index fingerprint. `getseldonstate` reports the confirmed state. Admission checks the next block height. The wallet supports `getnewprivateaddress`, `privatedeposit`, `privatesend`, `privatewithdraw`, `getprivatebalance`, `listprivatetransactions` and `rescanprivatewallet`. Use integer base units for amounts and fees. The wallet funds each deposit with one confirmed P2PKH output worth the credited amount plus the fee. Private spends pay their own fee from the pool. The confirmed state reports gross `outflow` including private fees and public payouts. Use `-seldonindexlimit` to set a local identifier limit, `-seldonrecheck` to choose pending proof verification and `-seldonminingage` to enable local age preference. Run `neuraid -help -help-debug` for defaults and constraints.
+Use the same profile and height for all peers and for reindexing. The height is part of the wallet scope and the index fingerprint. `getseldonstate` reports the confirmed state. Admission checks the next block height. The wallet supports `getnewprivateaddress`, `privatedeposit`, `prepareprivatedeposit`, `privatesend`, `privatewithdraw`, `getprivatebalance`, `listprivatetransactions` and `rescanprivatewallet`. Use integer base units for amounts and fees. The wallet funds each deposit with one confirmed eligible output worth the credited amount plus the fee. Private spends pay their own fee from the pool. The confirmed state reports gross `outflow` including private fees and public payouts. Use `-seldonindexlimit` to set a local identifier limit, `-seldonrecheck` to choose pending proof verification and `-seldonminingage` to enable local age preference. Run `neuraid -help -help-debug` for defaults and constraints.
+
+### Eligible public scripts
+
+Consensus applies the same rule to the confirmed output spent by a deposit and to the payout of a withdrawal. The entire locking script must be P2SH or a 32-byte AuthScript program of version 1 (contract), 2 (strict PQ) or 3 (strict ECDSA), active at the candidate block height. Legacy P2PKH, other witness versions and scripts with appended asset data are excluded in both directions. The original script must authorize the deposit under ordinary transaction rules.
+
+The rule covers the immediate input or payout only. A later transparent payment can spend a withdrawal to pay a Legacy address. An operator using P2SH or AuthScript can still receive a direct withdrawal. The rule does not identify operators or establish the history of the funds.
+
+For an externally managed contract, run `prepareprivatedeposit txid vout amount fee [account]` on the intended receiving wallet. The returned transaction hex credits that wallet's issued private account. The RPC does not reserve the coin, sign or broadcast. Only sign a template from a trusted receiving wallet. Complete the input script or witness with the appropriate tooling and submit with `sendrawtransaction`. Use `privatedeposit` for wallet-spendable outputs.
+
+Rebuild the Rust library and C++ binaries together. The wallet interface now passes the complete variable-length funding script (public ABI 2, isolated lab ABI 4). Existing experimental chains with P2PKH pool operations are incompatible with this consensus rule. Use a fresh test chain for the pilot.
 
 ## Strengthened note hash
 
@@ -88,7 +100,7 @@ Block readers must preserve all input-bearing versions including `0x31444c53`. A
 | Outputs | Standard vector with one output, or two for a withdrawal |
 | Lock time | Four zero bytes |
 
-Include the prefix and empty input count in both transaction hashes. Option 4 carries no witness or reference-input data. The first output has zero value and carries `OP_RETURN OP_PUSHDATA2`, marker `SLD1`, the fixed action row and an unsigned 64-bit little-endian fee. A withdrawal adds the exact P2PKH payout. The public spend context commits to the version, option byte, lock time and fee under the configured genesis, activation and profile. Deposits keep version 2 with a real input, the credit on the carrier and no fee suffix. Readers should recognize the encoding independently of height. Validation enforces activation with the candidate block height.
+Include the prefix and empty input count in both transaction hashes. Option 4 carries no witness or reference-input data. The first output has zero value and carries `OP_RETURN OP_PUSHDATA2`, marker `SLD1`, the fixed action row and an unsigned 64-bit little-endian fee. A withdrawal adds one public payout and commits to its exact script. The public spend context commits to the version, option byte, lock time and fee under the configured genesis, activation and profile. Deposits keep version 2 with one real input and its normal scriptSig or witness, the credit on the carrier and no fee suffix. Readers should recognize the encoding independently of height. Validation enforces activation with the candidate block height.
 
 `privatedeposit txid index amount fee [account]` credits the requested amount. `privatesend amount fee recipient [account]` and `privatewithdraw amount fee destination [account]` specify net amounts. Wallet fee choices and consensus fees for private spends are 10,000,000, 20,000,000, 40,000,000, 80,000,000 and 160,000,000 base units. Transparent deposit fees follow ordinary consensus accounting. Above 256 pending work units local admission requires at least 20,000,000 per payment. The pending cap is 512 units. Price tiers disclose urgency and do not guarantee inclusion.
 

@@ -193,21 +193,30 @@ static CAmount SeldonAmount(const UniValue& arg)
     return amount;
 }
 
-static UniValue SeldonPayment(const JSONRPCRequest& request, uint32_t op)
+static UniValue SeldonPayment(const JSONRPCRequest& request, uint32_t op, bool unsignedDeposit = false)
 {
     auto* wallet = GetWalletForJSONRPCRequest(request);
     if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
     const auto& params = request.params;
     const size_t required = op == 1 ? 4 : 3;
     if (request.fHelp || params.size() < required || params.size() > required + 1) {
+        if (unsignedDeposit)
+            throw std::runtime_error(
+                "prepareprivatedeposit txid vout amount fee ( account )\n"
+                "Return unsigned Seldon v1 deposit transaction hex for an external signer. Does not reserve, sign or broadcast.\n"
+                "The note credits this wallet's issued private account (default 0). Verify the intended wallet before signing.\n"
+                "Use one confirmed P2SH or AuthScript v1/v2/v3 output worth amount plus fee in base units.\n"
+                "Only complete the input script or witness, then submit with sendrawtransaction.\n"
+                + HelpExampleCli("prepareprivatedeposit", "\"<txid>\" 0 100000000 10000000 0"));
         const std::string usage = op == 1 ? "privatedeposit txid vout amount fee ( account )" :
             op == 2 ? "privatesend amount fee recipient ( account )" :
                       "privatewithdraw amount fee destination ( account )";
         const std::string example = op == 1 ? HelpExampleCli("privatedeposit", "\"<txid>\" 0 100000000 10000000 0") :
             op == 2 ? HelpExampleCli("privatesend", "100000000 10000000 \"<private_recipient>\" 0") :
-                      HelpExampleCli("privatewithdraw", "100000000 10000000 \"<p2pkh_address>\" 0");
+                      HelpExampleCli("privatewithdraw", "100000000 10000000 \"<ecdsa_v3_address>\" 0");
         throw std::runtime_error(usage + "\nSubmit a Seldon v1 payment. Amount and fee are positive integers in base units (100000000 per XNA).\n"
-            "Fees are 10000000, 20000000, 40000000, 80000000 or 160000000 base units. Only deposits need a confirmed P2PKH input worth amount plus fee.\n"
+            "Fees are 10000000, 20000000, 40000000, 80000000 or 160000000 base units. Deposits need one confirmed spendable input worth amount plus fee.\n"
+            "Deposits and withdrawals support P2SH, AuthScript v1, PQ v2 and ECDSA v3. Legacy P2PKH is excluded in both directions.\n"
             "Recipients get the requested net amount. Use an issued account from 0 to 63 (default 0). Sends use an exact note, "
             "a split or a two-note join. Withdrawals need an exact note covering amount plus fee.\n"
             "Returns the transaction ID. Check getprivatepayment after an interrupted send or withdrawal.\n"
@@ -232,7 +241,7 @@ static UniValue SeldonPayment(const JSONRPCRequest& request, uint32_t op)
     using Mode = seldon_wallet::Scan::Mode;
     if (op == 1) scan.Run(Mode::Resume);
     else scan.Run(op == 2 ? Mode::Send : Mode::Withdraw, amount + fee, account);
-    return scan.Payment(point, amount, fee, account, op, op == 1 ? "" : params[2].get_str());
+    return scan.Payment(point, amount, fee, account, op, op == 1 ? "" : params[2].get_str(), nullptr, unsignedDeposit);
 }
 
 static uint256 PaymentHash(const UniValue& value)
@@ -315,6 +324,7 @@ static UniValue retryprivatepayment(const JSONRPCRequest& request)
 }
 
 static UniValue privatedeposit(const JSONRPCRequest& request) { return SeldonPayment(request, 1); }
+static UniValue prepareprivatedeposit(const JSONRPCRequest& request) { return SeldonPayment(request, 1, true); }
 static UniValue privatesend(const JSONRPCRequest& request) { return SeldonPayment(request, 2); }
 static UniValue privatewithdraw(const JSONRPCRequest& request) { return SeldonPayment(request, 3); }
 
@@ -3988,6 +3998,7 @@ static const CRPCCommand commands[] =
 #ifdef ENABLE_SELDON
     { "wallet",             "getnewprivateaddress",     &getnewprivateaddress,     {} },
     { "wallet",             "privatedeposit",           &privatedeposit,           {"txid", "vout", "amount", "fee", "account"} },
+    { "wallet",             "prepareprivatedeposit",    &prepareprivatedeposit,    {"txid", "vout", "amount", "fee", "account"} },
     { "wallet",             "getprivatepayment",        &getprivatepayment,        {"original_txid"} },
     { "wallet",             "retryprivatepayment",      &retryprivatepayment,      {"original_txid", "current_txid", "tip", "action"} },
     { "wallet",             "privatesend",              &privatesend,              {"amount", "fee", "recipient", "account"} },

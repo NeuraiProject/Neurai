@@ -1,3 +1,11 @@
+> **Obsolete.** These steps target Ubuntu 18.04 with GCC 7 and cannot build this
+> version. It needs a C++20 compiler (GCC 12 or newer), Qt 6 and the Seldon
+> verifier, and it no longer supports the 32-bit targets listed here. Build
+> Linux, Windows and macOS binaries with the
+> [Docker release builder](../../doc/docker/create-bin/README.md), or follow the
+> [build guides](../../doc/README.md). This page remains as a reference for
+> older releases.
+
 Automated/Manual Build Process
 ==============
 

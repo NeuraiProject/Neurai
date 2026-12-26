@@ -42,8 +42,8 @@ Defaults are `positronic-upgrade-v1`, `user`, and `x86_64`. Builds use the remot
 so local changes are not included. Annotated tags are resolved to their underlying commit. A name that is both a branch
 and a tag is rejected. The selected revision must provide a compatible
 `depends` system and configure options; macOS also requires `contrib/mac-cross`.
-It must also provide the Seldon crate and lock file. The builder uses Rust 1.97.0
-and the public-network verifier for each target. Its archive checksum is recorded
+It must also provide `depends/packages/seldon.mk`, which builds the public-network
+Seldon verifier with a pinned Rust toolchain. The archive checksum is recorded
 in the build metadata. Building the verifier does not schedule an activation.
 
 The builder compiles the selected remote revision without applying source

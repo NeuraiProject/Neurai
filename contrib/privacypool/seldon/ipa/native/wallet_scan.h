@@ -797,15 +797,19 @@ public:
     }
 
     UniValue Payment(const COutPoint& point, CAmount amount, CAmount fee, uint32_t account,
-                     uint32_t op, const std::string& destination, PaymentIntent* retry = nullptr)
+                     uint32_t op, const std::string& destination, PaymentIntent* retry = nullptr,
+                     bool unsignedDeposit = false)
     {
+        if (unsignedDeposit && op != 1)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Only a deposit can be prepared for external signing");
         if (account >= accounts)
             throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown Seldon v1 account");
         const auto expected = op == 1 ? amount + fee : fee;
-        // The spend descriptor has zeroed funding fields and carries the
-        // fee at offset 36. Only deposits select and sign a real UTXO.
-        Bytes descriptor(44, 0);
+        // Match wallet.rs: outpoint, value/fee, net amount, then the full
+        // funding script (23 or 34 bytes), private recipient or payout hash.
+        Bytes descriptor(52, 0);
         WriteLE64(descriptor.data() + 36, expected);
+        WriteLE64(descriptor.data() + 44, amount);
         if (op == 1) {
             std::copy(point.hash.begin(), point.hash.end(), descriptor.begin());
             WriteLE32(descriptor.data() + 32, point.n);
@@ -814,15 +818,14 @@ public:
             CheckChain();
             EnsureWalletIsUnlocked(&wallet);
             const auto& coin = pcoinsTip->AccessCoin(point);
-            if (coin.IsSpent() || coin.out.nValue != expected || !coin.out.scriptPubKey.IsPayToPublicKeyHash() ||
-                !(wallet.IsMine(coin.out) & ISMINE_SPENDABLE) || wallet.IsSpent(point.hash, point.n) ||
-                wallet.IsLockedCoin(point.hash, point.n))
-                throw JSONRPCError(RPC_WALLET_ERROR, "Expected an available confirmed wallet P2PKH input of the exact value");
+            if (coin.IsSpent() || coin.out.nValue != expected ||
+                !seldon::IsActivePoolScript(coin.out.scriptPubKey, chainActive.Height() + 1) ||
+                (!unsignedDeposit && !(wallet.IsMine(coin.out) & ISMINE_SPENDABLE)) ||
+                wallet.IsSpent(point.hash, point.n) || wallet.IsLockedCoin(point.hash, point.n) || mempool.isSpent(point))
+                throw JSONRPCError(RPC_WALLET_ERROR, "Expected an available confirmed P2SH or AuthScript v1/v2/v3 wallet input of the exact value");
             const auto& script = coin.out.scriptPubKey;
             descriptor.insert(descriptor.end(), script.begin(), script.end());
         }
-        descriptor.resize(77);
-        WriteLE64(descriptor.data() + 69, amount);
         CScript payout;
         if (op == 2) {
             if (destination.size() != seldon_ipa::ADDRESS_LEN)
@@ -830,8 +833,8 @@ public:
             descriptor.insert(descriptor.end(), destination.begin(), destination.end());
         } else if (op == 3) {
             payout = GetScriptForDestination(DecodeDestination(destination));
-            if (!payout.IsPayToPublicKeyHash())
-                throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Expected a P2PKH payout address on the selected network");
+            if (!seldon::IsActivePoolScript(payout, target.load() + 1))
+                throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Expected a P2SH or AuthScript v1/v2/v3 payout address on the selected network");
             std::array<unsigned char, 32> digest;
             CSHA256().Write(payout.data(), payout.size()).Finalize(digest.data());
             descriptor.insert(descriptor.end(), digest.begin(), digest.end());
@@ -866,6 +869,10 @@ public:
         if (mempool.GetTransactionsUpdated() != revision) {
             throw JSONRPCError(RPC_WALLET_ERROR, "Seldon v1 mempool changed, retry the payment");
         }
+        // Generic AuthScript v1 contracts are managed by external tooling.
+        // Return only an unsigned template. The normal signing path still
+        // requires a spendable wallet coin and never broadcasts a template.
+        if (unsignedDeposit) return EncodeHexTx(CTransaction(tx));
         {
             LOCK(wallet.cs_wallet);
             EnsureWalletIsUnlocked(&wallet);

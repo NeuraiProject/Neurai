@@ -618,24 +618,28 @@ impl Session {
     }
 
     pub fn prove(&self, mut input: &[u8], op: u32, account: u32) -> Option<Vec<u8>> {
-        let prevout = take::<69>(&mut input)?;
+        // The fixed header is outpoint, input value (or spend fee) and net amount.
+        // The remaining bytes are the deposit script, private recipient or payout hash.
+        let prevout = take::<44>(&mut input)?;
         let amount = u64::from_le_bytes(take(&mut input)?);
         if !self.sealed || !(1..=MAX_MONEY).contains(&amount) {
             return None;
         }
         let payer = self.wallets.get(account as usize)?;
         let pool = Sha256::digest(self.profile).into();
-        if op == 1 && input.is_empty() {
-            let ctx = context(&self.network, pool, &prevout);
+        if op == 1 {
+            // C++ checks the exact script template against the confirmed coin.
+            if !matches!(input.len(), 23 | 34) {
+                return None;
+            }
+            let ctx = context(&self.network, pool, &prevout, input);
             let funding = Sha256::digest(&prevout[..36]).into();
             let (_, tx) = signing::deposit(payer, funding, amount, ctx);
             payer.receive(tx.action, tx.amount, &tx.record)?;
             return Some(tx.encode());
         }
         let fee = u64::from_le_bytes(prevout[36..44].try_into().ok()?);
-        if !crate::state::valid_spend_fee(fee)
-            || prevout[..36].iter().chain(&prevout[44..]).any(|&v| v != 0)
-        {
+        if !crate::state::valid_spend_fee(fee) || prevout[..36] != [0; 36] {
             return None;
         }
         let gross = amount.checked_add(fee).filter(|v| *v <= MAX_MONEY)?;

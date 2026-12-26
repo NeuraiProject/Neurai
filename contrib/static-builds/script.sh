@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# OBSOLETE: this script targets Ubuntu 18.04 with GCC 7 and cannot build the
+# current version, which needs C++20, Qt 6 and the Seldon verifier. Use
+# doc/docker/create-bin/build.sh instead.
 # Set DISTNAME, BRANCH and MAKEOPTS to the desired settings
 DISTNAME=neurai-2.0.3
 MAKEOPTS="-j4"

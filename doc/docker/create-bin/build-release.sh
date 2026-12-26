@@ -33,6 +33,10 @@ if [[ -n "${SOURCE_COMMIT:-}" ]]; then
     git -C "$source_root" checkout --detach "$SOURCE_COMMIT"
 fi
 cd "$source_root"
+if [[ ! -f depends/packages/seldon.mk ]]; then
+    echo "Branch $BRANCH does not build the Seldon verifier in depends; use a compatible branch" >&2
+    exit 1
+fi
 
 configure_options=(
     --prefix=/ --disable-debug --disable-tests --disable-gui-tests
@@ -94,9 +98,8 @@ make -C depends -j"$JOBS" HOST="$host" PREFIX="$depends_prefix" \
     JOBS="$JOBS" DEBUG= NO_QT="$no_qt" \
     SOURCES_PATH=/cache/sources BASE_CACHE=/cache/built "${depends_options[@]}"
 
-export JOBS
-seldon_archive=$(build-seldon "$target")
-configure_options+=("--with-seldon=$seldon_archive")
+# config.site selects this archive.
+seldon_archive=$depends_prefix/lib/libneurai_seldon.a
 ./autogen.sh
 CONFIG_SITE="$depends_prefix/share/config.site" ./configure \
     "${configure_options[@]}" \

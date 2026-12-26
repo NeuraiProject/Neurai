@@ -20,6 +20,9 @@ Images
 | `Dockerfile-Linux64-qc-depin-testnet-qt` | Debian 12 | local checkout | neuraid, neurai-cli, neurai-tx, neurai-qt |
 | `Dockerfile-Win64-bin-v2` | Ubuntu 24.04 | clones the `positronic-upgrade-v1` branch from GitHub | Windows x86_64 neuraid, neurai-cli, neurai-qt (same steps as the CI `windows` job; no neurai-tx) |
 
+The `depends` system also builds the Seldon verifier, which every image needs. It
+downloads its own Rust toolchain.
+
 The images that clone from GitHub ignore local changes; use the `qc` images
 to build the working tree.
 

@@ -51,5 +51,6 @@ Bundled in the source tree (no installation needed):
 | QRKude (GUI QR codes) | 0.1.0 | `src/qrkude` |
 
 The [Seldon v1 build](../contrib/privacypool/seldon/README.md)
-uses Rust 1.97 and the dependencies pinned in its Cargo.lock file. SQLite
-3.51.3 or later is optional on supported POSIX targets. A network with a scheduled Seldon activation requires the public verifier, including on nodes built without wallet support.
+uses Rust 1.97 and the dependencies pinned in its Cargo.lock file. The
+[depends package](../depends/packages/seldon.mk) downloads both. SQLite
+3.51.3 or later is optional on supported POSIX targets. Testnet schedules Seldon at block 10, so every build requires the public verifier, including nodes built without wallet support.

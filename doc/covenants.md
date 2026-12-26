@@ -121,7 +121,8 @@ updated; this is intentionally incompatible.
 
 The reset testnet runs blocks 1-9 with the rules that predate the new NIPs,
 and **block 10** activates the following Positronic rules. Consensus cleanup
-has its own testnet activation at block 100,000.
+has its own testnet activation at block 100,000. Seldon v1 also runs from
+block 10; see [its deployment guide](seldon-deployment.md).
 
 - the opt-in switches (`nOptInFeaturesHeight`): AuthScript v1, the introspection
   and hash opcodes, 64-bit arithmetic, OP_CAT/OP_SPLIT/CTV, tx v3 with `vrefin`
@@ -138,8 +139,9 @@ has its own testnet activation at block 100,000.
   minutes, as before), the block version flag `0x40000000` required on every
   block (and permitted before block 10) and peers below protocol 70031 dropped.
 
-The reset testnet keeps the `RUEN` message start and port 19100. It announces
-protocol 70031 and refuses older peers from the first handshake. Mainnet
+The reset testnet keeps the `RUEN` message start and port 19100. It refuses
+peers below protocol 70031 from the first handshake. Nodes announce 70032 and
+require it once their tip reaches block 10. Mainnet
 builds with a scheduled Positronic height announce 70032 and enforce that
 minimum once their tip reaches H. Unscheduled builds announce 70031.
 

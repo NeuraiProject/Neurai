@@ -1,27 +1,27 @@
 # Seldon v1 activation and migration
 
-**Release status** — Both public heights are unscheduled. This branch is a candidate for testing. A release needs independent review of the public profile and a coordinated testnet rehearsal.
+**Release status** — This branch sets Seldon activation at block 10 for public testnet. Mainnet is unscheduled. This branch is a candidate for testing. A release needs independent review of the public profile and a coordinated testnet rehearsal.
 
 ## Build and identity
 
-Use the [public build instructions](../contrib/privacypool/seldon/README.md#build-for-public-network-parameters). Build one archive for each target triple. Use the locked dependencies and the portable profile by default. For compatible x86-64 hosts, test `--features public-network,asm` against the portable build. Both must produce the same verifier fingerprint.
+The [depends system](../depends/README.md#seldon-verifier) builds the public verifier with a pinned toolchain, and `configure` selects it. Release builds use this path. For other builds use the [public build instructions](../contrib/privacypool/seldon/README.md#build-for-public-network-parameters). Build one archive for each target triple. Use the locked dependencies and the portable profile by default. For compatible x86-64 hosts, test `--features public-network,asm` against the portable build. Both must produce the same verifier fingerprint.
 
-The configure option `--with-seldon=/absolute/path/to/libneurai_seldon.a` selects the public verifier. Automated builds may export `SELDON_ARCHIVE` with that path before running the normal configure stage. With Cargo `--target`, the target triple appears between the target directory and `release`. Rebuild from clean sources when changing profiles. Check the target architecture and archive digest before publishing.
+The configure option `--with-seldon=/absolute/path/to/libneurai_seldon.a` selects another public verifier and takes precedence over the depends one. Automated builds may export `SELDON_ARCHIVE` with that path before running the normal configure stage. With Cargo `--target`, the target triple appears between the target directory and `release`. Rebuild from clean sources when changing profiles. Check the target architecture and archive digest before publishing.
 
-A public activation requires a linked verifier even for mining nodes, Qt and builds without wallet support. The isolated makefile uses a different Rust symbol, chain magic and storage scope. Keep its databases, addresses and keys separate. Public binaries reject laboratory profile and activation overrides.
+A public activation requires a linked verifier even for mining nodes, Qt and builds without wallet support. The testnet height is compiled in, so every build of this branch needs the archive, including Mainnet-only nodes. Without it `chainparams.cpp` stops with `Scheduled testnet activation requires --with-seldon`. The isolated makefile uses a different Rust symbol, chain magic and storage scope. Keep its databases, addresses and keys separate. Public binaries reject laboratory profile and activation overrides.
 
 ## Network rules
 
 | Network | First eligible block | Peer behavior |
 | --- | --- | --- |
 | Mainnet | `POSITRONIC_HEIGHT` in [chainparams.cpp](../src/chainparams.cpp) | Announce 70032 once scheduled. Require 70032 from tip H. |
-| Public testnet | `SELDON_TESTNET_HEIGHT` in the same file | Keep the existing 70031 minimum before the new height. Announce 70032 once scheduled and require it from the activation tip. |
+| Public testnet | Block 10, `SELDON_TESTNET_HEIGHT` in the same file | Announce 70032. Require 70031 at the handshake and 70032 once the tip reaches block 10. |
 | Regtest | Set `-forkheight=H` for a unified rehearsal. Use H greater than zero. | Exercises the mainnet peer transition. |
 | Isolated lab | Explicit lab height and matching lab profile | Loopback only, separate data directory. |
 
 Mainnet will activate Seldon together with the other 20 Positronic rules. No activation height or date has been selected. Rehearse on a private network with Mainnet parameters before scheduling. Allow at least one month between announcing the available compatible binaries and the expected activation. Monitor node versions during this period and confirm the exact schedule with seed operators and mining pools.
 
-The default sentinel is `Consensus::NO_ACTIVATION_HEIGHT`. On the running testnet, preserve the original block-time transition at 10 and consensus cleanup at 100000. Changing a public Seldon height requires a new build.
+The default sentinel is `Consensus::NO_ACTIVATION_HEIGHT`. On testnet, Seldon shares block 10 with the block-time transition. Consensus cleanup stays at 100000. Changing a public Seldon height requires a new build. Never change it once the network holds a deposit. Private transactions commit to the activation height, so the blocks that contain them fail validation under any other height.
 
 The first connected Seldon block binds the index to the network, height and verifier, even if it contains no pool activity. Before that point, a revised schedule or an unscheduled verifier build can reuse the index. The node clears an obsolete pre-activation binding only after checking that neither checkpoints nor identifiers exist. Records on disconnected branches count too.
 
@@ -29,14 +29,29 @@ Once records exist, use the matching build or a separate data directory. Both re
 
 - On Mainnet with `-addressindex`, `-spentindex` or `-pubkeyindex`, a missing or invalid checkpoint on the connected branch at **any** height from activation through the stored tip requires a full `-reindex`. Both branches of an interrupted coins flush must be covered. A prior upgrade marker cannot prove which binary connected those blocks.
 - If initial sync or a rebuild stops before the first coins flush, restart normally with the same options. Schema 2 with the same height allows an existing empty chainstate database to resume. Only its valid obfuscation key may be present. A missing database or a database with coins and no readable tip or flush pair fails the scheduled Mainnet check. Never delete the chainstate to bypass recovery.
-- Without those indexes, a node with complete block history and `-prune=0` can use `-reindex-chainstate` to reconstruct missing checkpoints from the original blocks. On testnet the destination index boundary at height 10 is independent of the Seldon schedule.
+- Without those indexes, a node with complete block history and `-prune=0` can use `-reindex-chainstate` to reconstruct missing checkpoints from the original blocks. On testnet the destination index boundary and Seldon both start at block 10. See [upgrading a testnet node](#upgrading-a-testnet-node).
 - With manual or automatic pruning enabled, the node rejects `-reindex-chainstate` before rebuilding any database. Remove that option to restart normally. If recovery is required after pruning, restore a verified complete backup or use `-reindex` and allow for a full blockchain download. Turning off pruning does not restore deleted blocks.
 
 Read `getblockchaininfo` and inspect `positronic.heights.seldon_v1`. A null height means unscheduled. An absent key means the node lacks the verifier. On testnet inspect the individual heights because its schedule is split. On a scheduled network, use `getseldonstate` to check the protocol, version, fingerprint, block hash and confirmed balance. Wait for index recovery to finish if the RPC returns the warmup error.
 
-At tip H−1 the mempool and template builder evaluate the next block under the new rules. The wallet can prepare a deposit funded by a confirmed transparent output. The pool remains inactive and private balances stay unavailable until H is connected. Check H−1, H, H+1 and a rollback across H with the final binary. Peer eligibility follows the tip. Require the same chain, activation height and profile across participating nodes.
+At tip H−1 the mempool and template builder evaluate the next block under the new rules. The wallet can prepare a deposit from a confirmed eligible output. Use a spendable P2SH output for the first block if strict AuthScript activates at H too. The pool remains inactive and private balances stay unavailable until H is connected. Check H−1, H, H+1 and a rollback across H with the final binary. Peer eligibility follows the tip. Require the same chain, activation height and profile across participating nodes.
+
+## Upgrading a testnet node
+
+Testnet ran past block 10 before Seldon was scheduled there. The activation is retroactive. No transaction through block 144,901 (2026-12-26) carries the `SLD1` marker or the private spend version, so the existing blocks remain valid and the chain does not restart.
+
+Upgrade every testnet node together. Upgraded nodes with their tip at block 10 or later drop peers that announce 70031. The two versions also disagree on blocks with private transactions, so the chain can split once the first one is mined.
+
+1. Stop the node. Back up its wallets.
+2. Install the new build and start it once with `-reindex-chainstate`, keeping the usual index options. Two cases need `-reindex` instead. A node that has pruned blocks downloads the chain again. A node with `-addressindex`, `-spentindex` or `-pubkeyindex` whose data comes from a build older than 2026-12-19 stops with `Incompatible or unreadable destination index format` until its indexes are rebuilt.
+3. Without the rebuild the node stops at startup and reports a missing Seldon checkpoint at height 10.
+4. Remove the option for later starts. Check that `getblockchaininfo` reports `positronic.heights.seldon_v1` as 10 and that `getseldonstate` reports the expected block hash.
+
+A new node, or one with an empty data directory, synchronizes normally. Seldon writes one checkpoint per block and flushes it to disk, so the rebuild and the first synchronization depend on the speed of the disk. Expect 3 to 10 ms per block on an SSD, or up to 25 minutes for 145,000 blocks, and longer on slower storage.
 
 ## Operator migration
+
+These steps describe Mainnet, where nodes upgrade before the activation block.
 
 Upgrade before the node connects block H. With compatible 1.0.7 indexes and unchanged settings, start normally and let the node cross H. Activation itself requires no rebuild.
 
@@ -70,8 +85,10 @@ Pruning retains the Seldon index. Each activated block adds a checkpoint, even w
 ## Release checklist
 
 - [ ] Obtain independent review of the final public domain separation, circuits, monetary accounting, wallet recovery, FFI and dependencies. Record the reviewed tree and archive hashes.
-- [ ] Select a future public testnet height after checking the live tip and coordinating operators. Rehearse mixed peers, restart, reorganization, mining, restore and reindex on the public network.
+- [x] Schedule public testnet at block 10 after replaying the live chain under the rule.
+- [ ] Upgrade all testnet nodes. Rehearse deposits and private spends, mixed peers, restart, reorganization, mining, restore and reindex on the public network.
 - [ ] Test each supported platform and published artifact. Record versions and checksums for the daemon, CLI, transaction tool, Qt and verifier. Check wallet-enabled and walletless nodes.
+- [ ] In regtest, reject both a confirmed Legacy P2PKH deposit source and a Legacy withdrawal destination in the wallet and by direct node submission. Exercise P2SH, AuthScript v1 with external authorization, strict PQ v2 and strict ECDSA v3 in both directions. Reindex and rescan the resulting chain. Check ordinary transparent payments to Legacy separately.
 - [ ] Exercise the deployed pool and downstream readers with the five actions. Compare raw bytes, txid, Merkle root, outputs, fees and payouts. Private spends have no transparent inputs. Their `00 04 00` bytes must remain in both txid and witness streams. An ordinary input-bearing transaction with the same numeric version remains ordinary.
 - [ ] Repeat full Mainnet replay against a recent frozen tip with the release build and compare the results with an independent reference. Test both direct upgrades and required index rebuilds.
 - [ ] Choose a future Mainnet H with adequate notice. The build requires a multiple of 14,400 blocks to avoid splitting a pre-fork subsidy period. Compute and approve the emission schedule for that exact H.

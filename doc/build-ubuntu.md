@@ -2,7 +2,7 @@ Build instructions for Neurai
 =================================
 
 This will install most of the dependencies from Ubuntu.
-The ones we build are Berkeley DB 4.8 and liboqs 0.16.0.
+The ones we build are Berkeley DB 4.8, liboqs 0.16.0 and the Seldon verifier.
 
 Neurai needs a C++20 compiler (GCC 12 or newer), Boost 1.81 or newer and
 Qt 6 for the GUI (see [dependencies.md](dependencies.md)), so these
@@ -77,6 +77,19 @@ __Download and build Berkeley DB 4.8__
 
 `contrib/install_db4.sh ../`
 
+__Build the Seldon verifier__
+
+Every build needs it. With [Rust](https://rustup.rs) 1.97.0 installed, from the repository root:
+
+```
+cargo +1.97.0 build --manifest-path contrib/privacypool/seldon/Cargo.toml \
+      --locked --release --lib --features public-network
+export SELDON_ARCHIVE="$PWD/contrib/privacypool/seldon/target/release/libneurai_seldon.a"
+```
+
+`configure` reads the path from `SELDON_ARCHIVE`, so run it in the same shell.
+The depends system builds the verifier automatically, without a Rust installation.
+
 __The build process:__
 
 `./autogen.sh`
@@ -112,7 +125,7 @@ __Only Daemon:__
 
 `cd Neurai`
 
-Build liboqs as described above, then:
+Build liboqs and the Seldon verifier as described above, then:
 
 `contrib/install_db4.sh ../`
 

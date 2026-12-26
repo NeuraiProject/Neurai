@@ -1,8 +1,20 @@
-# Neurai 0.9.0-Positronic-Beta
+# Neurai 0.9.1-Positronic-Beta
 
 This preview is for testing. Use a separate data directory and test funds.
 Keep your production wallet and backups separate. The beta uses its own
-version series and does not schedule a mainnet or public Seldon activation.
+version series and does not schedule a mainnet activation.
+
+Changes since 0.9.0-Positronic-Beta:
+
+- Testnet runs Seldon v1 from block 10. Nodes running 0.9.0 can no longer
+  follow testnet, and nodes that are already synced need a rebuild. See
+  [Index compatibility and rebuilds](#index-compatibility-and-rebuilds).
+- BIP39 passphrases with accents or other special characters now open the
+  same wallet as other BIP39 software. See [Wallet](#wallet).
+- On Windows, the programs use UTF-8 for command-line arguments,
+  `neurai.conf` and file names. See [Compatibility](#compatibility).
+- The `depends` system builds the Seldon verifier. Builds that use it no
+  longer need a separate Rust installation.
 
 This build includes the rule set developed on the
 `DePIN-Test` branch: AuthScript with post-quantum (ML-DSA-44) signatures,
@@ -116,9 +128,9 @@ Testnet reset
 Testnet was restarted from a new genesis block (2026-11-05). The new chain:
 
 - uses SHA256d proof of work instead of KAWPOW;
-- keeps the `RUEN` message start and port 19100, but announces protocol
-  70031 and refuses older peers, so earlier
-  versions cannot connect to it;
+- keeps the `RUEN` message start and port 19100, but refuses peers below
+  protocol 70031, so earlier versions cannot connect to it. Nodes announce
+  70032 and require it once their tip reaches block 10;
 - stores its data in `testnet/` instead of `testnet7/`. The old `testnet7/`
   directory is not read, and its coins do not exist on the new chain;
 - has new DNS seeds.
@@ -190,6 +202,17 @@ tags):
   pruning. Blocks connected by earlier builds have no DEPIN restriction
   undo record, and the node refuses to start until it rebuilds them.
   Mainnet nodes need no action.
+- Testnet runs Seldon v1 from block 10, retroactively and without a new
+  genesis block. Upgrade all testnet nodes together. A node that already
+  passed block 10 needs one start with `-reindex-chainstate`, or `-reindex`
+  if it has pruned blocks or address, spent or public key indexes written
+  before 2026-12-19. See
+  [upgrading a testnet node](seldon-deployment.md#upgrading-a-testnet-node).
+- Every build now needs the Seldon verifier, including Mainnet nodes and
+  builds without a wallet. The `depends` system builds it with its own pinned
+  Rust toolchain, and `configure` finds it. Builds against system libraries
+  pass an archive with `--with-seldon` or `SELDON_ARCHIVE`. See the
+  [build instructions](../contrib/privacypool/seldon/README.md#build-for-public-network-parameters).
 
 Downgrading warning
 -------------------
@@ -251,8 +274,8 @@ height revalidates the mempool.
   override this height locally. The Qt wallet can prepare or restore strict
   wallets once H is scheduled. Legacy remains the mainnet default before
   candidate H. Payments to strict destinations wait for candidate H.
-- **Testnet** starts 18 rule groups at block 10. Consensus cleanup starts at
-  block 100,000.
+- **Testnet** starts 18 rule groups and Seldon v1 at block 10. Consensus
+  cleanup starts at block 100,000.
 - **Regtest:** everything is active from height 0 by default, except the
   NIP-040 marker and the DEPIN transfer state (height 1) and NIP-028 (only
   scheduled with `-blocktimereductionheight` or `-forkheight`). The regtest-only options in
@@ -540,9 +563,9 @@ P2P and network
 - **Protocol version.** Mainnet builds without H announce 70031. Once H
   is compiled in, nodes announce 70032. They allow peers down to 70025
   until their tip reaches H, then drop and refuse peers below 70032.
-  Regtest with `-forkheight=H` rehearses this transition. Testnet requires
-  at least 70031 from the first handshake. Once a testnet Seldon height
-  is compiled in, nodes announce 70032 and require it from that tip.
+  Regtest with `-forkheight=H` rehearses this transition. Testnet nodes
+  announce 70032. They require at least 70031 from the first handshake and
+  70032 once their tip reaches block 10.
 - **Peers on the other side of the fork.** A peer that sends a header refused
   for the NIP-028 version flag (missing from the fork height, or set before
   it) is disconnected without a ban: its chain is not ours. A node still below
@@ -844,9 +867,9 @@ and ML-KEM-768 note delivery. Independent review and public network
 testing are pending. The [deployment guide](seldon-deployment.md)
 covers the build, network schedules and migration checks.
 
-Mainnet ties Seldon to Positronic. Testnet has a separate, unscheduled
-height to preserve existing history. Compiling either public height
-requires the public verifier. The lab remains a distinct build with
+Mainnet ties Seldon to Positronic and is unscheduled. Testnet activation
+is set to block 10. Its height is compiled in, so every build requires the
+public verifier. The lab remains a distinct build with
 separate network magic, addresses, verifier and data directory.
 
 The first activated block binds the index to its schedule and verifier.
@@ -858,6 +881,12 @@ Check `getblockchaininfo.positronic.heights.seldon_v1` and, on a
 scheduled network, `getseldonstate`. Enable wallet RPCs with
 `-seldonwallet=1`. Issue new Seldon addresses on the intended network and update readers to
 preserve the `SLD1` version and option byte in transaction IDs.
+
+Seldon deposits and withdrawals both exclude Legacy P2PKH at consensus.
+They accept P2SH, AuthScript v1, strict PQ v2 and strict ECDSA v3 when
+active. Use `prepareprivatedeposit` for an externally authorized input.
+Ordinary transparent payments to and from Legacy remain available.
+Rebuild the Seldon library and node together before testing.
 
 The previous pool clients, history index, RPCs and Qt page have been
 removed. Keep their software and backups separately for access to older
@@ -892,7 +921,7 @@ Indexes and REST
   [asset-rewards-and-messages.md](asset-rewards-and-messages.md), which also
   covers reward plans, snapshots and eligibility.
 - New address, spent and public-key index format (see
-  [How to Upgrade](#indexes-that-need-a-reindex)).
+  [How to Upgrade](#index-compatibility-and-rebuilds)).
 - Spent index entries of disconnected blocks are now erased, so
   `getspentinfo` no longer reports spends that a reorganization removed.
 - `getaddressdeltas` accepts `"assetName": "*"` for all assets.
@@ -927,7 +956,7 @@ Build system
   `linux-disable-wallet`, `osx` `x86_64` and `osx` `arm64`. See
   [release-process.md](release-process.md).
 - New `--with-build-tag=TAG` appends a tag to the user agent, for example
-  `/Neurai:0.9.0(20261014-28d3403)/`.
+  `/Neurai:0.9.1(20261014-28d3403)/`.
 - New bundled code: the `mcl` pairing library (pinned, private namespaces),
   libsodium's ref10 Ed25519 backend, the Fiat Cryptography P-256 field and
   scalar arithmetic and BLAKE3. They are listed in [dependencies.md](dependencies.md).

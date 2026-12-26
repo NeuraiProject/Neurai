@@ -21,6 +21,9 @@
 #include "script/script_error.h"
 #include "script/standard.h"
 #include "utilstrencodings.h"
+#ifdef ENABLE_SELDON
+#include <reserve.h>
+#endif
 
 #include <map>
 #include <string>
@@ -103,6 +106,27 @@ std::string FormatScriptFlags(script_verify_flags flags)
 }
 
 BOOST_FIXTURE_TEST_SUITE(transaction_tests, BasicTestingSetup)
+
+#ifdef ENABLE_SELDON
+BOOST_AUTO_TEST_CASE(seldon_transparent_scripts)
+{
+    const valtype hash(20, 1), program(32, 2);
+    const CScript legacy = CScript() << OP_DUP << OP_HASH160 << hash << OP_EQUALVERIFY << OP_CHECKSIG;
+    const CScript p2sh = CScript() << OP_HASH160 << hash << OP_EQUAL;
+    BOOST_CHECK(!seldon::IsPoolScript(legacy));
+    BOOST_CHECK(seldon::IsPoolScript(p2sh));
+    BOOST_CHECK(!seldon::IsPoolScript(CScript(p2sh) << OP_TRUE));
+    for (const auto version : {OP_1, OP_2, OP_3}) {
+        BOOST_CHECK(seldon::IsPoolScript(CScript() << version << program));
+        BOOST_CHECK(!seldon::IsPoolScript(CScript() << version << hash));
+        BOOST_CHECK(!seldon::IsPoolScript(CScript() << version << program << OP_TRUE));
+    }
+    BOOST_CHECK(!seldon::IsPoolScript(CScript() << OP_0 << program));
+    BOOST_CHECK(!seldon::IsPoolScript(CScript() << OP_4 << program));
+    BOOST_CHECK(!seldon::IsPoolScript(CScript() << OP_2 << OP_PUSHDATA1 << valtype(31, 1)));
+    BOOST_CHECK(!seldon::IsPoolScript(CScript()));
+}
+#endif
 
     BOOST_AUTO_TEST_CASE(tx_valid_test)
     {

@@ -159,7 +159,7 @@ struct SeldonPage::Snapshot {
             wallet.AvailableCoins(outputs, true, nullptr, COIN / 10 + 1, MAX_MONEY, MAX_MONEY, 0, 1);
             for (const auto& coin : outputs) {
                 const auto& out = coin.tx->tx->vout[coin.i];
-                if (coin.fSpendable && out.scriptPubKey.IsPayToPublicKeyHash())
+                if (coin.fSpendable && seldon::IsActivePoolScript(out.scriptPubKey, chainActive.Height() + 1))
                     coins.push_back({out.nValue, QString::fromStdString(coin.tx->GetHash().GetHex()), coin.i});
             }
         } catch (const UniValue& e) {
@@ -299,8 +299,8 @@ QWidget* SeldonPage::paymentPage(Action action)
     form->setVerticalSpacing(12);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->addRow(paragraph(deposit ?
-        tr("Deposit one entire confirmed P2PKH output. The selected fee is deducted before crediting this account.") :
-        withdraw ? tr("Withdraw one private note to a public P2PKH address. The note must cover the exact payout plus fee.") :
+        tr("Deposit a confirmed P2SH, PQ v2 or ECDSA v3 output this wallet can sign. The fee is deducted from the credit. Use prepareprivatedeposit for external AuthScript v1 signing.") :
+        withdraw ? tr("Withdraw to a P2SH, AuthScript v1, PQ v2 or ECDSA v3 address. The note must cover the exact payout plus fee.") :
         tr("Send private XNA from this account using one note, a split or a two-note join. The fee is paid from the pool.")));
 
     QComboBox* source = nullptr;
@@ -315,7 +315,7 @@ QWidget* SeldonPage::paymentPage(Action action)
     QLineEdit* recipient = nullptr;
     if (!deposit) {
         recipient = new QLineEdit;
-        recipient->setPlaceholderText(withdraw ? tr("Public P2PKH address") : tr("Complete xsel address"));
+        recipient->setPlaceholderText(withdraw ? tr("P2SH, AuthScript v1, PQ v2 or ECDSA v3 address") : tr("Complete xsel address"));
         recipient->setClearButtonEnabled(true);
         inputs.append(recipient);
         form->addRow(tr("Recipient"), recipient);
@@ -542,8 +542,8 @@ void SeldonPage::review(Action action, QComboBox* source, QLineEdit* amount, QCo
         destination = recipient->text().trimmed();
         if (withdraw) {
             const auto decoded = DecodeDestination(destination.toStdString());
-            if (!GetScriptForDestination(decoded).IsPayToPublicKeyHash() || EncodeDestination(decoded) != destination.toStdString()) {
-                QMessageBox::warning(this, tr("Invalid destination"), tr("Enter a public P2PKH address for this network."));
+            if (!seldon::IsPoolScript(GetScriptForDestination(decoded)) || EncodeDestination(decoded) != destination.toStdString()) {
+                QMessageBox::warning(this, tr("Invalid destination"), tr("Enter a P2SH, AuthScript v1, PQ v2 or ECDSA v3 address for this network."));
                 return;
             }
         } else if (destination.size() != seldon_ipa::ADDRESS_LEN ||
