@@ -23,7 +23,7 @@ assets and messaging, silent payments and Seldon v1 privacy pool support.
 
 **Positronic has no mainnet activation height in this release.** The single
 constant `POSITRONIC_HEIGHT` in [chainparams.cpp](../src/chainparams.cpp)
-controls all 21 rule groups in the Seldon build. It defaults to `Consensus::NO_ACTIVATION_HEIGHT`
+controls the 20 Positronic rules. It defaults to `Consensus::NO_ACTIVATION_HEIGHT`
 (`INT_MAX`). Once scheduled, block H is the first block enforcing the rules.
 With the tip at H−1, mining and mempool admission already target H. See
 [Consensus](#consensus).
@@ -867,7 +867,7 @@ and ML-KEM-768 note delivery. Independent review and public network
 testing are pending. The [deployment guide](seldon-deployment.md)
 covers the build, network schedules and migration checks.
 
-Mainnet ties Seldon to Positronic and is unscheduled. Testnet activation
+Mainnet leaves Seldon unscheduled independently of Positronic. Testnet activation
 is set to block 10. Its height is compiled in, so every build requires the
 public verifier. The lab remains a distinct build with
 separate network magic, addresses, verifier and data directory.
@@ -877,7 +877,7 @@ Before that point, a pre-activation reindex permits a schedule change.
 Only the isolated lab reserves the nine retired experimental prefixes.
 Public networks apply Seldon rules to the `SLD1` marker.
 
-Check `getblockchaininfo.positronic.heights.seldon_v1` and, on a
+Check `getblockchaininfo.seldon` and, on a
 scheduled network, `getseldonstate`. Enable wallet RPCs with
 `-seldonwallet=1`. Issue new Seldon addresses on the intended network and update readers to
 preserve the `SLD1` version and option byte in transaction IDs.

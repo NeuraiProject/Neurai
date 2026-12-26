@@ -14,12 +14,12 @@ A public activation requires a linked verifier even for mining nodes, Qt and bui
 
 | Network | First eligible block | Peer behavior |
 | --- | --- | --- |
-| Mainnet | `POSITRONIC_HEIGHT` in [chainparams.cpp](../src/chainparams.cpp) | Announce 70032 once scheduled. Require 70032 from tip H. |
+| Mainnet | `SELDON_MAINNET_HEIGHT` in [chainparams.cpp](../src/chainparams.cpp) | 70032 covers Positronic. Define the separate Seldon peer upgrade before scheduling. |
 | Public testnet | Block 10, `SELDON_TESTNET_HEIGHT` in the same file | Announce 70032. Require 70031 at the handshake and 70032 once the tip reaches block 10. |
-| Regtest | Set `-forkheight=H` for a unified rehearsal. Use H greater than zero. | Exercises the mainnet peer transition. |
+| Regtest | Set `-forkheight=H` for a unified rehearsal. Use `-seldonheight=S` to override Seldon or `-seldonheight=-1` to disable it. | Exercises the mainnet peer transition. |
 | Isolated lab | Explicit lab height and matching lab profile | Loopback only, separate data directory. |
 
-Mainnet will activate Seldon together with the other 20 Positronic rules. No activation height or date has been selected. Rehearse on a private network with Mainnet parameters before scheduling. Allow at least one month between announcing the available compatible binaries and the expected activation. Monitor node versions during this period and confirm the exact schedule with seed operators and mining pools.
+Mainnet schedules Seldon independently, after the 20 Positronic rules. No activation height or date has been selected. Rehearse on a private network with Mainnet parameters before scheduling. Allow at least one month between announcing the available compatible binaries and the expected activation. Monitor node versions during this period and confirm the exact schedule with seed operators and mining pools.
 
 The default sentinel is `Consensus::NO_ACTIVATION_HEIGHT`. On testnet, Seldon shares block 10 with the block-time transition. Consensus cleanup stays at 100000. Changing a public Seldon height requires a new build. Never change it once the network holds a deposit. Private transactions commit to the activation height, so the blocks that contain them fail validation under any other height.
 
@@ -32,7 +32,7 @@ Once records exist, use the matching build or a separate data directory. Both re
 - Without those indexes, a node with complete block history and `-prune=0` can use `-reindex-chainstate` to reconstruct missing checkpoints from the original blocks. On testnet the destination index boundary and Seldon both start at block 10. See [upgrading a testnet node](#upgrading-a-testnet-node).
 - With manual or automatic pruning enabled, the node rejects `-reindex-chainstate` before rebuilding any database. Remove that option to restart normally. If recovery is required after pruning, restore a verified complete backup or use `-reindex` and allow for a full blockchain download. Turning off pruning does not restore deleted blocks.
 
-Read `getblockchaininfo` and inspect `positronic.heights.seldon_v1`. A null height means unscheduled. An absent key means the node lacks the verifier. On testnet inspect the individual heights because its schedule is split. On a scheduled network, use `getseldonstate` to check the protocol, version, fingerprint, block hash and confirmed balance. Wait for index recovery to finish if the RPC returns the warmup error.
+Read `getblockchaininfo.seldon` for the separate height and active flags. The older `positronic.heights.seldon_v1` lookup is retained for compatibility and excluded from the Positronic aggregate. A null height means unscheduled. An absent key means the node lacks the verifier. On testnet inspect the individual heights because its schedule is split. On a scheduled network, use `getseldonstate` to check the protocol, version, fingerprint, block hash and confirmed balance. Wait for index recovery to finish if the RPC returns the warmup error.
 
 At tip H−1 the mempool and template builder evaluate the next block under the new rules. The wallet can prepare a deposit from a confirmed eligible output. Use a spendable P2SH output for the first block if strict AuthScript activates at H too. The pool remains inactive and private balances stay unavailable until H is connected. Check H−1, H, H+1 and a rollback across H with the final binary. Peer eligibility follows the tip. Require the same chain, activation height and profile across participating nodes.
 
@@ -92,4 +92,4 @@ Pruning retains the Seldon index. Each activated block adds a checkpoint, even w
 - [ ] Exercise the deployed pool and downstream readers with the five actions. Compare raw bytes, txid, Merkle root, outputs, fees and payouts. Private spends have no transparent inputs. Their `00 04 00` bytes must remain in both txid and witness streams. An ordinary input-bearing transaction with the same numeric version remains ordinary.
 - [ ] Repeat full Mainnet replay against a recent frozen tip with the release build and compare the results with an independent reference. Test both direct upgrades and required index rebuilds.
 - [ ] Choose a future Mainnet H with adequate notice. The build requires a multiple of 14,400 blocks to avoid splitting a pre-fork subsidy period. Compute and approve the emission schedule for that exact H.
-- [ ] Rebuild and repeat the boundary checks after assigning H. Confirm the peer version, block limits, 30-second target, subsidy, all 21 Mainnet heights including Seldon, eight-anchor window, fee accounting and rollback behavior. Coordinate publication and miner readiness before activation.
+- [ ] Rebuild and repeat the boundary checks after assigning H. Confirm the peer version, block limits, 30-second target, subsidy, the 20 Positronic heights and the independent Seldon boundary, eight-anchor window, fee accounting and rollback behavior. Coordinate publication and miner readiness before activation.

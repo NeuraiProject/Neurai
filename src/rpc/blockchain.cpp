@@ -1512,6 +1512,10 @@ static UniValue PositronicStatus(const Consensus::Params& params, int tip)
         const int height = params.*rule.height;
         heights.pushKV(rule.name, height == Consensus::NO_ACTIVATION_HEIGHT ? UniValue() : UniValue(height));
     }
+#ifdef ENABLE_SELDON
+    // Keep the original lookup path for clients. Aggregate flags cover Positronic only.
+    heights.pushKV("seldon_v1", params.nSeldonHeight == Consensus::NO_ACTIVATION_HEIGHT ? UniValue() : UniValue(params.nSeldonHeight));
+#endif
     status.push_back(Pair("unified", schedule.unified));
     status.pushKV("activation_height", schedule.activationHeight == Consensus::NO_ACTIVATION_HEIGHT ? UniValue() : UniValue(schedule.activationHeight));
     status.push_back(Pair("active_at_tip", schedule.atTip));
@@ -1536,13 +1540,14 @@ UniValue getblockchaininfo(const JSONRPCRequest& request)
             "  \"difficulty\": xxxxxx,     (numeric) the current difficulty\n"
             "  \"difficulty_algorithm\": \"xxx\", (string) BTC or DGW-180\n"
             "  \"DGW_activation_height\": n,    (number) included before DGW activation\n"
+            "  \"seldon\": {...},               (object) independent activation_height, active_at_tip and active_for_next_block when compiled in\n"
             "  \"zk_portable_tree\": {...},     (object) activation_height, active_at_tip and active_for_next_block\n"
             "  \"mediantime\": xxxxxx,     (numeric) median time for the current best block\n"
             "  \"verificationprogress\": xxxx, (numeric) estimate of verification progress [0..1]\n"
             "  \"chainwork\": \"xxxx\"     (string) total amount of work in active chain, in hexadecimal\n"
             "  \"size_on_disk\": xxxxxx,   (numeric) the estimated size of the block and undo files on disk\n"
             "  \"pruned\": xx,             (boolean) if the blocks are subject to pruning\n"
-            "  \"positronic\": {           (object) Positronic upgrade schedule\n"
+            "  \"positronic\": {           (object) Positronic flags exclude the independent seldon_v1 height\n"
             "    \"unified\": b,           (boolean) whether all rules share the same schedule\n"
             "    \"activation_height\": n, (numeric or null) common height, null if split or unscheduled\n"
             "    \"active_at_tip\": b,     (boolean) all rules apply to the current block\n"
@@ -1618,6 +1623,14 @@ UniValue getblockchaininfo(const JSONRPCRequest& request)
     // marker required at that candidate height rather than that of the tip.
     obj.push_back(Pair("asset_marker", IsAssetMarkerNip040Active(chainActive.Height() + 1, consensusParams) ? "xna" : "rvn"));
     obj.pushKV("positronic", PositronicStatus(consensusParams, chainActive.Height()));
+#ifdef ENABLE_SELDON
+    UniValue seldonStatus(UniValue::VOBJ);
+    const int sh = consensusParams.nSeldonHeight;
+    seldonStatus.pushKV("activation_height", sh == Consensus::NO_ACTIVATION_HEIGHT ? UniValue() : UniValue(sh));
+    seldonStatus.pushKV("active_at_tip", consensusParams.IsSeldonActive(chainActive.Height()));
+    seldonStatus.pushKV("active_for_next_block", consensusParams.IsSeldonActive(chainActive.Height() + 1));
+    obj.pushKV("seldon", seldonStatus);
+#endif
     // Wallets must distinguish an upgraded node from an older node and use
     // the candidate block's rules before constructing profile-2 spends.
     UniValue publicTree(UniValue::VOBJ);

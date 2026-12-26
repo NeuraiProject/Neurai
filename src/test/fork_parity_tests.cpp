@@ -11,6 +11,7 @@
 #include "chainparams.h"
 #include "consensus/consensus.h"
 #include "consensus/params.h"
+#include "consensus/positronic.h"
 #include "policy/policy.h"
 #include "script/script.h"
 #include "script/standard.h"
@@ -152,6 +153,23 @@ BOOST_AUTO_TEST_CASE(positronic_boundary_and_disabled_schedule)
     BOOST_CHECK(!IsNearForkActivation(params, Consensus::NO_ACTIVATION_HEIGHT));
     BOOST_CHECK_EQUAL(params.nKAWPOWHeaderHeightCheckActivation, 1739500);
     BOOST_CHECK_EQUAL(params.nAssetTransferOverflowCheckActivation, 1739500);
+}
+
+BOOST_AUTO_TEST_CASE(seldon_has_an_independent_mainnet_schedule)
+{
+    auto chain = CreateChainParams(CBaseChainParams::MAIN);
+    const auto& params = chain->GetConsensus();
+    BOOST_CHECK_EQUAL(params.nSeldonHeight, Consensus::NO_ACTIVATION_HEIGHT);
+    chain->UpdateUnifiedForkHeight(1900800);
+    BOOST_CHECK(Consensus::PositronicStatus(params, 1900800).atTip);
+    BOOST_CHECK(!params.IsSeldonActive(1900800));
+    chain->UpdateSeldonHeight(2300000);
+    chain->UpdateUnifiedForkHeight(2001600);
+    BOOST_CHECK_EQUAL(params.nSeldonHeight, 2300000);
+    BOOST_CHECK(Consensus::PositronicStatus(params, 2001600).unified);
+    BOOST_CHECK(!params.IsSeldonActive(2299999));
+    BOOST_CHECK(params.IsSeldonActive(2300000));
+    BOOST_CHECK(IsNearForkActivation(params, 2300000));
 }
 
 BOOST_AUTO_TEST_CASE(regtest_forkheight_moves_every_rule)

@@ -648,7 +648,10 @@ std::string HelpMessage(HelpMessageMode mode)
         strUsage += HelpMessageOpt("-limitdescendantcount=<n>", strprintf("Do not accept transactions if any ancestor would have <n> or more in-mempool descendants (default: %u)", DEFAULT_DESCENDANT_LIMIT));
         strUsage += HelpMessageOpt("-limitdescendantsize=<n>", strprintf("Do not accept transactions if any ancestor would have more than <n> kilobytes of in-mempool descendants (default: %u).", DEFAULT_DESCENDANT_SIZE_LIMIT));
         strUsage += HelpMessageOpt("-vbparams=deployment:start:end", "Use given start/end times for specified version bits deployment (regtest-only)");
-        strUsage += HelpMessageOpt("-forkheight=<n>", "Move every Positronic activation height to this height, as mainnet will activate them; the options below then move a single rule (regtest-only)");
+        strUsage += HelpMessageOpt("-forkheight=<n>", "Rehearse Positronic and, by default, Seldon at this height (regtest-only)");
+#ifdef ENABLE_SELDON
+        strUsage += HelpMessageOpt("-seldonheight=<n>", "Override the independent Seldon activation height (regtest-only, -1 disables)");
+#endif
         strUsage += HelpMessageOpt("-announceversion=<n>", strprintf("Announce this protocol version, between %d and %d, to play a node that has not upgraded (regtest-only)", MIN_PEER_PROTO_VERSION, POSITRONIC_VERSION));
         strUsage += HelpMessageOpt("-nip040height=<n>", "Override the NIP-040 asset marker fork height (regtest-only)");
         strUsage += HelpMessageOpt("-zkverifyheight=<n>", "Override ZKVERIFY activation (regtest-only, -1 disables)");
@@ -1204,8 +1207,10 @@ bool AppInitParameterInteraction()
     if (seldon_ipa::neurai_seldon_isolated_testnet() != seldon_ipa::LAB_ABI)
         return InitError("Seldon v1 testnet lab requires a matching Rust build");
     UpdateUnifiedForkHeight(labHeight);
+    UpdateSeldonHeight(labHeight);
 #else
-    if (gArgs.IsArgSet("-seldonlabheight") || gArgs.IsArgSet("-seldonheight") || gArgs.IsArgSet("-seldonprofile"))
+    if (gArgs.IsArgSet("-seldonlabheight") ||
+        (gArgs.IsArgSet("-seldonheight") && !chainparams.MineBlocksOnDemand()) || gArgs.IsArgSet("-seldonprofile"))
         return InitError("Seldon activation and verifier are fixed by the network. Remove laboratory overrides.");
     if (seldon_ipa::neurai_seldon_public_network() != seldon_ipa::PUBLIC_ABI)
         return InitError("Seldon v1 requires a matching public verifier");
@@ -1500,6 +1505,21 @@ bool AppInitParameterInteraction()
         }
         UpdateUnifiedForkHeight(static_cast<int>(nHeight));
         LogPrintf("Setting every Positronic activation height to %ld\n", nHeight);
+#ifdef ENABLE_SELDON
+        // Preserve the combined regtest rehearsal for existing callers.
+        UpdateSeldonHeight(static_cast<int>(nHeight));
+#endif
+    }
+    if (gArgs.IsArgSet("-seldonheight")) {
+#if defined(ENABLE_SELDON) && !defined(ENABLE_SELDON_LAB)
+        int32_t height;
+        if (!chainparams.MineBlocksOnDemand() || !ParseInt32(gArgs.GetArg("-seldonheight", ""), &height) ||
+            height < -1 || height == Consensus::NO_ACTIVATION_HEIGHT)
+            return InitError("Invalid -seldonheight (regtest only, use -1 to disable)");
+        UpdateSeldonHeight(height == -1 ? Consensus::NO_ACTIVATION_HEIGHT : height);
+#else
+        return InitError("-seldonheight requires a public verifier on regtest");
+#endif
     }
 
     if (gArgs.IsArgSet("-announceversion")) {

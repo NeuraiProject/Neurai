@@ -113,6 +113,7 @@ public:
      *  Mainnet takes its heights from here (POSITRONIC_HEIGHT), so this is
      *  the one list of what the fork activates. */
     void UpdateUnifiedForkHeight(int nHeight);
+    void UpdateSeldonHeight(int height) { consensus.nSeldonHeight = height; }
     void UpdateProtocolVersion(int nVersion) { nProtocolVersion = nVersion; }
     void TurnOffSegwit();
     void TurnOffCSV();
@@ -348,6 +349,8 @@ void UpdateQualifierRemoveExactHeight(int nHeight);
 /** Regtest only: move every activation height of the unified fork to nHeight,
  *  as mainnet will activate them (-forkheight). */
 void UpdateUnifiedForkHeight(int nHeight);
+/** Regtest and isolated laboratory overrides only. */
+void UpdateSeldonHeight(int height);
 /** Regtest only: announce another protocol version (-announceversion), so a
  *  node can play one that has not upgraded. */
 void UpdateProtocolVersion(int nVersion);

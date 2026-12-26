@@ -194,9 +194,15 @@ public:
                       (POSITRONIC_HEIGHT > LAST_MAINNET_CHECKPOINT &&
                        POSITRONIC_HEIGHT % 14400 == 0),
                       "Choose a future height aligned to a full subsidy period");
+        // A separate release must schedule Seldon after Positronic.
+        static constexpr int SELDON_MAINNET_HEIGHT = Consensus::NO_ACTIVATION_HEIGHT;
+        static_assert(SELDON_MAINNET_HEIGHT == Consensus::NO_ACTIVATION_HEIGHT ||
+                      SELDON_MAINNET_HEIGHT > POSITRONIC_HEIGHT,
+                      "Schedule Seldon after Positronic");
+        consensus.nSeldonHeight = SELDON_MAINNET_HEIGHT;
 #ifndef ENABLE_SELDON
-        static_assert(POSITRONIC_HEIGHT == Consensus::NO_ACTIVATION_HEIGHT,
-                      "Scheduled Positronic requires --with-seldon");
+        static_assert(SELDON_MAINNET_HEIGHT == Consensus::NO_ACTIVATION_HEIGHT,
+                      "Scheduled Seldon requires --with-seldon");
 #endif
         ConfigurePositronic(consensus);
         UpdateUnifiedForkHeight(POSITRONIC_HEIGHT);
@@ -924,6 +930,11 @@ void UpdateStrictAuthScriptHeight(int nHeight)
 void UpdateDepinTransferStateHeight(int nHeight)
 {
     globalChainParams->UpdateDepinTransferStateHeight(nHeight);
+}
+
+void UpdateSeldonHeight(int height)
+{
+    globalChainParams->UpdateSeldonHeight(height);
 }
 
 void UpdateUnifiedForkHeight(int nHeight)

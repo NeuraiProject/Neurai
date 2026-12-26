@@ -3403,14 +3403,14 @@ static script_verify_flags GetBlockScriptFlags(const CBlockIndex* pindex, const 
 
 bool IsNearForkActivation(const Consensus::Params& params, int nHeight)
 {
-    for (const auto& rule : Consensus::POSITRONIC_RULES) {
-        const int64_t nActivation = params.*rule.height;
-        if (nActivation != Consensus::NO_ACTIVATION_HEIGHT &&
-            nActivation > int64_t{nHeight} - FORK_ACTIVATION_GRACE_BLOCKS &&
-            nActivation <= int64_t{nHeight} + FORK_ACTIVATION_GRACE_BLOCKS)
-            return true;
-    }
-    return false;
+    const auto near = [nHeight](int64_t activation) {
+        return activation != Consensus::NO_ACTIVATION_HEIGHT &&
+            activation > int64_t{nHeight} - FORK_ACTIVATION_GRACE_BLOCKS &&
+            activation <= int64_t{nHeight} + FORK_ACTIVATION_GRACE_BLOCKS;
+    };
+    for (const auto& rule : Consensus::POSITRONIC_RULES)
+        if (near(params.*rule.height)) return true;
+    return near(params.nSeldonHeight);
 }
 
 
