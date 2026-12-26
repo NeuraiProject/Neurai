@@ -1627,8 +1627,8 @@ UniValue getblockchaininfo(const JSONRPCRequest& request)
     UniValue seldonStatus(UniValue::VOBJ);
     const int sh = consensusParams.nSeldonHeight;
     seldonStatus.pushKV("activation_height", sh == Consensus::NO_ACTIVATION_HEIGHT ? UniValue() : UniValue(sh));
-    seldonStatus.pushKV("active_at_tip", consensusParams.IsSeldonActive(chainActive.Height()));
-    seldonStatus.pushKV("active_for_next_block", consensusParams.IsSeldonActive(chainActive.Height() + 1));
+    seldonStatus.pushKV("active_at_tip", UniValue(consensusParams.IsSeldonActive(chainActive.Height())));
+    seldonStatus.pushKV("active_for_next_block", UniValue(consensusParams.IsSeldonActive(chainActive.Height() + 1)));
     obj.pushKV("seldon", seldonStatus);
 #endif
     // Wallets must distinguish an upgraded node from an older node and use

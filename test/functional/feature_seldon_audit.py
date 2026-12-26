@@ -77,8 +77,8 @@ class SeldonAuditTest(NeuraiTestFramework):
             assert_equal(result["blockhash"], proof["blockhash"])
             return result["valid"]
 
-        assert verify()
-        assert not verify(value=30000001)
+        assert verify() is True
+        assert verify(value=30000001) is False
         assert not verify(recipient=other)
         assert not verify(token="00"*32)
         assert_raises_rpc_error(-8, "Invalid Seldon proof", verify, b, 30000000, "abc")

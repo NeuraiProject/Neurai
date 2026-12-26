@@ -122,7 +122,7 @@ static UniValue Verify(const JSONRPCRequest& request)
     input.insert(input.end(), coins.begin(), coins.end());
     const auto clear = Call(VERIFY, input, row);
     UniValue out(UniValue::VOBJ);
-    out.pushKV("valid", clear.size() == 8 && ReadLE64(clear.data()) == uint64_t(amount));
+    out.pushKV("valid", UniValue(clear.size() == 8 && ReadLE64(clear.data()) == uint64_t(amount)));
     out.pushKV("blockhash", blockhash.GetHex());
     out.pushKV("height", height);
     out.pushKV("output", 0);
@@ -227,7 +227,7 @@ struct Report {
             if (inputs.size() != count || !paid || (row[0] == 4 && !change) ||
                 debit != paid + change + seldon::PoolFee(tx)) {
                 ++incomplete;
-                entry.pushKV("partial", true);
+                entry.pushKV("partial", UniValue(true));
             }
         }
         events.push_back(entry);

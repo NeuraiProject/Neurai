@@ -22,16 +22,17 @@ class SeldonScheduleTest(NeuraiTestFramework):
         assert info["positronic"]["active_at_tip"] and info["positronic"]["unified"]
         assert_equal(info["seldon"]["activation_height"], None)
         assert_equal(info["positronic"]["heights"]["seldon_v1"], None)
-        assert not info["seldon"]["active_for_next_block"]
+        assert info["seldon"]["active_for_next_block"] is False
         self.restart_node(0, ["-forkheight=1", "-seldonheight=3"])
         miner.generate(1)
         info = miner.getblockchaininfo()
         assert_equal(info["positronic"]["activation_height"], 1)
         assert_equal(info["seldon"]["activation_height"], 3)
-        assert not info["seldon"]["active_at_tip"] and info["seldon"]["active_for_next_block"]
+        assert info["seldon"]["active_at_tip"] is False
+        assert info["seldon"]["active_for_next_block"] is True
         miner.generate(1)
         assert miner.getseldonstate()["active"]
-        assert miner.getblockchaininfo()["seldon"]["active_at_tip"]
+        assert miner.getblockchaininfo()["seldon"]["active_at_tip"] is True
 
 
 if __name__ == "__main__":
