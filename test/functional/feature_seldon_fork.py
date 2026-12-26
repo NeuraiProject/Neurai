@@ -14,7 +14,7 @@ from test_framework.test_framework import NeuraiTestFramework, SkipTest
 from test_framework.util import assert_equal, assert_raises_rpc_error, connect_nodes_bi, wait_until
 
 H = 500
-PROFILE = "f73c7cb9dd489949ec009b174446a114ef0baae13654684758b68378dbef5976"
+PROFILE = "e468453a7ce3124840362e08179105522e863beec1622da0ad572583154837a2"
 
 
 class SeldonForkTest(NeuraiTestFramework):
@@ -121,7 +121,18 @@ class SeldonForkTest(NeuraiTestFramework):
         # One note splits into two. Join them, send an exact note to a
         # second account, then withdraw the remaining balance including fee.
         confirm(miner.privatesend(30000000, fee, first_address), 90000000, 3, 1)
-        confirm(miner.privatesend(80000000, fee, first_address), 80000000, 4, 3)
+        joined = miner.privatesend(80000000, fee, first_address)
+        confirm(joined, 80000000, 4, 3)
+        height = miner.getblockcount()
+        proof = miner.getprivatepaymentproof(joined, height)
+        assert indexed.verifyprivatepaymentproof(joined, height, first_address, 80000000, proof["proof"])["valid"]
+        session = indexed.importprivateviewkey(miner.exportprivateauditkey(), first_address)
+        report = indexed.exportprivateauditreport(session["handle"])
+        assert_equal(report["partial_events"], 0)
+        assert_equal(report["closing_balance"], "80000000")
+        assert_equal(len(report["events"][-1]["spent_notes"]), 2)
+        assert_equal(report["events"][-1]["sent"], "80000000")
+        assert indexed.forgetprivateviewkey(session["handle"])
         confirm(miner.privatesend(70000000, fee, second_address), 70000000, 5, 4)
         assert_raises_rpc_error(-5, "P2SH or AuthScript", miner.privatewithdraw, 60000000, fee, legacy, 1)
         destination = miner.getnewaddress("", "ecdsa")

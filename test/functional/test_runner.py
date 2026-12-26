@@ -153,6 +153,7 @@ BASE_SCRIPTS= [
     'feature_unified_fork.py',
     'feature_seldon_fork.py',
     'feature_seldon_schedule.py',
+    'feature_seldon_audit.py',
     'feature_unified_fork_relay.py',
     'feature_unified_fork_p2p.py',
     'feature_unified_fork_boundary.py',

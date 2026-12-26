@@ -15,7 +15,7 @@ pub fn worker_count(available: usize) -> usize {
 struct Shape {
     fields: usize,
     proof: usize,
-    outputs: usize,
+    record_bytes: usize,
     ids: usize,
     units: usize,
 }
@@ -33,7 +33,12 @@ impl Shape {
         Some(Self {
             fields,
             proof,
-            outputs,
+            record_bytes: outputs * RECORD_SIZE
+                + if matches!(tag, 2 | 4 | 5) {
+                    crate::delivery::SENT_SIZE
+                } else {
+                    0
+                },
             ids,
             units,
         })
@@ -42,7 +47,7 @@ impl Shape {
         9 + 32 * self.fields
     }
     fn full(self) -> usize {
-        self.header() + self.proof + self.outputs * RECORD_SIZE + 32
+        self.header() + self.proof + self.record_bytes + 32
     }
 }
 pub fn withdrawal_size() -> usize {

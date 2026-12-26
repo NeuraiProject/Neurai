@@ -5,7 +5,7 @@ use crate::circuit::NoteField as Scalar;
 use crate::layout::{self, halo, Field, F};
 use crate::{
     circuit::{domain, payout_digest, Note, Output, Path, Relation, DEPTH},
-    deposit::{permutation, scalar, Config, Permutation, DELIVERY, NODE, NOTE, OWNER},
+    deposit::{permutation, scalar, Config, Permutation, AUDIT, DELIVERY, NODE, NOTE, OWNER},
 };
 use generic_array::typenum::U2;
 use halo::{
@@ -28,7 +28,7 @@ pub enum Kind {
 
 impl Kind {
     pub fn k(self, paired: bool) -> u32 {
-        12 + u32::from(self == Self::Join) - u32::from(paired)
+        13 - u32::from(paired)
     }
 }
 
@@ -152,10 +152,11 @@ impl Builder<'_, '_> {
         let (args, cell, value) =
             self.cfg
                 .core
-                .hash(self.region, &mut self.at, &OWNER, &[d, secret.1])?;
+                .hash(self.region, &mut self.at, &AUDIT, &[d, secret.1])?;
         layout::equal(self.region, args[1], secret.0)?;
-        let owner = Wire(cell, value);
+        let tracking = Wire(cell, value);
         let domain = Wire(args[0], d);
+        let owner = self.hash(&OWNER, &[domain, tracking])?;
         let (args, cell, value) = self.cfg.core.hash(
             self.region,
             &mut self.at,
@@ -166,7 +167,7 @@ impl Builder<'_, '_> {
             layout::equal(self.region, cell, wire.0)?;
         }
         let cm = Wire(cell, value);
-        let nf = self.hash(&NULLIFIER, &[secret, cm])?;
+        let nf = self.hash(&NULLIFIER, &[tracking, cm])?;
         let mut root = cm;
         for &(sibling, right) in path {
             let other = scalar(sibling);

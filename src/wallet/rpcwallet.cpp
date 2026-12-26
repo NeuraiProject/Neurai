@@ -32,6 +32,7 @@
 #ifdef ENABLE_SELDON
 #include <wallet_layout.h>
 #include <wallet_scan.h>
+#include <disclosure.h>
 #include <array>
 #endif
 
@@ -191,6 +192,70 @@ static CAmount SeldonAmount(const UniValue& arg)
         !ParseInt64(arg.isNum() ? arg.getValStr() : arg.get_str(), &amount) || amount <= 0 || !MoneyRange(amount))
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected positive integer base units");
     return amount;
+}
+
+static SecureVector SeldonReadKey(CWallet& wallet, uint32_t account, bool full)
+{
+    if (!seldon_wallet::WalletEnabled())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Enable the Seldon wallet on a scheduled test network");
+    const auto scope = seldon_audit::Scope();
+    SecureVector material;
+    {
+        LOCK(wallet.cs_wallet);
+        CWalletDB db(wallet.GetDBHandle(), "r");
+        if (account >= db.SeldonAccounts(scope))
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown Seldon account");
+        material = seldon_wallet::Seed(wallet);
+    }
+    material.resize(68);
+    WriteLE32(material.data() + 64, account);
+    auto key = seldon_audit::Call(full ? seldon_audit::AUDIT : seldon_audit::VIEW, material);
+    if (key.empty()) throw JSONRPCError(RPC_WALLET_ERROR, "Seldon read key unavailable");
+    return key;
+}
+
+static UniValue ExportSeldonKey(const JSONRPCRequest& request)
+{
+    auto* wallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
+    if (request.fHelp || request.params.size() > 1)
+        throw std::runtime_error(request.strMethod + " ( account )\n"
+            "Export a sensitive, long-lived Seldon test account read key. Requires an unlocked wallet.\n"
+            "View keys disclose incoming notes including change. Audit keys also reveal spends and sender copies.\n"
+            "The key covers past and future activity and cannot be revoked. Keep it out of logs and shell history.\n"
+            "Returns an encoded key for importprivateviewkey. Account defaults to 0.\n");
+    const bool full = request.strMethod == "exportprivateauditkey";
+    const auto key = SeldonReadKey(*wallet, SeldonNumber(request.params, 0, 0, 63), full);
+    return std::string(full ? "xsaudit1" : "xsview1") + HexStr(key);
+}
+
+static UniValue getprivatepaymentproof(const JSONRPCRequest& request)
+{
+    auto* wallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(wallet, request.fHelp)) return NullUniValue;
+    if (request.fHelp || request.params.size() < 2 || request.params.size() > 3)
+        throw std::runtime_error("getprivatepaymentproof txid height ( account )\n"
+            "Disclose the first private output of one confirmed transfer, split or join sent by this account.\n"
+            "Share the returned fields only with the intended verifier. Anyone with the proof can verify the payment.\n"
+            "Use verifyprivatepaymentproof on an independent node. Does not identify the sender.\n");
+    const auto& args = request.params;
+    const auto key = SeldonReadKey(*wallet, SeldonNumber(args, 2, 0, 63), true);
+    int height = seldon_audit::Height(args[1]);
+    uint256 blockhash;
+    const auto row = seldon_audit::Payment(args[0], height, blockhash);
+    const auto opened = seldon_audit::Call(seldon_audit::PROVE, key, row);
+    if (opened.size() != seldon_audit::PAYMENT_BYTES + seldon_audit::OPENING_BYTES)
+        throw JSONRPCError(RPC_WALLET_ERROR, "No valid sender copy for this account and payment");
+    UniValue out(UniValue::VOBJ);
+    out.pushKV("txid", args[0]);
+    out.pushKV("height", height);
+    out.pushKV("blockhash", blockhash.GetHex());
+    out.pushKV("genesis", GetParams().GetConsensus().hashGenesisBlock.GetHex());
+    out.pushKV("profile", seldon::Settings().Keys());
+    out.pushKV("amount", std::to_string(ReadLE64(opened.data())));
+    out.pushKV("destination", std::string(opened.begin() + 8, opened.begin() + seldon_audit::PAYMENT_BYTES));
+    out.pushKV("proof", HexStr(opened.begin() + seldon_audit::PAYMENT_BYTES, opened.end()));
+    return out;
 }
 
 static UniValue SeldonPayment(const JSONRPCRequest& request, uint32_t op, bool unsignedDeposit = false)
@@ -3996,6 +4061,9 @@ static const CRPCCommand commands[] =
     { "wallet",             "getmywords",               &getmywords,                        {} },
     { "wallet",             "getnewaddress",            &getnewaddress,            {"account","address_type"} },
 #ifdef ENABLE_SELDON
+    { "wallet",             "exportprivateviewkey",    &ExportSeldonKey,          {"account"} },
+    { "wallet",             "exportprivateauditkey",   &ExportSeldonKey,          {"account"} },
+    { "wallet",             "getprivatepaymentproof",  &getprivatepaymentproof,   {"txid", "height", "account"} },
     { "wallet",             "getnewprivateaddress",     &getnewprivateaddress,     {} },
     { "wallet",             "privatedeposit",           &privatedeposit,           {"txid", "vout", "amount", "fee", "account"} },
     { "wallet",             "prepareprivatedeposit",    &prepareprivatedeposit,    {"txid", "vout", "amount", "fee", "account"} },

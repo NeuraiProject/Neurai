@@ -8,7 +8,7 @@ use crate::{
     state::{checkpoint::SIZE, State},
 };
 
-const MAX_ROW: usize = 5043;
+const MAX_ROW: usize = 6419;
 fn row_layout(tag: u8) -> (usize, usize, usize) {
     sizes(OPS[usize::from(tag - 1)])
 }

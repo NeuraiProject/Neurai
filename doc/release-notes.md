@@ -6,7 +6,7 @@ version series and does not schedule a mainnet activation.
 
 Changes since 0.9.0-Positronic-Beta:
 
-- Testnet runs Seldon v1 from block 10. Nodes running 0.9.0 can no longer
+- This build sets testnet Seldon v1 activation at block 10. Nodes running 0.9.0 can no longer
   follow testnet, and nodes that are already synced need a rebuild. See
   [Index compatibility and rebuilds](#index-compatibility-and-rebuilds).
 - BIP39 passphrases with accents or other special characters now open the
@@ -202,7 +202,7 @@ tags):
   pruning. Blocks connected by earlier builds have no DEPIN restriction
   undo record, and the node refuses to start until it rebuilds them.
   Mainnet nodes need no action.
-- Testnet runs Seldon v1 from block 10, retroactively and without a new
+- Testnet Seldon v1 is configured at block 10, retroactively and without a new
   genesis block. Upgrade all testnet nodes together. A node that already
   passed block 10 needs one start with `-reindex-chainstate`, or `-reindex`
   if it has pruned blocks or address, spent or public key indexes written
@@ -887,6 +887,13 @@ They accept P2SH, AuthScript v1, strict PQ v2 and strict ECDSA v3 when
 active. Use `prepareprivatedeposit` for an externally authorized input.
 Ordinary transparent payments to and from Legacy remain available.
 Rebuild the Seldon library and node together before testing.
+
+The experimental [account disclosure profile](seldon-audit.md) adds
+incoming and audit keys, independent payment verification and JSON reports
+on test networks. It changes the circuits, verifier fingerprint, sender
+records and address family to SLA2. Use new disposable accounts and a fresh
+isolated chain. Do not mix earlier Seldon trial binaries or notes with this
+profile. The SLD1 marker alone does not distinguish the builds.
 
 The previous pool clients, history index, RPCs and Qt page have been
 removed. Keep their software and backups separately for access to older

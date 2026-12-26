@@ -66,7 +66,14 @@ static UniValue getseldonstate(const JSONRPCRequest& request)
     return out;
 }
 
+#include <audit_rpc.h>
+
 static const CRPCCommand commands[] = {
+    { "blockchain", "importprivateviewkey", &seldon_audit::Import, {"key", "expectedaddress"} },
+    { "blockchain", "forgetprivateviewkey", &seldon_audit::Forget, {"handle"} },
+    { "blockchain", "scanprivateaudit", &seldon_audit::Scan, {"handle", "startheight", "endheight"} },
+    { "blockchain", "exportprivateauditreport", &seldon_audit::Scan, {"handle", "startheight", "endheight"} },
+    { "blockchain", "verifyprivatepaymentproof", &seldon_audit::Verify, {"txid", "height", "destination", "amount", "proof"} },
     { "blockchain", "getseldonstate", &getseldonstate, {"profile"} },
 };
 #endif
@@ -74,6 +81,7 @@ static const CRPCCommand commands[] = {
 void RegisterPrivacyPoolRPCCommands(CRPCTable& table)
 {
 #ifdef ENABLE_SELDON
+    RPCServer::OnStopped(&seldon_audit::Clear);
     for (const auto& command : commands) table.appendCommand(command.name, &command);
 #else
     (void)table;

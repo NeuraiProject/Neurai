@@ -36,8 +36,9 @@ pub(crate) fn authorized_recipient(
         let owner = to.owner;
         let rho = Scalar::random(OsRng);
         let cm = crate::circuit::commitment(owner, rho, nf, value);
-        record = to.seal(nf, value, rho);
-        match kind {
+        let (encrypted, sent) = payer.seal_payment(to, nf, value, rho);
+        record = encrypted;
+        let result = match kind {
             Kind::Transfer => (
                 Action::Transfer { root, nf, cm },
                 Output::Transfer { owner, rho },
@@ -78,7 +79,10 @@ pub(crate) fn authorized_recipient(
                 },
             ),
             Kind::Withdrawal => unreachable!(),
-        }
+        };
+        // The proof binds every byte, including the encrypted sender copy.
+        record.extend_from_slice(&sent);
+        result
     };
     let context = request.context;
     let tx = Tx {

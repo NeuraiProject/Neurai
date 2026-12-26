@@ -2,6 +2,7 @@
 // Public and isolated adapters have distinct link symbols and verifier domains.
 include!("../src/protocol.rs");
 
+mod disclosure;
 #[path = "../src/priority.rs"]
 mod scheduler;
 
@@ -17,20 +18,20 @@ const LEGACY_PATH_LEAVES: u64 = 200_000;
 #[cfg(feature = "public-network")]
 #[no_mangle]
 pub extern "C" fn neurai_seldon_public_network() -> i32 {
-    2
+    3
 }
 
 #[cfg(not(feature = "public-network"))]
 #[no_mangle]
 pub extern "C" fn neurai_seldon_isolated_testnet() -> i32 {
-    4
+    5
 }
 
 fn wallet_input_limit(op: u32) -> usize {
     match op {
         2 => 72 + 189 * MAX_NOTES,  // whole journal
         20 => 28 + 189 * MAX_NOTES, // one receipt page
-        45 => 1 + 2 * 32, // original kind and one or two nullifiers
+        45 => 1 + 2 * 32,           // original kind and one or two nullifiers
         12 => {
             // Checkpoint, manifest and ordered encrypted segments. No
             // individual wallet database record holds the complete tree.

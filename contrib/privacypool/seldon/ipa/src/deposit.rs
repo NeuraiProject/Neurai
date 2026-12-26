@@ -57,6 +57,7 @@ pub(crate) static NODE: LazyLock<Permutation> = LazyLock::new(|| {
         STRENGTH,
     ))
 });
+pub(crate) static AUDIT: LazyLock<Permutation> = LazyLock::new(|| permutation::<U2>(6));
 pub(crate) static OWNER: LazyLock<Permutation> = LazyLock::new(|| permutation::<U2>(1));
 pub(crate) static NOTE: LazyLock<Permutation> = LazyLock::new(|| permutation::<U4>(4));
 pub(crate) static DELIVERY: LazyLock<Permutation> = LazyLock::new(|| permutation::<U2>(5));
@@ -377,13 +378,17 @@ impl<const BITS: usize> Circuit<F> for Bundle<BITS> {
                     let amount = cfg.amount::<BITS>(&mut region, base + 1, deposit.amount)?;
                     let value = F::from(deposit.amount);
                     let mut at = base + 61usize.div_ceil(BITS) + 2;
-                    let (owner_in, owner, owner_value) = cfg.hash(
+                    let (audit_in, audit, tracking) = cfg.hash(
                         &mut region,
                         &mut at,
-                        &OWNER,
+                        &AUDIT,
                         &[scalar(domain()), deposit.secret],
                     )?;
-                    layout::equal(&mut region, owner_in[1], secret)?;
+                    layout::equal(&mut region, audit_in[1], secret)?;
+                    let (owner_in, owner, owner_value) =
+                        cfg.hash(&mut region, &mut at, &OWNER, &[scalar(domain()), tracking])?;
+                    layout::equal(&mut region, owner_in[0], audit_in[0])?;
+                    layout::equal(&mut region, owner_in[1], audit)?;
                     let (note_in, cm, cm_value) = cfg.hash(
                         &mut region,
                         &mut at,

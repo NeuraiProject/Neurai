@@ -23,6 +23,7 @@ fn pair(tag: u64) -> Pair {
     Pair::new_with_strength_and_type(STRENGTH, HashType::Custom(CType::Arbitrary(tag)))
 }
 
+static AUDIT: LazyLock<Pair> = LazyLock::new(|| pair(6));
 static OWNER: LazyLock<Pair> = LazyLock::new(|| pair(1));
 static NULLIFIER: LazyLock<Pair> = LazyLock::new(|| pair(2));
 static PAYOUT: LazyLock<Pair> = LazyLock::new(|| pair(3));
@@ -57,8 +58,19 @@ fn h(constants: &Pair, left: F, right: F) -> F {
 pub fn node(left: F, right: F) -> F {
     h(&NODE, left, right)
 }
+// Both proving relations require the spend preimage. Only the derived
+// tracking key is portable to an auditor, never the wallet secret.
+pub fn tracking_key(secret: F) -> F {
+    h(&AUDIT, domain(), secret)
+}
+pub fn tracked_owner(tracking: F) -> F {
+    h(&OWNER, domain(), tracking)
+}
+pub fn tracked_nullifier(tracking: F, cm: F) -> F {
+    h(&NULLIFIER, tracking, cm)
+}
 pub fn owner(secret: F) -> F {
-    h(&OWNER, domain(), secret)
+    tracked_owner(tracking_key(secret))
 }
 pub fn record_digest(record: &[u8]) -> F {
     digest(b"Neurai/Seldon/record/v1", &Sha256::digest(record).into())
@@ -97,7 +109,7 @@ impl Note {
         commitment(self.owner(), self.rho, self.source, self.amount)
     }
     pub fn nf(&self) -> F {
-        h(&NULLIFIER, self.secret, self.cm())
+        tracked_nullifier(tracking_key(self.secret), self.cm())
     }
 }
 

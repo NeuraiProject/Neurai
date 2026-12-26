@@ -1,5 +1,5 @@
 // Copyright (c) 2026 The Neurai developers. Distributed under the MIT license.
-// Each action has its own key. The three k=11 actions share immutable
+// Each action has its own key. The four k=12 actions share immutable
 // parameters. Prepare on demand so deposit-only users never pay for joins.
 use crate::{
     circuit::{Action, NoteField},
@@ -26,7 +26,7 @@ type Basis = Params<Affine>;
 type Key = ProvingKey<Affine>;
 type Challenge = Challenge255<Affine>;
 
-// A domain owns the public basis and its matching keys. The three k=11
+// A domain owns the public basis and its matching keys. The four k=12
 // actions share tables, but each has a different statement and key.
 struct Domain {
     k: u32,
@@ -82,7 +82,7 @@ impl Domain {
 
 #[derive(Default)]
 struct Cache {
-    domains: [OnceLock<Domain>; 3],
+    domains: [OnceLock<Domain>; 2],
     keys: [OnceLock<Key>; 5],
 }
 
@@ -101,8 +101,7 @@ impl Engine {
         let k = op.kind().map_or(8, |kind| kind.k(true));
         let slot = match k {
             8 => 0,
-            11 => 1,
-            12 => 2,
+            12 => 1,
             _ => unreachable!(),
         };
         self.cache.domains[slot].get_or_init(|| Domain::new(k))
@@ -205,9 +204,9 @@ where
 pub fn sizes(op: Operation) -> (usize, usize, usize) {
     match op {
         Operation::Deposit => (2, 2368, 1),
-        Operation::Transfer => (3, 2592, 1),
-        Operation::Withdrawal => (3, 2592, 0),
-        Operation::Split => (4, 2592, 2),
+        Operation::Transfer => (3, 2656, 1),
+        Operation::Withdrawal => (3, 2656, 0),
+        Operation::Split => (4, 2656, 2),
         Operation::Join => (4, 2656, 1),
     }
 }
