@@ -1,8 +1,14 @@
 # Experimental Seldon account disclosure
 
-This branch is for disposable test funds and independent review. Mainnet has no Seldon height. Testnet parameters specify block 10. The new verifier, sender records and address derivation are incompatible with previous trial wallets and chains. Use a fresh isolated chain with matching binaries, the public verifier fingerprint in [the build guide](../contrib/privacypool/seldon/README.md) and new accounts. Retain any earlier binaries, data directories and backups separately. Never test a changed consensus profile on a live network without a coordinated rollout.
+This branch is for disposable test funds and independent review. Mainnet has no Seldon height. Testnet parameters specify block 10. Use a fresh isolated chain with matching binaries, the public verifier fingerprint in [the build guide](../contrib/privacypool/seldon/README.md) and new accounts. Never test a changed consensus profile on a live network without a coordinated rollout.
 
 See the [Spanish review brief](seldon-eu-pilot.es.md) for what an operator and legal reviewer can establish from this evidence.
+
+## Which SLA1 address to check
+
+For a payment from Alice to Bob, verify the payment proof against **Bob's receiving address** and the agreed amount. For a review of Alice's account, pass **Alice's address** as the second argument to `importprivateviewkey`. Obtain each address from its owner independently. Both incoming and audit keys for an account reconstruct the same [SLA1 address](../contrib/privacypool/seldon/README.md#sla1-private-addresses).
+
+The address scope depends on the network genesis, address domain and `SLA1` marker. Portable keys additionally bind the activation height and verifier profile. Use addresses and keys issued together for this test. Never edit a stored address to match a prefix.
 
 ## Reproduce the pilot
 
@@ -71,7 +77,7 @@ An incomplete sender copy, missing change or partially attributed join can produ
 
 ## Protocol review points
 
-- The new address magic is `SLA2`. The account derives a tracking key under a separate Poseidon domain (tag 6). The owner commits to that intermediate key. Nullifiers use the tracking key and note commitment. The deposit and spend circuits constrain the original spending preimage, tracking key and owner. Incoming keys contain only the receiving ML-KEM seed and owner. Audit keys add the tracking key.
+- The address magic is `SLA1`. The account derives a tracking key under a separate Poseidon domain (tag 6). The owner commits to that intermediate key. Nullifiers use the tracking key and note commitment. The deposit and spend circuits constrain the original spending preimage, tracking key and owner. Incoming keys contain only the receiving ML-KEM seed and owner. Audit keys add the tracking key.
 - Each transfer, split or join adds a 1,312-byte sender record. It contains a 12-byte nonce and an AES-256-GCM ciphertext with tag covering the recipient encoding and the fresh 32-byte ML-KEM encapsulation randomness of the payment output. The derived encryption key binds the tracking key, source and commitment. The incoming record is authenticated as associated data. Both records are bound into the action proof. A split's second incoming record is change.
 - A selective disclosure reveals only the first output's encapsulation randomness. The verifier reconstructs the encapsulation for the supplied recipient, checks the ciphertext, authenticates the amount and randomness, and recomputes the public commitment. The receiver's long-lived decapsulation key stays private.
 - Consensus enforces the action relation and record shape. Successful decryption of the sender copy is a wallet property. Independent review must cover proof constraints, account separation, key handling, maliciously formed records, metadata exposure, the increased proof workload, block capacity and migration before any deployment.

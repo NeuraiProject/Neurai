@@ -8,6 +8,15 @@ Neurai ha probado una versión experimental en regtest y en una cadena privada c
 
 El exchange puede seguir emitiendo direcciones Legacy P2PKH. Los nodos rechazan depósitos directos en Seldon desde esas direcciones y retiradas directas hacia ellas. La regla también se aplica a particulares. Una transferencia transparente posterior sí puede pagar al exchange. P2SH y AuthScript v1, v2 y v3 admiten operaciones directas con el pool.
 
+## Cómo funciona una dirección SLA1
+
+1. **Recepción.** B ejecuta `getnewprivateaddress` en la cartera de pruebas. Cada llamada reserva una cuenta, hasta un máximo de 64. La dirección privada empieza por `xsel534c4131` y tiene 2.596 caracteres. B comparte la dirección completa con A y ambos la confirman por un canal de confianza.
+2. **Envío privado.** A utiliza `privatesend` o la opción de envío privado de Qt. La cartera comprueba el identificador `SLA1`, la red, la suma de comprobación y los datos del destinatario. Una dirección válida por sí sola no identifica a una persona.
+3. **Comprobación de un pago.** Tras la confirmación, A puede obtener un justificante con `getprivatepaymentproof`. El revisor usa `verifyprivatepaymentproof` con la dirección de B, el importe, la transacción, la altura y la prueba. Para ello no necesita una clave de auditoría.
+4. **Revisión de una cuenta.** Si A decide abrir su cuenta a revisión, el revisor importa la clave de lectura con `importprivateviewkey` y proporciona la dirección de A obtenida por separado. El nodo comprueba que la clave corresponde a esa dirección. El tipo de clave determina qué actividad puede consultar.
+
+El identificador `SLA1` interviene en la derivación de las claves. Para repetir el ensayo, hay que generar las direcciones con esta compilación y volver a exportar las claves de prueba que se vayan a utilizar. Editar el prefijo de una dirección de laboratorio no la convierte. La [guía técnica](../contrib/privacypool/seldon/README.md#sla1-private-addresses) describe el formato completo.
+
 ## Qué puede verificar un tercero
 
 | Evidencia | Resultado de la comprobación | Límite |

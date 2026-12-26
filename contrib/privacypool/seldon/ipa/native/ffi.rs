@@ -165,13 +165,9 @@ pub unsafe extern "C" fn neurai_seldon_address(
         if key != runtime.pool.id.as_bytes() {
             return -1;
         }
-        let network = unsafe { &*network.cast::<[u8; 36]>() };
+        let genesis = unsafe { &*network.cast::<[u8; 32]>() };
         let seed = unsafe { &*seed.cast::<[u8; 64]>() };
-        let mut profile = [0; 32];
-        if hex::decode_to_slice(key, &mut profile).is_err() {
-            return -1;
-        }
-        let scope = delivery::address::Scope::new(network, &profile);
+        let scope = delivery::address::Scope::for_genesis(genesis);
         let text = scope.encode(&scope.bip39_account(seed, index).recipient());
         if text.len() != capacity {
             return -1;
@@ -182,6 +178,29 @@ pub unsafe extern "C" fn neurai_seldon_address(
         1
     })
     .unwrap_or(-1)
+}
+
+/// Validate a private recipient without opening or scanning a wallet.
+///
+/// # Safety
+/// The caller provides a readable 32-byte genesis hash and len address bytes.
+#[no_mangle]
+pub unsafe extern "C" fn neurai_seldon_valid_address(
+    genesis: *const u8,
+    address: *const u8,
+    len: usize,
+) -> i32 {
+    if genesis.is_null() || address.is_null() || len != delivery::address::ADDRESS_LEN {
+        return 0;
+    }
+    std::panic::catch_unwind(|| {
+        let genesis = unsafe { &*genesis.cast::<[u8; 32]>() };
+        let bytes = unsafe { std::slice::from_raw_parts(address, len) };
+        let scope = delivery::address::Scope::for_genesis(genesis);
+        let recipient = std::str::from_utf8(bytes).ok().and_then(|s| scope.parse(s));
+        i32::from(recipient.is_some())
+    })
+    .unwrap_or(0)
 }
 
 pub struct WalletScan {

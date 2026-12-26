@@ -20,10 +20,9 @@ mod delivery {
     pub(crate) mod address {
         use super::*;
         const PREFIX: &str = "xsel";
-        const MAGIC: &[u8; 4] = b"SLA2";
+        const MAGIC: &[u8; 4] = b"SLA1";
         const WIDTH: usize = 4 + 32 + 1252 + 8;
         pub(crate) const ADDRESS_LEN: usize = PREFIX.len() + 2 * WIDTH;
-        // A new address family separates Seldon from earlier lab recipients.
         // Keep this domain stable across compatible verifier updates.
         #[cfg(feature = "public-network")]
         const ADDRESS_DOMAIN: &[u8] = b"Neurai/Seldon/public/address/v1";

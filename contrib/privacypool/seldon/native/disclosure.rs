@@ -33,7 +33,7 @@ fn read_key<'a>(
 }
 
 fn execute(op: u32, scope: &[u8; 68], input: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
-    let addresses = Scope::new(scope[..36].try_into().ok()?, scope[36..].try_into().ok()?);
+    let addresses = Scope::for_genesis(scope.first_chunk()?);
     let mut out = Zeroizing::new(Vec::with_capacity(4096));
     match op {
         0 | 1 => {
@@ -141,7 +141,10 @@ mod tests {
         let full = execute(1, &scope, &seed).unwrap();
         assert_eq!(incoming.len(), INCOMING);
         assert_eq!(full.len(), FULL);
-        assert_eq!(execute(2, &scope, &incoming), execute(2, &scope, &full));
+        let address = execute(2, &scope, &incoming).unwrap();
+        assert_eq!(address.len(), ADDRESS_LEN);
+        assert!(address.starts_with(b"xsel534c4131"));
+        assert_eq!(address, execute(2, &scope, &full).unwrap());
         assert!(read_key(&scope, &incoming).unwrap().1.is_none());
         assert!(read_key(&scope, &full).unwrap().1.is_some());
         for pos in [0, 32, 36] {
@@ -162,7 +165,7 @@ mod tests {
             circuit::{commitment, tracking_key, Action, NoteField as F},
             proof::Tx,
         };
-        let scope = Scope::new(&[1; 36], &[2; 32]);
+        let scope = Scope::for_genesis(&[1; 32]);
         let payer = scope.bip39_account(&[3; 64], 0);
         let receiver = scope.bip39_account(&[4; 64], 0);
         let to = receiver.recipient();

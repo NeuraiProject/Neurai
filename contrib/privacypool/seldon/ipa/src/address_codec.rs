@@ -3,11 +3,13 @@
 pub struct Scope(Id);
 
 impl Scope {
-    pub fn new(network: &[u8; 36], _profile: &Id) -> Self {
+    // The address marker also binds account derivation to the format.
+    // Activation height and verifier profile are outside this scope.
+    pub fn for_genesis(genesis: &Id) -> Self {
         Self(
             Sha256::new()
                 .chain_update(ADDRESS_DOMAIN)
-                .chain_update(&network[..32])
+                .chain_update(genesis)
                 .chain_update(MAGIC)
                 .finalize()
                 .into(),

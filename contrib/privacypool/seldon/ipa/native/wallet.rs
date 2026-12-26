@@ -137,7 +137,7 @@ impl Session {
         }
         let network: [u8; 36] = scope[..36].try_into().ok()?;
         let profile = scope[36..].try_into().ok()?;
-        let domain = Scope::new(&network, &profile);
+        let domain = Scope::for_genesis(network.first_chunk()?);
         let mut key = Zeroizing::new(EMPTY);
         Hkdf::<Sha256>::new(Some(scope), seed)
             .expand(signing::JOURNAL_DOMAIN, &mut *key)
@@ -646,7 +646,7 @@ impl Session {
         let ctx = crate::native_flow::spend_context(&self.network, pool, fee);
         let (to, target) = match op {
             2 => {
-                let scope = Scope::new(&self.network, &self.profile);
+                let scope = Scope::for_genesis(self.network.first_chunk()?);
                 (scope.parse(std::str::from_utf8(input).ok()?)?, EMPTY)
             }
             3 => (payer.recipient(), input.try_into().ok()?),

@@ -890,10 +890,10 @@ Rebuild the Seldon library and node together before testing.
 
 The experimental [account disclosure profile](seldon-audit.md) adds
 incoming and audit keys, independent payment verification and JSON reports
-on test networks. It changes the circuits, verifier fingerprint, sender
-records and address family to SLA2. Use new disposable accounts and a fresh
-isolated chain. Do not mix earlier Seldon trial binaries or notes with this
-profile. The SLD1 marker alone does not distinguish the builds.
+on test networks. Seldon v1 uses only `SLA1` private addresses, beginning
+with `xsel534c4131`. Qt and `privatesend` validate the recipient on the
+selected network before sending. The marker also determines account keys.
+Issue fresh test addresses and export their read keys on an isolated chain.
 
 The previous pool clients, history index, RPCs and Qt page have been
 removed. Keep their software and backups separately for access to older

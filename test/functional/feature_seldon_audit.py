@@ -47,6 +47,9 @@ class SeldonAuditTest(NeuraiTestFramework):
         view = reader.importprivateviewkey(incoming, a)
         full = reader.importprivateviewkey(audit, a)
         bv = reader.importprivateviewkey(bob.exportprivateauditkey(), b)
+        assert_equal(view["address"], a)
+        assert_equal(full["address"], a)
+        assert_equal(bv["address"], b)
         assert_equal(view["access"], "incoming")
         assert_raises_rpc_error(-8, "Invalid Seldon report interval", reader.scanprivateaudit, view["handle"], 411, 410)
         assert_equal(full["access"], "audit")
@@ -84,6 +87,7 @@ class SeldonAuditTest(NeuraiTestFramework):
         assert "closing_balance" not in incoming_report
         assert all("spent_notes" not in event and "destination" not in event for event in incoming_report["events"])
         report = reader.exportprivateauditreport(full["handle"], height, height)
+        assert_equal(report["address"], a)
         assert_equal(report["opening_balance"], "100000000")
         assert_equal(report["closing_balance"], "60000000")
         assert_equal(report["partial_events"], 0)

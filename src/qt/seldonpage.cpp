@@ -546,11 +546,8 @@ void SeldonPage::review(Action action, QComboBox* source, QLineEdit* amount, QCo
                 QMessageBox::warning(this, tr("Invalid destination"), tr("Enter a P2SH, AuthScript v1, PQ v2 or ECDSA v3 address for this network."));
                 return;
             }
-        } else if (destination.size() != seldon_ipa::ADDRESS_LEN ||
-                   !destination.startsWith(SELDON_ADDRESS_PREFIX) ||
-                   !IsHex(destination.mid(sizeof(SELDON_ADDRESS_PREFIX) - 1).toStdString()) ||
-                   destination != destination.toLower()) {
-            QMessageBox::warning(this, tr("Invalid recipient"), tr("Paste a complete lowercase Seldon v1 address."));
+        } else if (!IsValidSeldonAddress(destination.toStdString())) {
+            QMessageBox::warning(this, tr("Invalid recipient"), tr("Enter a valid SLA1 address for this network."));
             return;
         }
         request.params.push_back(destination.toStdString());

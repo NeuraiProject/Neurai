@@ -6364,7 +6364,7 @@ Check the outgoing payment with getprivatepayment before trying again.</source>
     </message>
     <message>
         <location line="+0"/>
-        <source>Paste a complete lowercase Seldon v1 address.</source>
+        <source>Enter a valid SLA1 address for this network.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

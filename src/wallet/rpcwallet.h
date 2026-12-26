@@ -41,6 +41,7 @@ struct SeldonAddress {
 
 // Only an explicit request with no index reserves a new receiving account.
 SeldonAddress GetSeldonAddress(CWallet& wallet, std::optional<uint32_t> existing);
+bool IsValidSeldonAddress(const std::string& address);
 #endif
 
 #endif //NEURAI_WALLET_RPCWALLET_H

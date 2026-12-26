@@ -6,13 +6,28 @@ This implementation is experimental and awaits independent review. This branch s
 
 ## Protocol identity
 
-Positronic schedules the network upgrade. Seldon has its own protocol version. Run `neurai-cli -testnet -datadir="$DATADIR" getseldonstate` against a testnet node. Check `protocol` (`Seldon`), `version` (`1`) and `profile` before using a wallet or reader. The version describes the protocol independently of the Cargo package release and the verifier fingerprint.
+Seldon has its own activation height and protocol version. Run `neurai-cli -testnet -datadir="$DATADIR" getseldonstate` against a testnet node. Check `protocol` (`Seldon`), `version` (`1`) and `profile` before using a wallet or reader. The version describes the protocol independently of the Cargo package release and the verifier fingerprint.
 
 | Version | Carrier | Address prefix and family | State | Lab network magic |
 |---|---|---|---|---|
-| 1 | `SLD1` | `xsel` and `SLA2` | `SLS1` | `53 4c 44 81` |
+| 1 | `SLD1` | `xsel` and `SLA1` | `SLS1` | `53 4c 44 81` |
 
-Start with a fresh lab directory and wallet. Issue new private addresses. Previous pool addresses, proofs, index entries and wallet records are incompatible. Keep old software and backups separately. A rescan cannot convert old notes. The activation height and ordinary transparent history are independent of this naming change.
+### SLA1 private addresses
+
+Seldon v1 uses one private address format, `SLA1`. Run `getnewprivateaddress` on the receiving wallet to reserve an account. Share the entire address with the sender. It starts with `xsel534c4131` and contains 2,596 characters. Qt checks it before confirmation. The `privatesend` RPC checks it before scanning the wallet. Both use the same Rust decoder.
+
+The four literal characters `xsel` precede 2,592 lowercase hexadecimal characters. Decoding the hexadecimal part yields 1,296 bytes.
+
+| Byte offsets | Size | Field |
+|---|---:|---|
+| 0–3 | 4 | ASCII `SLA1` (`53 4c 41 31`) |
+| 4–35 | 32 | Address scope for the selected network |
+| 36–1287 | 1,252 | Note domain, owner, ML-KEM-768 public key and recipient checksum |
+| 1288–1295 | 8 | First eight bytes of SHA-256 over bytes 0–1287 |
+
+The [address codec](ipa/src/address_codec.rs) computes the scope as `SHA256(ADDRESS_DOMAIN || genesis || "SLA1")`. The genesis hash uses the node's internal byte order, the reverse of the hexadecimal RPC display. The public and isolated builds use distinct [address domains](src/protocol.rs). The wallet uses this scope with the BIP39 seed and account index to derive spending and receiving keys. Changing the marker changes those keys. For a fresh pilot, issue addresses and export any read keys from the same build. Editing an address prefix cannot convert an account.
+
+The decoder checks the marker, scope, checksum and embedded recipient. Authenticate the full address with the recipient independently. An address alone grants no access to the account history. See the [disclosure guide](../../../doc/seldon-audit.md) for proof and read-key options.
 
 ## Build for public network parameters
 
@@ -72,7 +87,7 @@ Use the same profile and height for all peers and for reindexing. The height is 
 
 ### Experimental disclosure on test networks
 
-See the [audit and payment verification guide](../../../doc/seldon-audit.md). This profile replaces the prior experimental circuits and address family. Never mix binaries, addresses, indexes or trial notes across profiles. Start on a fresh isolated chain. The first public activation remains subject to coordination and review.
+See the [audit and payment verification guide](../../../doc/seldon-audit.md). Use a fresh isolated chain with matching binaries and disposable accounts. The first public activation remains subject to coordination and review.
 
 ### Eligible public scripts
 
@@ -112,7 +127,7 @@ Include the prefix and empty input count in both transaction hashes. Option 4 ca
 
 Each deposit has its own confirmed funding outpoint. Block validation checks the parent state, identifiers, proofs and monetary totals. The work budget is 256 units per block. A deposit costs one unit, a transfer, split or withdrawal costs five, and a join costs nine. The scheduler shares up to four workers between block processing and one local proof at a time.
 
-A Seldon v1 address contains the `xsel` prefix followed by 2,592 lowercase hexadecimal characters. The `SLA2` address family depends on the address domain, genesis, wallet seed and account. A compatible change of height or verifier preserves addresses. Keep the original passphrase, issued count, chain history and profile metadata with the backup. On a fresh wallet, `restoreprivateaccounts [issued_count]` restores the exact trusted count or reserves all 64 addresses if the count is unknown. Exhaustion leaves no address available for new issuance.
+The [SLA1 address](#sla1-private-addresses) remains stable across compatible changes of activation height or verifier. Keep the original passphrase, issued count, chain history and profile metadata with the backup. On a fresh wallet, `restoreprivateaccounts [issued_count]` restores the exact trusted count or reserves all 64 addresses if the count is unknown. Exhaustion leaves no address available for new issuance.
 
 The index becomes bound to the activation height and verifier with the first checkpoint. Reindexing before activation leaves the schedule changeable while no records exist. A rollback preserves the binding. See the [migration guide](../../../doc/seldon-deployment.md) for recovery.
 

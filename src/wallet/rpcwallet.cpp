@@ -129,6 +129,14 @@ std::string AccountFromValue(const UniValue& value)
 #ifdef ENABLE_SELDON
 extern "C" int32_t neurai_seldon_address(const unsigned char*, size_t,
     const unsigned char*, size_t, const unsigned char*, size_t, uint32_t, unsigned char*, size_t);
+extern "C" int32_t neurai_seldon_valid_address(const unsigned char*, const unsigned char*, size_t);
+
+bool IsValidSeldonAddress(const std::string& address)
+{
+    return address.size() == seldon_ipa::ADDRESS_LEN &&
+           neurai_seldon_valid_address(GetParams().GetConsensus().hashGenesisBlock.begin(),
+               reinterpret_cast<const unsigned char*>(address.data()), address.size()) == 1;
+}
 
 static UniValue getnewprivateaddress(const JSONRPCRequest& request)
 {
@@ -138,7 +146,7 @@ static UniValue getnewprivateaddress(const JSONRPCRequest& request)
         throw std::runtime_error(
             "getnewprivateaddress\n"
             "Derive a new experimental Seldon v1 " SELDON_NETWORK_LABEL " recipient from the unlocked BIP39 wallet.\n"
-            "Returns a lowercase " SELDON_ADDRESS_PREFIX " address string for receiving private payments on the configured network.\n"
+            "Returns a lowercase SLA1 address with the " SELDON_ADDRESS_PREFIX " prefix for private payments on the configured network.\n"
             "Issuing an address reserves one of 64 accounts in this scope. Back up the wallet after each issue.\n"
             "Use for testing only. Issuing an address does not transfer funds or recover previous accounts.\n");
     }
@@ -294,6 +302,8 @@ static UniValue SeldonPayment(const JSONRPCRequest& request, uint32_t op, bool u
         point = COutPoint(uint256S(params[0].get_str()), SeldonNumber(params, 1, 0, UINT32_MAX - 1));
     } else if (!params[2].isStr()) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid Seldon v1 destination");
+    } else if (op == 2 && !IsValidSeldonAddress(params[2].get_str())) {
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Expected a valid SLA1 address for this network");
     }
     const auto amount = SeldonAmount(params[op == 1 ? 2 : 0]);
     const auto fee = SeldonAmount(params[op == 1 ? 3 : 1]);

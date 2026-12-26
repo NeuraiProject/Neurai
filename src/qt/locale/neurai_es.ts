@@ -8156,8 +8156,8 @@ Comprueba el pago saliente con getprivatepayment antes de volver a intentarlo.</
         <translation>Destinatario no válido</translation>
     </message>
     <message>
-        <source>Paste a complete lowercase Seldon v1 address.</source>
-        <translation>Pega una dirección Seldon v1 completa en minúsculas.</translation>
+        <source>Enter a valid SLA1 address for this network.</source>
+        <translation>Introduce una dirección SLA1 válida para esta red.</translation>
     </message>
     <message>
         <source>Confirm deposit</source>

@@ -62,6 +62,21 @@ class SeldonForkTest(NeuraiTestFramework):
         self.sync_all()
         coin = next(u for u in miner.listunspent() if u["txid"] == txid and u["address"] == address)
         first_address = miner.getnewprivateaddress()
+        assert_equal(len(first_address), 2596)
+        assert first_address.startswith("xsel534c4131")
+        # The account and the encoded address use the same network scope.
+        genesis = bytes.fromhex(miner.getblockhash(0))[::-1]
+        scope = hashlib.sha256(b"Neurai/Seldon/public/address/v1" + genesis + b"SLA1").digest()
+        payload = bytes.fromhex(first_address[4:-16])
+        assert_equal(payload[4:36], scope)
+        assert_equal(first_address[-16:], hashlib.sha256(payload).hexdigest()[:16])
+        # Reject the wrong format or network even with a matching checksum,
+        # before the wallet has any private funds to spend.
+        wrong_version = payload[:3] + bytes([payload[3] + 1]) + payload[4:]
+        wrong_network = payload[:4] + bytes(32) + payload[36:]
+        for changed in (wrong_version, wrong_network):
+            recipient = "xsel" + (changed + hashlib.sha256(changed).digest()[:8]).hex()
+            assert_raises_rpc_error(-5, "valid SLA1", miner.privatesend, 30000000, 10000000, recipient)
         legacy_coin = next(u for u in miner.listunspent() if u["txid"] == legacy_txid and u["address"] == legacy)
         for method in (miner.privatedeposit, miner.prepareprivatedeposit):
             assert_raises_rpc_error(-4, "P2SH or AuthScript", method, legacy_txid, legacy_coin["vout"], 100000000, 10000000)
