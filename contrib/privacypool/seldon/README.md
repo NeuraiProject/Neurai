@@ -60,6 +60,38 @@ On a scheduled network use a backed-up BIP39 wallet with full history and `-seld
 
 Scans and proofs run on a worker thread. If the wallet was locked, Qt requests an unlock for the operation and restores the lock when it finishes. **Hide details** clears the page. Leaving the tab also clears it, and encrypted wallets hide the displayed snapshot after two minutes. Text copied to the system clipboard can remain there.
 
+## Public updates for local wallets
+
+Read `getseldonstate` to pin the profile, tip, cumulative `leaves` and
+`spent`. The `updates_max_blocks` field advertises the range RPC. With both
+counters at zero the complete history is empty. A zero balance alone does
+not establish this.
+
+```sh
+neurai-cli -testnet -datadir="$DATADIR" getseldonupdates 10 4105
+```
+
+Both heights are inclusive, from Seldon activation through the confirmed
+tip. Request at most 4096 heights at a time. The node compares the two
+cumulative counters and subdivides only intervals that changed. It reads
+and checks the corresponding blocks and returns their Seldon transactions
+in chain order. After 256 KiB of transaction hex it finishes the current
+block and ends the page. A single block can exceed that target.
+
+Check `format` (`seldon-updates-v1`), `genesis`, `profile`, `activation_height`
+and the page's `previousblockhash` against the previous page's `blockhash`.
+The `blocks` array omits empty heights. Each entry contains `height`, `hash`,
+`previousblockhash` and `tx` with `txid` and `hex`. Replay the unchanged
+heights as well to age the window of accepted roots. Check local counters
+against the page's cumulative `leaves` and `spent`, then continue at the
+returned `endheight + 1`. Recheck the active tip before displaying balances.
+Restart on a branch change.
+
+Use an archival node with `txindex=1` for deposit funding lookups. The
+client relies on a trusted validating node for complete active-chain data.
+This read requires no wallet, key, address, account or extra index.
+Enable the RPC on the node and relay before using range scans on mobile.
+
 ## Build the isolated node
 
 Use a fresh Linux x86-64 source tree for each build configuration. Run `./autogen.sh` from the repository root and add `--with-seldon=lab` to the Neurai configure command with wallet support and Berkeley DB. This mode reserves the verifier and build flags for the additional makefile below. Use Rust 1.97 and the locked dependencies. From this directory, build the library and link it into the daemon.
