@@ -84,6 +84,7 @@ ENV BDB_PREFIX=/root/db4
 
 RUN CONFIG_SITE=$PWD/depends/x86_64-pc-linux-gnu/share/config.site \
     ./configure \
+      --with-seldon="$PWD/depends/x86_64-pc-linux-gnu/lib/libneurai_seldon.a" \
       --prefix=$PWD/depends/x86_64-pc-linux-gnu \
       --disable-shared \
       --disable-maintainer-mode \
@@ -93,7 +94,8 @@ RUN CONFIG_SITE=$PWD/depends/x86_64-pc-linux-gnu/share/config.site \
       --with-gui=qt6 \
       --with-pic \
       LDFLAGS="-L${BDB_PREFIX}/lib/" \
-      CPPFLAGS="-I${BDB_PREFIX}/include/"
+      CPPFLAGS="-I${BDB_PREFIX}/include/" && \
+    grep -Fx "SELDON_ARCHIVE = $PWD/depends/x86_64-pc-linux-gnu/lib/libneurai_seldon.a" src/Makefile
 
 RUN make -j"$(nproc)" src/neuraid src/neurai-cli src/neurai-tx src/qt/neurai-qt
 
