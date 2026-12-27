@@ -128,9 +128,16 @@ jobs:
       name: Build Config
       run: cd ${{ GITHUB.WORKSPACE }} && ./autogen.sh
 
+    - if: ${{ needs.check-jobs.outputs.should_skip != 'true' && matrix.OS == 'linux' }}
+      name: Check Seldon configuration errors
+      run: bash "$SCRIPTS/test-seldon-configure.sh"
+
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Configure Build
-      run: bash "$SCRIPTS/report-build-errors.sh" "$SCRIPTS/04-configure-build.sh" "${{ matrix.OS }}" "$GITHUB_WORKSPACE"
+      run: |
+        bash "$SCRIPTS/report-build-errors.sh" "$SCRIPTS/04-configure-build.sh" "${{ matrix.OS }}" "$GITHUB_WORKSPACE"
+        grep -E '^SELDON_ARCHIVE = /.+/libneurai_seldon\.a$' src/Makefile
+        grep -E '^[^#]* -DENABLE_SELDON( |$)' src/Makefile
 
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Build Neurai
@@ -161,7 +168,6 @@ jobs:
           grep -Fx '#define PACKAGE_VERSION "0.9.1-Positronic-Beta"' src/config/neurai-config.h
           grep -Fx '#define CLIENT_VERSION_IS_RELEASE false' src/config/neurai-config.h
           grep -Fx '#define CLIENT_BUILD_TAG "Positronic-Beta"' src/config/neurai-config.h
-          grep -q '^SELDON_ARCHIVE = .*libneurai_seldon.a$' src/Makefile
         fi
         bash "$SCRIPTS/report-build-errors.sh" "$SCRIPTS/06-package.sh" "${{ matrix.OS }}" "$GITHUB_WORKSPACE" "${GITHUB_BASE_REF:-$GITHUB_REF}"
     

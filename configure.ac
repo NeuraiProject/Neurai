@@ -122,26 +122,11 @@ AC_ARG_ENABLE([wallet],
   [enable_wallet=$enableval],
   [enable_wallet=yes])
 
-AC_ARG_VAR([SELDON_ARCHIVE], [absolute path to the target public Seldon v1 archive for release builds])
+AC_ARG_VAR([SELDON_ARCHIVE], [absolute path to the target public Seldon v1 archive])
 AC_ARG_WITH([seldon],
-  [AS_HELP_STRING([--with-seldon=FILE], [link the public Seldon v1 verifier (absolute path to libneurai_seldon.a)])],
-  [], [with_seldon=${SELDON_ARCHIVE:-no}])
-SELDON_ARCHIVE=
-SELDON_LIBS=
-AS_IF([test "x$with_seldon" != xno], [
-  AS_CASE([$with_seldon], [/*], [], [AC_MSG_ERROR([--with-seldon expects an absolute archive path])])
-  AS_IF([test ! -f "$with_seldon"], [AC_MSG_ERROR([Seldon verifier archive not found])])
-  SELDON_ARCHIVE="$with_seldon"
-  SELDON_LIBS="$SELDON_ARCHIVE"
-  dnl Rust 1.97 staticlib dependencies follow the archive on the link line.
-  case $host_os in
-    mingw*) SELDON_LIBS="$SELDON_LIBS -lbcrypt -ladvapi32 -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp" ;;
-    darwin*) SELDON_LIBS="$SELDON_LIBS -liconv -lSystem -lm" ;;
-    linux*) SELDON_LIBS="$SELDON_LIBS -lm -lrt -lpthread -lutil -ldl" ;;
-  esac
-])
-AC_SUBST([SELDON_LIBS])
-AM_CONDITIONAL([USE_SELDON], [test "x$with_seldon" != xno])
+  [AS_HELP_STRING([--with-seldon=auto|FILE|lab],
+    [find the public Seldon verifier in depends (default), use an absolute archive path, or prepare the isolated lab build])],
+  [], [with_seldon=auto])
 
 AC_ARG_WITH([sqlite],
   [AS_HELP_STRING([--with-sqlite], [enable optional SQLite wallet storage on POSIX (default no)])],
@@ -833,6 +818,71 @@ NEURAI_QT_INIT
 dnl sets $neurai_enable_qt, $neurai_enable_qt_test, $neurai_enable_qt_dbus
 NEURAI_QT_CONFIGURE([6.0.0])
 
+dnl These targets compile chainparams.cpp even when the wallet is disabled.
+seldon_required=no
+for target_enabled in "$build_neuraid" "$build_neurai_tx" "$neurai_enable_qt" "$use_tests" "$use_bench"; do
+  if test "x$target_enabled" = xyes; then
+    seldon_required=yes
+  fi
+done
+seldon_mode=no
+case "$with_seldon" in
+  auto|yes)
+    if test -z "$SELDON_ARCHIVE"; then
+      dnl Never substitute a different target's library for the active site.
+      seldon_prefix=${depends_prefix:-$prefix}
+      if test "x$seldon_prefix" = xNONE; then
+        seldon_prefix="$(cd "$srcdir" && pwd)/depends/$host"
+      fi
+      if test -f "$seldon_prefix/lib/libneurai_seldon.a"; then
+        SELDON_ARCHIVE="$seldon_prefix/lib/libneurai_seldon.a"
+      elif test "x$seldon_required" = xyes || test "x$with_seldon" = xyes; then
+        AC_MSG_ERROR([Public Seldon verifier missing from $seldon_prefix/lib. Build depends without NO_SELDON=1 and set CONFIG_SITE to its share/config.site, or pass --with-seldon=/absolute/path/to/libneurai_seldon.a.])
+      fi
+    fi
+    ;;
+  no)
+    if test "x$seldon_required" = xyes; then
+      AC_MSG_ERROR([These targets require the public Seldon verifier. Remove --without-seldon or use --with-seldon=lab for the isolated build.])
+    fi
+    SELDON_ARCHIVE=
+    ;;
+  lab)
+    dnl The isolated makefile supplies its own archive and compile flags.
+    SELDON_ARCHIVE=
+    seldon_mode=lab
+    ;;
+  /*) SELDON_ARCHIVE="$with_seldon" ;;
+  *) AC_MSG_ERROR([--with-seldon expects auto, an absolute archive path or lab]) ;;
+esac
+
+SELDON_LIBS=
+AS_IF([test -n "$SELDON_ARCHIVE"], [
+  AS_CASE([$SELDON_ARCHIVE], [/*], [], [AC_MSG_ERROR([SELDON_ARCHIVE must be an absolute path])])
+  AS_IF([test ! -f "$SELDON_ARCHIVE" || test ! -s "$SELDON_ARCHIVE"],
+    [AC_MSG_ERROR([Seldon verifier archive missing or empty: $SELDON_ARCHIVE])])
+  SELDON_LIBS="$SELDON_ARCHIVE"
+  dnl Rust 1.97 staticlib dependencies follow the archive on the link line.
+  case $host_os in
+    mingw*) SELDON_LIBS="$SELDON_LIBS -lbcrypt -ladvapi32 -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp" ;;
+    darwin*) SELDON_LIBS="$SELDON_LIBS -liconv -lSystem -lm" ;;
+    linux*) SELDON_LIBS="$SELDON_LIBS -lm -lrt -lpthread -lutil -ldl" ;;
+  esac
+  dnl Link but never execute the target binary. Lab archives lack this symbol.
+  AC_MSG_CHECKING([whether the public Seldon verifier links for $host])
+  saved_LIBS="$LIBS"
+  LIBS="$SELDON_LIBS $LIBS"
+  AC_LINK_IFELSE([AC_LANG_PROGRAM([[extern "C" int neurai_seldon_public_network(void);]],
+    [[return neurai_seldon_public_network();]])],
+    [seldon_mode=yes])
+  LIBS="$saved_LIBS"
+  AC_MSG_RESULT([$seldon_mode])
+  AS_IF([test "x$seldon_mode" != xyes],
+    [AC_MSG_ERROR([Cannot link the public Seldon verifier at $SELDON_ARCHIVE for $host. Check the target and public-network feature in config.log.])])
+])
+AC_SUBST([SELDON_LIBS])
+AM_CONDITIONAL([USE_SELDON], [test "x$seldon_mode" = xyes])
+
 if test x$build_neurai_cli$build_neurai_tx$build_neuraid$neurai_enable_qt$use_tests$use_bench = xnononononono; then
     use_boost=no
 else
@@ -1425,6 +1475,11 @@ if test x$neurai_enable_qt != xno; then
     echo "    qt version    = $neurai_qt_got_major_vers"
 fi
 echo "  with zmq        = $use_zmq"
+echo "  with liboqs     = yes"
+echo "  with seldon     = $seldon_mode"
+if test "x$seldon_mode" = xyes; then
+    echo "  seldon archive  = $SELDON_ARCHIVE"
+fi
 echo "  with test       = $use_tests"
 echo "  with bench      = $use_bench"
 echo "  with upnp       = $use_upnp"

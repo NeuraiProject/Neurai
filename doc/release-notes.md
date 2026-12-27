@@ -13,8 +13,9 @@ Changes since 0.9.0-Positronic-Beta:
   same wallet as other BIP39 software. See [Wallet](#wallet).
 - On Windows, the programs use UTF-8 for command-line arguments,
   `neurai.conf` and file names. See [Compatibility](#compatibility).
-- The `depends` system builds the Seldon verifier. Builds that use it no
-  longer need a separate Rust installation.
+- The `depends` system builds the Seldon verifier with its own Rust toolchain.
+  The node's `configure` script finds the archive, checks that it links for the
+  target and reports its path. Isolated builds now use `--with-seldon=lab`.
 
 This build includes the rule set developed on the
 `DePIN-Test` branch: AuthScript with post-quantum (ML-DSA-44) signatures,

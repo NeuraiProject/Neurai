@@ -63,6 +63,9 @@ jobs:
           --disable-ccache --disable-maintainer-mode --disable-bench --without-gui --enable-debug
         # Fail early if the lock-order checks did not make it into the build
         grep -q -- '-DDEBUG_LOCKORDER' src/Makefile
+        if test -f depends/packages/seldon.mk; then
+          grep -Fx "SELDON_ARCHIVE = $PWD/depends/x86_64-linux-gnu/lib/libneurai_seldon.a" src/Makefile
+        fi
 
     - name: Build
       run: make -j"$(nproc)"

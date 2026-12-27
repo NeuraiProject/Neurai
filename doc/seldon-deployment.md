@@ -8,7 +8,7 @@ The [depends system](../depends/README.md#seldon-verifier) builds the public ver
 
 The configure option `--with-seldon=/absolute/path/to/libneurai_seldon.a` selects another public verifier and takes precedence over the depends one. Automated builds may export `SELDON_ARCHIVE` with that path before running the normal configure stage. With Cargo `--target`, the target triple appears between the target directory and `release`. Rebuild from clean sources when changing profiles. Check the target architecture and archive digest before publishing.
 
-A public activation requires a linked verifier even for mining nodes, Qt and builds without wallet support. The testnet height is compiled in, so every build of this branch needs the archive, including Mainnet-only nodes. Without it `chainparams.cpp` stops with `Scheduled testnet activation requires --with-seldon`. The isolated makefile uses a different Rust symbol, chain magic and storage scope. Keep its databases, addresses and keys separate. Public binaries reject laboratory profile and activation overrides.
+Public nodes need the verifier even for mining, Qt, mainnet-only use and builds without wallet support. The testnet height is compiled in. The `configure` script checks that the target can link the public verifier and reports the archive path. Check for `with seldon = yes` in its summary. The [isolated build](../contrib/privacypool/seldon/README.md#build-the-isolated-node) uses `--with-seldon=lab`, a separate makefile, a different Rust symbol, chain magic and storage scope. Keep its databases, addresses and keys separate. Public binaries reject laboratory profile and activation overrides.
 
 ## Network rules
 

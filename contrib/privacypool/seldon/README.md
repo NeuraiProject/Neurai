@@ -62,7 +62,7 @@ Scans and proofs run on a worker thread. If the wallet was locked, Qt requests a
 
 ## Build the isolated node
 
-Use a fresh Linux x86-64 source tree for each build configuration. Configure Neurai with wallet support and Berkeley DB. With a depends prefix, add `--without-seldon` to leave out the public verifier. Use Rust 1.97 and the locked dependencies. The additional makefile sets `ENABLE_SELDON` for this build. From this directory, build the library and link it into the daemon.
+Use a fresh Linux x86-64 source tree for each build configuration. Run `./autogen.sh` from the repository root and add `--with-seldon=lab` to the Neurai configure command with wallet support and Berkeley DB. This mode reserves the verifier and build flags for the additional makefile below. Use Rust 1.97 and the locked dependencies. From this directory, build the library and link it into the daemon.
 
 ```sh
 cargo build --locked --release --lib --features asm

@@ -139,16 +139,29 @@ It is recommended to use Berkeley DB 4.8. If you want to build it yourself, we r
 Seldon v1 verifier
 ------------------
 
-Every build requires the public Seldon verifier, also with `--disable-wallet`,
-because the testnet activation height is compiled in. The
-[depends system](../depends/README.md#seldon-verifier) builds it, and
-`configure` finds it in the depends prefix. No Rust installation is needed.
+The daemon and Qt need the public verifier even with `--disable-wallet`.
+The same binaries support public testnet (activation at block 10) and mainnet
+(no activation scheduled). Linking the verifier leaves both schedules unchanged.
 
-A build against system libraries needs its own archive. Follow the
+The [depends system](../depends/README.md#seldon-verifier) builds the verifier
+with its own Rust toolchain. For a headless Linux x86-64 build, run
+
+```sh
+make -C depends HOST=x86_64-pc-linux-gnu NO_QT=1 -j"$(nproc)"
+./autogen.sh
+CONFIG_SITE="$PWD/depends/x86_64-pc-linux-gnu/share/config.site" ./configure --without-gui
+make -j"$(nproc)"
+```
+
+`configure` checks that the public verifier links for the target without running
+the test binary. Look for `with seldon = yes` and the archive path in the
+summary. If the check fails, inspect `config.log` and verify the target prefix.
+
+To supply a verifier built outside `depends`, follow the
 [build instructions](../contrib/privacypool/seldon/README.md#build-for-public-network-parameters)
 and pass `--with-seldon=/absolute/path/to/libneurai_seldon.a`, or export the path
-as `SELDON_ARCHIVE` before `./configure`. The archive must match the target
-platform. Use a fresh build tree for each profile. See the
+as `SELDON_ARCHIVE` before `./configure`. The command-line path takes priority.
+Use a fresh build tree for each profile. See the
 [deployment checklist](seldon-deployment.md) for network settings.
 
 Optional SQLite wallet storage

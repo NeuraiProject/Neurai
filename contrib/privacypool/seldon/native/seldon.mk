@@ -2,7 +2,7 @@
 SELDON_ROOT := $(abs_top_srcdir)/contrib/privacypool/seldon
 SELDON_LIB ?= $(SELDON_ROOT)/target/release/libneurai_seldon.a
 ifneq ($(strip $(SELDON_LIBS)),)
-$(error The isolated build cannot be combined with --with-seldon)
+$(error Configure a fresh tree with --with-seldon=lab for the isolated build)
 endif
 CPPFLAGS += -DENABLE_SELDON -DENABLE_SELDON_LAB -I$(SELDON_ROOT)/ipa/native -I$(SELDON_ROOT)/core/native
 neuraid_LDADD += $(SELDON_LIB)

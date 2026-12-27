@@ -98,7 +98,7 @@ make -C depends -j"$JOBS" HOST="$host" PREFIX="$depends_prefix" \
     JOBS="$JOBS" DEBUG= NO_QT="$no_qt" \
     SOURCES_PATH=/cache/sources BASE_CACHE=/cache/built "${depends_options[@]}"
 
-# config.site selects this archive.
+# Record the archive that configure finds in the target prefix.
 seldon_archive=$depends_prefix/lib/libneurai_seldon.a
 ./autogen.sh
 CONFIG_SITE="$depends_prefix/share/config.site" ./configure \

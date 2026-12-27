@@ -57,7 +57,6 @@ ENV BDB_PREFIX=/root/db4
 # Configure + build the daemon, CLI and Qt GUI.
 RUN CONFIG_SITE=$PWD/depends/x86_64-pc-linux-gnu/share/config.site \
     ./configure \
-        --with-seldon="$PWD/depends/x86_64-pc-linux-gnu/lib/libneurai_seldon.a" \
         LIBS="-lm -ldl -lpthread" \
         BDB_LIBS="-L${BDB_PREFIX}/lib -ldb_cxx-4.8" \
         BDB_CFLAGS="-I${BDB_PREFIX}/include" \
@@ -71,7 +70,6 @@ RUN CONFIG_SITE=$PWD/depends/x86_64-pc-linux-gnu/share/config.site \
         --with-gui=qt6 \
         --with-tx \
         --with-pic && \
-    grep -Fx "SELDON_ARCHIVE = $PWD/depends/x86_64-pc-linux-gnu/lib/libneurai_seldon.a" src/Makefile && \
     make -C src -j"$(nproc)" neuraid neurai-cli neurai-tx qt/neurai-qt
 
 # Symlink to standard locations so the e2e harness finds them on PATH.
