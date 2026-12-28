@@ -105,8 +105,11 @@ void OptionsModel::Init(bool resetSettings)
         settings.setValue("strThirdPartyTxUrls", DEFAULT_THIRD_PARTY_BROWSERS);
     strThirdPartyTxUrls = settings.value("strThirdPartyTxUrls", "").toString();
 
-    if (!settings.contains("strIpfsUrl"))
+    // Upgrade the old default once. Preserve custom viewers and explicit opt-outs.
+    if (!settings.contains("strIpfsUrl") ||
+        (!settings.contains("ipfsViewersMigrated") && settings.value("strIpfsUrl").toString() == "https://ipfs.io/ipfs/%s"))
         settings.setValue("strIpfsUrl", DEFAULT_IPFS_VIEWER);
+    settings.setValue("ipfsViewersMigrated", true);
     strIpfsUrl = settings.value("strIpfsUrl", "").toString();
 
     if (!settings.contains("fCoinControlFeatures"))
@@ -464,7 +467,6 @@ bool OptionsModel::setData(const QModelIndex & index, const QVariant & value, in
             if (strIpfsUrl != value.toString()) {
                 strIpfsUrl = value.toString();
                 settings.setValue("strIpfsUrl", strIpfsUrl);
-                setRestartRequired(true);
             }
             break;
         case Language:

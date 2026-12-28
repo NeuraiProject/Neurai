@@ -62,7 +62,7 @@ public:
 private:
     Ui::CreateAssetDialog *ui;
     ClientModel *clientModel;
-    WalletModel *model;
+    WalletModel *model{nullptr};
     bool fFeeMinimized;
     const PlatformStyle *platformStyle;
 
@@ -96,17 +96,12 @@ private:
     void updateFeeMinimizedLabel();
     void minimizeFeeSection(bool fMinimize);
 
-    // Validation
-    // Returns true if this is an IPFS-hash or TXID.
-    bool checkIPFSHash(QString hash);
-
 private Q_SLOTS:
     void ipfsStateChanged();
     void checkAvailabilityClicked();
     void openIpfsBrowser();
     void onNameChanged(QString name);
     void onAddressNameChanged(QString address);
-    void onIPFSHashChanged(QString hash);
     void onCreateAssetClicked();
     void onUnitChanged(int value);
     void onChangeAddressChanged(QString changeAddress);

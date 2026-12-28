@@ -125,7 +125,7 @@ static const int MAX_URI_LENGTH = 255;
 /* Default third party browser urls */
 #define DEFAULT_THIRD_PARTY_BROWSERS "https://explorer.neurai.org/tx/%s|https://neuraiexplorer.com/tx/%s"
 
-/* Default IPFS viewer */
-#define DEFAULT_IPFS_VIEWER "https://ipfs.io/ipfs/%s"
+/* IPFS viewers are choices, never contacted automatically. */
+#define DEFAULT_IPFS_VIEWER "https://ipfs.filebase.io/ipfs/%s|https://gateway.pinata.cloud/ipfs/%s"
 
 #endif // NEURAI_QT_GUICONSTANTS_H

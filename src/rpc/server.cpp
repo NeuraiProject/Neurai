@@ -6,6 +6,7 @@
 
 #include "rpc/server.h"
 
+#include "assets/assets.h"
 #include "base58.h"
 #include "chainparamsbase.h"
 #include "fs.h"
@@ -653,25 +654,14 @@ CRPCTable tableRPC;
 
 void CheckIPFSTxidMessage(const std::string &message, int64_t expireTime)
 {
-    size_t msglen = message.length();
-    if (msglen == 46 || msglen == 64) {
-        if (msglen == 64 && !AreMessagesDeployed()) {
-            throw JSONRPCError(RPC_INVALID_PARAMS, std::string("Invalid txid hash, only ipfs hashes available until RIP5 is activated"));
-        }
-    } else {
-        if (msglen)
-            throw JSONRPCError(RPC_INVALID_PARAMS, std::string("Invalid IPFS hash (must be 46 characters), Txid hashes (must be 64 characters)"));
+    const std::string decoded = DecodeAssetData(message);
+    if (decoded.empty()) {
+        if (message.size() == 46 || message.size() == 64)
+            throw JSONRPCError(RPC_INVALID_PARAMS, "Invalid IPFS/Txid hash");
+        throw JSONRPCError(RPC_INVALID_PARAMS, "Invalid IPFS hash. Expected a CIDv0, a base32 DAG-PB SHA2-256 CIDv1, or a 64-digit hexadecimal txid");
     }
-
-    bool fNotIPFS = false;
-    if (message.substr(0, 2) != "Qm") {
-        fNotIPFS = true;
-        if (!AreMessagesDeployed())
-            throw JSONRPCError(RPC_INVALID_PARAMS, std::string("Invalid ipfs hash. Please use a valid ipfs hash. They usually start with Qm"));
-    }
-
-    if (fNotIPFS && !IsHex(message))
-        throw JSONRPCError(RPC_INVALID_PARAMS, std::string("Invalid IPFS/Txid hash"));
+    if (decoded.size() == 32 && !AreMessagesDeployed())
+        throw JSONRPCError(RPC_INVALID_PARAMS, "Invalid txid hash, only ipfs hashes available until RIP5 is activated");
 
     if (expireTime < 0)
         throw JSONRPCError(RPC_INVALID_PARAMS, std::string("Expire time must be a positive number"));

@@ -202,7 +202,7 @@ class RestrictedAssetsTest(NeuraiTestFramework):
         assert_raises_rpc_error(None, "Amount must be between 1 and 10", n0.issuequalifierasset, asset_name, 0)
         assert_raises_rpc_error(None, "Invalid Neurai address", n0.issuequalifierasset, asset_name, qty, "garbageaddress")
         assert_raises_rpc_error(None, "Invalid Neurai address", n0.issuequalifierasset, asset_name, qty, to_address, "gargabechangeaddress")
-        assert_raises_rpc_error(None, "ipfs_hash must be 46 characters", n0.issuequalifierasset, asset_name, qty, to_address, change_address, True)
+        assert_raises_rpc_error(-8, "ipfs_hash is required when has_ipfs=true", n0.issuequalifierasset, asset_name, qty, to_address, change_address, True)
 
         # issue
         txid = n0.issuequalifierasset(asset_name, qty, to_address, change_address, has_ipfs, ipfs_hash)

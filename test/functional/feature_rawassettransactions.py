@@ -726,6 +726,9 @@ class RawAssetTransactionsTest(NeuraiTestFramework):
         }
         assert_raises_rpc_error(-8, "Invalid parameter: ipfs_hash is not valid, or txid hash is not the right length", n0.createrawtransaction, inputs, outputs)
 
+        outputs[to_address]["reissue"]["ipfs_hash"] = "Qm0" + bad_hash[3:]
+        assert_raises_rpc_error(-8, "ipfs_hash is not valid", n0.createrawtransaction, inputs, outputs)
+
     def issue_invalid_address_test(self):
         self.log.info("Testing issue with invalid burn and address...")
         n0 = self.nodes[0]

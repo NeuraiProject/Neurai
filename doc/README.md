@@ -87,6 +87,7 @@ DePIN messaging (testnet and regtest)
 
 Asset services
 ---------------------
+- [IPFS references in Neurai-Qt and neurai-cli](asset-ipfs.md)
 - [Asset rewards, snapshots and channel messages](asset-rewards-and-messages.md)
 
 Node behaviour

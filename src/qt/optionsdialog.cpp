@@ -176,7 +176,6 @@ void OptionsDialog::setModel(OptionsModel *_model)
     /* Display */
     connect(ui->lang, SIGNAL(valueChanged()), this, SLOT(showRestartWarning()));
     connect(ui->thirdPartyTxUrls, SIGNAL(textChanged(const QString &)), this, SLOT(showRestartWarning()));
-    connect(ui->ipfsUrl, SIGNAL(textChanged(const QString &)), this, SLOT(showRestartWarning()));
     connect(ui->darkModeCheckBox, SIGNAL(clicked(bool)), this, SLOT(showRestartWarning()));
 }
 
@@ -265,6 +264,12 @@ void OptionsDialog::on_openNeuraiConfButton_clicked()
 
 void OptionsDialog::on_okButton_clicked()
 {
+    if (!GUIUtil::validIpfsViewers(ui->ipfsUrl->text())) {
+        QMessageBox::warning(this, tr("IPFS Viewer URL"),
+            tr("Use HTTP or HTTPS links with one %s in each path or query. Separate links with | or leave the field empty to disable IPFS."));
+        ui->ipfsUrl->setFocus();
+        return;
+    }
     mapper->submit();
     accept();
     updateDefaultProxyNets();

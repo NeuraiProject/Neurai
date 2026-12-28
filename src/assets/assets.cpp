@@ -3972,23 +3972,38 @@ bool GetMyAssetBalance(const std::string& name, CAmount& balance, const int& con
 }
 #endif
 
-// 46 char base58 --> 34 char KAW compatible
+// Parse user input only. Assets store a SHA2-256 multihash (implicit DAG-PB)
+// or a txid. Never discard a codec or path that would change the target.
 std::string DecodeAssetData(std::string encoded)
 {
-    if (encoded.size() == 46) {
-        std::vector<unsigned char> b;
-        DecodeBase58(encoded, b);
-        return std::string(b.begin(), b.end());
-    }
-
-    else if (encoded.size() == 64 && IsHex(encoded)) {
-        std::vector<unsigned char> vec = ParseHex(encoded);
+    if (encoded.size() == 64 && IsHex(encoded)) {
+        const auto vec = ParseHex(encoded);
         return std::string(vec.begin(), vec.end());
     }
 
-    return "";
+    if (encoded.compare(0, 7, "ipfs://") == 0)
+        encoded.erase(0, 7);
 
-};
+    std::string hash;
+    if (encoded.size() == 46 && encoded.compare(0, 2, "Qm") == 0) {
+        hash = DecodeIPFS(encoded);
+        if (hash.empty() || EncodeIPFS(hash) != encoded)
+            return {};
+    } else if (encoded.size() == 59 && encoded[0] == 'b') {
+        // CIDv1 in canonical unpadded lowercase base32, version 1, DAG-PB (0x70).
+        const std::string padded = encoded.substr(1) + "======";
+        const std::string cid = DecodeBase32(padded);
+        if (cid.size() != 36 || cid[0] != 1 || cid[1] != 0x70 || EncodeBase32(cid) != padded)
+            return {};
+        hash = cid.substr(2);
+    } else {
+        return {};
+    }
+
+    if (hash.size() != 34 || hash[0] != IPFS_SHA2_256 || hash[1] != IPFS_SHA2_256_LEN)
+        return {};
+    return hash;
+}
 
 #ifdef ENABLE_WALLET
 // Not static: the RPC and GUI pre-checks need it. It answers "where does the

@@ -57,8 +57,6 @@ int AssetTypeForCreateDialogIndex(int index)
     }
 }
 }
-#include <QUrl>
-#include <QDesktopServices>
 
 #if QT_VERSION < QT_VERSION_CHECK(5, 11, 0)
 #define QTversionPreFiveEleven
@@ -77,7 +75,7 @@ CreateAssetDialog::CreateAssetDialog(const PlatformStyle *_platformStyle, QWidge
     connect(ui->availabilityButton, SIGNAL(clicked()), this, SLOT(checkAvailabilityClicked()));
     connect(ui->nameText, SIGNAL(textChanged(QString)), this, SLOT(onNameChanged(QString)));
     connect(ui->addressText, SIGNAL(textChanged(QString)), this, SLOT(onAddressNameChanged(QString)));
-    connect(ui->ipfsText, SIGNAL(textChanged(QString)), this, SLOT(onIPFSHashChanged(QString)));
+    connect(ui->ipfsText, &QLineEdit::textChanged, this, &CreateAssetDialog::CheckFormState);
     connect(ui->createAssetButton, SIGNAL(clicked()), this, SLOT(onCreateAssetClicked()));
     connect(ui->unitBox, SIGNAL(valueChanged(int)), this, SLOT(onUnitChanged(int)));
     connect(ui->assetType, SIGNAL(activated(int)), this, SLOT(onAssetTypeActivated(int)));
@@ -515,46 +513,24 @@ void CreateAssetDialog::enableCreateButton()
         ui->createAssetButton->setDisabled(false);
 }
 
-bool CreateAssetDialog::checkIPFSHash(QString hash)
-{
-    ui->openIpfsButton->setDisabled(true);
-
-    if (!hash.isEmpty()) {
-        std::string error;
-        if (!CheckEncoded(DecodeAssetData(hash.toStdString()), error)) {
-            ui->ipfsText->setStyleSheet("border: 2px solid red");
-            showMessage(tr("IPFS/Txid Hash must start with 'Qm' and be 46 characters or Txid Hash must have 64 hex characters"));
-            disableCreateButton();
-            return false;
-        }
-        else if (hash.size() != 46 && hash.size() != 64) {
-            ui->ipfsText->setStyleSheet("border: 2px solid red");
-            showMessage(tr("IPFS/Txid Hash must have size of 46 characters, or 64 hex characters"));
-            disableCreateButton();
-            return false;
-        }
-        else if (DecodeAssetData(hash.toStdString()).empty()) {
-            showMessage(tr("IPFS/Txid hash is not valid. Please use a valid IPFS/Txid hash"));
-            disableCreateButton();
-            return false;
-        }
-    }
-
-    // No problems where found with the hash, reset the border, and hide the messages.
-    hideMessage();
-    ui->ipfsText->setStyleSheet("");
-    ui->openIpfsButton->setDisabled(false);
-    
-
-    return true;
-}
-
 void CreateAssetDialog::CheckFormState()
 {
     disableCreateButton(); // Disable the button by default
     hideMessage();
-    ui->openIpfsButton->setDisabled(true);
     ui->availabilityButton->setDisabled(true);
+
+    const QString reference = ui->ipfsText->text();
+    ui->openIpfsButton->setEnabled(ui->ipfsBox->isChecked() && model && model->getOptionsModel() &&
+        !GUIUtil::ipfsUrls(model->getOptionsModel()->getIpfsUrl(), reference).isEmpty());
+    if (ui->ipfsBox->isChecked()) {
+        const QString problem = GUIUtil::assetReferenceError(reference);
+        if (!problem.isEmpty()) {
+            ui->ipfsText->setStyleSheet(STYLE_INVALID);
+            showMessage(problem);
+            return;
+        }
+    }
+    ui->ipfsText->setStyleSheet("");
 
     const CTxDestination dest = DecodeDestination(ui->addressText->text().toStdString());
 
@@ -625,10 +601,6 @@ void CreateAssetDialog::CheckFormState()
         }
     }
 
-    if (ui->ipfsBox->isChecked())
-        if (!checkIPFSHash(ui->ipfsText->text()))
-            return;
-
     if (checkedAvailablity) {
         showValidMessage(tr("Valid Asset"));
         enableCreateButton();
@@ -643,6 +615,7 @@ void CreateAssetDialog::CheckFormState()
 void CreateAssetDialog::ipfsStateChanged()
 {
     toggleIPFSText();
+    CheckFormState();
 }
 
 void CreateAssetDialog::checkAvailabilityClicked()
@@ -676,22 +649,7 @@ void CreateAssetDialog::checkAvailabilityClicked()
 
 void CreateAssetDialog::openIpfsBrowser()
 {
-    QString ipfshash = ui->ipfsText->text();
-    QString ipfsbrowser = model->getOptionsModel()->getIpfsUrl();
-
-    // If the ipfs hash isn't there or doesn't start with Qm, disable the action item
-    if (ipfshash.count() > 0 && ipfshash.indexOf("Qm") == 0 && ipfsbrowser.indexOf("http") == 0)
-    {
-        QUrl ipfsurl = QUrl::fromUserInput(ipfsbrowser.replace("%s", ipfshash));
-
-        // Create the box with everything.
-        if(QMessageBox::Yes == QMessageBox::question(this,
-                                                        tr("Open IPFS content?"),
-                                                        tr("Open the following IPFS content in your default browser?\n")
-                                                        + ipfsurl.toString()
-                                                    ))
-        QDesktopServices::openUrl(ipfsurl);
-    }
+    GUIUtil::openIpfs(this, model->getOptionsModel()->getIpfsUrl(), ui->ipfsText->text());
 }
 
 void CreateAssetDialog::onNameChanged(QString name)
@@ -813,12 +771,6 @@ void CreateAssetDialog::onVerifierStringChanged(QString verifier)
     CheckFormState();
 }
 
-void CreateAssetDialog::onIPFSHashChanged(QString hash)
-{
-    if (checkIPFSHash(hash))
-        CheckFormState();
-}
-
 void CreateAssetDialog::onCreateAssetClicked()
 {
     WalletModel::UnlockContext ctx(model->requestUnlock());
@@ -832,11 +784,13 @@ void CreateAssetDialog::onCreateAssetClicked()
     CAmount quantity = ui->quantitySpinBox->value() * COIN;
     int units = ui->unitBox->value();
     bool reissuable = ui->reissuableBox->isChecked();
-    bool hasIPFS = ui->ipfsBox->isChecked() && !ui->ipfsText->text().isEmpty();
+    const bool hasIPFS = ui->ipfsBox->isChecked();
 
-    std::string ipfsDecoded = "";
-    if (hasIPFS)
-        ipfsDecoded = DecodeAssetData(ui->ipfsText->text().toStdString());
+    const std::string ipfsDecoded = hasIPFS ? DecodeAssetData(ui->ipfsText->text().toStdString()) : "";
+    if (hasIPFS && ipfsDecoded.empty()) {
+        CheckFormState();
+        return;
+    }
 
     CNewAsset asset(name.toStdString(), quantity, units, reissuable ? 1 : 0, hasIPFS ? 1 : 0, ipfsDecoded);
 

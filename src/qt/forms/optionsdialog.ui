@@ -689,7 +689,7 @@
          <item>
           <widget class="QLabel" name="ipfsUrlLabel">
            <property name="toolTip">
-            <string>Third party URL for IPFS-viewer. %s in the URL is replaced by IPFS hash.</string>
+            <string>Use HTTP or HTTPS links with one %s in each path or query. Separate links with | or leave the field empty to disable IPFS.</string>
            </property>
            <property name="text">
             <string>IPFS Viewer URL</string>
@@ -699,7 +699,7 @@
          <item>
           <widget class="QLineEdit" name="ipfsUrl">
            <property name="toolTip">
-            <string>Third party URL for IPFS-viewer. %s in the URL is replaced by IPFS hash.</string>
+            <string>Use HTTP or HTTPS links with one %s in each path or query. Separate links with | or leave the field empty to disable IPFS.</string>
            </property>
           </widget>
          </item>

@@ -262,9 +262,6 @@
     </item>
     <item row="5" column="1">
      <widget class="QLineEdit" name="memoBox">
-      <property name="maxLength">
-       <number>64</number>
-      </property>
       <property name="placeholderText">
        <string>Put an IPFS hash or transaction ID here to be sent with the asset transfer</string>
       </property>

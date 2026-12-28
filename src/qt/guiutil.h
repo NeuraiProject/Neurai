@@ -62,6 +62,13 @@ namespace GUIUtil
     bool parseNeuraiURI(QString uri, SendCoinsRecipient *out);
     QString formatNeuraiURI(const SendCoinsRecipient &info);
 
+    QString assetReferenceError(const QString& reference);
+
+    // IPFS viewers accept a root CID, never a transaction ID.
+    bool validIpfsViewers(const QString& viewers);
+    QStringList ipfsUrls(const QString& viewers, const QString& reference);
+    void openIpfs(QWidget* parent, const QString& viewers, const QString& reference);
+
     // Returns true if given address+amount meets "dust" definition
     bool isDust(const QString& address, const CAmount& amount);
 

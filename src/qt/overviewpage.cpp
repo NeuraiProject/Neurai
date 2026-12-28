@@ -24,7 +24,6 @@
 #include <QAbstractItemDelegate>
 #include <QDateTime>
 #include <QPainter>
-#include <QDesktopServices>
 #include <QMouseEvent>
 #include <validation.h>
 #include <utiltime.h>
@@ -37,7 +36,6 @@
 #include <QPainterPath>
 #include <QGraphicsDropShadowEffect>
 #include <QScrollBar>
-#include <QUrl>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -449,18 +447,8 @@ void OverviewPage::handleAssetRightClicked(const QModelIndex &index)
             sendAction->setDisabled(false);
         }
 
-        // If the ipfs hash isn't there or doesn't start with Qm, disable the action item
-        if (ipfshash.count() > 0 && ipfshash.indexOf("Qm") == 0 && ipfsbrowser.indexOf("http") == 0 ) {
-            openURL->setDisabled(false);
-        } else {
-            openURL->setDisabled(true);
-        }
-
-        if (ipfshash.count() > 0) {
-            copyHashAction->setDisabled(false);
-        } else {
-            copyHashAction->setDisabled(true);
-        }
+        openURL->setEnabled(!GUIUtil::ipfsUrls(ipfsbrowser, ipfshash).isEmpty());
+        copyHashAction->setEnabled(!ipfshash.isEmpty());
 
         if (!index.data(AssetTableModel::AdministratorRole).toBool()) {
             issueSub->setDisabled(true);
@@ -496,7 +484,7 @@ void OverviewPage::handleAssetRightClicked(const QModelIndex &index)
             else if (action->objectName() == "Copy Hash")
                 GUIUtil::setClipboard(ipfshash);
             else if (action->objectName() == "Browse") {
-                QDesktopServices::openUrl(QUrl::fromUserInput(ipfsbrowser.replace("%s", ipfshash)));
+                GUIUtil::openIpfs(this, ipfsbrowser, ipfshash);
             }
         }
     }
@@ -750,23 +738,8 @@ void OverviewPage::assetSearchChanged()
 
 void OverviewPage::openIPFSForAsset(const QModelIndex &index)
 {
-    // Get the ipfs hash of the asset clicked
-    QString ipfshash = index.data(AssetTableModel::AssetIPFSHashRole).toString();
-    QString ipfsbrowser = walletModel->getOptionsModel()->getIpfsUrl();
-
-    // If the ipfs hash isn't there or doesn't start with Qm, disable the action item
-    if (ipfshash.count() > 0 && ipfshash.indexOf("Qm") == 0 && ipfsbrowser.indexOf("http") == 0)
-    {
-        QUrl ipfsurl = QUrl::fromUserInput(ipfsbrowser.replace("%s", ipfshash));
-
-        // Create the box with everything.
-        if(QMessageBox::Yes == QMessageBox::question(this,
-                                                        tr("Open IPFS content?"),
-                                                        tr("Open the following IPFS content in your default browser?\n")
-                                                        + ipfsurl.toString()
-                                                    ))
-        {
-        QDesktopServices::openUrl(ipfsurl);
-        }
-    }
+    if (!index.isValid() || !walletModel || !walletModel->getOptionsModel())
+        return;
+    GUIUtil::openIpfs(this, walletModel->getOptionsModel()->getIpfsUrl(),
+                      index.data(AssetTableModel::AssetIPFSHashRole).toString());
 }

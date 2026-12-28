@@ -26,6 +26,8 @@
 #include "wallet/wallet.h"
 #include "qt/overviewpage.h"
 #include "qt/assettablemodel.h"
+#include "qt/createassetdialog.h"
+#include "qt/reissueassetdialog.h"
 #include "qt/restrictedassignqualifier.h"
 #include "assets/assets.h"
 #include "assets/myassetsdb.h"
@@ -147,6 +149,31 @@ void TestGUI(WalletTests& receiver)
     WalletModel walletModel(platformStyle.get(), &wallet, &optionsModel);
     sendCoinsDialog.setModel(&walletModel);
     transactionView.setModel(&walletModel);
+
+    // Both asset forms must accept a complete URI without truncating it to 64 characters.
+    {
+        CreateAssetDialog create(platformStyle.get());
+        ReissueAssetDialog reissue(platformStyle.get());
+        create.setModel(&walletModel);
+        reissue.setModel(&walletModel);
+        const QString uri = "ipfs://bafybeigyz3d6i6dpwfgdsvrwdoxxh7vuy7zl35c2ceoab2jipnmzzkvrhe";
+        for (auto* form : QList<QDialog*>{&create, &reissue}) {
+            auto* enabled = form->findChild<QCheckBox*>("ipfsBox");
+            auto* input = form->findChild<QLineEdit*>("ipfsText");
+            auto* browse = form->findChild<QPushButton*>("openIpfsButton");
+            QVERIFY(enabled && input && browse);
+            enabled->setChecked(true);
+            input->setText(uri);
+            QCOMPARE(input->text(), uri);
+            QVERIFY(browse->isEnabled());
+            input->setText(uri + "/file");
+            QVERIFY(!browse->isEnabled());
+            input->setText(QString(64, 'a'));
+            QVERIFY(!browse->isEnabled());
+            input->clear();
+            QVERIFY(!browse->isEnabled());
+        }
+    }
 
     // A previous reissue dialog may have left its burn amount in the
     // shared state. Check while the payment dialog is actually open.

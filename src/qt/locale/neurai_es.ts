@@ -1036,8 +1036,8 @@
         <translation>Hash de IPFS o ID de la transacción que contiene la información del activo</translation>
     </message>
     <message>
-        <source>The ipfs/txid hash that is associated with the asset being created (e.g. QmU4h365LYMHx...)</source>
-        <translation>Hash de IPFS o ID de transacción asociado al nuevo activo (p. ej., QmU4h365LYMHx...)</translation>
+        <source>CID (Qm... or bafy...), ipfs://CID or transaction ID</source>
+        <translation>CID (Qm... o bafy...), ipfs://CID o ID de transacción</translation>
     </message>
     <message>
         <source>Browse IPFS</source>
@@ -1460,6 +1460,33 @@
     <message>
         <source>Unable to preform action at this time</source>
         <translation>No se puede realizar esta operación ahora</translation>
+    </message>
+</context>
+<context>
+    <name>GUIUtil</name>
+    <message>
+        <source>Open IPFS content?</source>
+        <translation>¿Abrir contenido de IPFS?</translation>
+    </message>
+    <message>
+        <source>Choose a link to open in your browser. The gateway will receive the CID and your IP address.</source>
+        <translation>Elige un enlace para abrirlo en el navegador. La pasarela recibirá el CID y tu dirección IP.</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Abrir</translation>
+    </message>
+    <message>
+        <source>Could not open the link in your browser.</source>
+        <translation>No se ha podido abrir el enlace en el navegador.</translation>
+    </message>
+    <message>
+        <source>Enter a CIDv0 (Qm...), a base32 DAG-PB SHA2-256 CIDv1 or a 64-digit hexadecimal transaction ID. File paths are not supported.</source>
+        <translation>Introduce un CIDv0 (Qm...), un CIDv1 DAG-PB SHA2-256 en base32 o un ID de transacción de 64 dígitos hexadecimales. No se admiten rutas de archivos.</translation>
+    </message>
+    <message>
+        <source>Transaction IDs require asset messaging to be active.</source>
+        <translation>Para usar un ID de transacción debe estar activa la mensajería de activos.</translation>
     </message>
 </context>
 <context>
@@ -2211,8 +2238,8 @@ Se recomienda esperar a que la cartera termine de sincronizarse antes de enviar 
         <translation>Restablecer</translation>
     </message>
     <message>
-        <source>Third party URL for IPFS-viewer. %s in the URL is replaced by IPFS hash.</source>
-        <translation>URL de un visor de IPFS externo. Se sustituye %s por el hash de IPFS.</translation>
+        <source>Use HTTP or HTTPS links with one %s in each path or query. Separate links with | or leave the field empty to disable IPFS.</source>
+        <translation>Usa enlaces HTTP o HTTPS con un único %s en la ruta o en los parámetros. Separa los enlaces con | o deja el campo vacío para desactivar IPFS.</translation>
     </message>
     <message>
         <source>IPFS Viewer URL</source>
@@ -3969,8 +3996,8 @@ Would you like to visit the releases page?</source>
         <translation>Hash de IPFS o ID de la transacción que contiene la información del activo</translation>
     </message>
     <message>
-        <source>The ipfs/txid hash that is associated with the asset being created (e.g. QmU4h365LYMHx...)</source>
-        <translation>Hash de IPFS o ID de transacción asociado al nuevo activo (p. ej., QmU4h365LYMHx...)</translation>
+        <source>CID (Qm... or bafy...), ipfs://CID or transaction ID</source>
+        <translation>CID (Qm... o bafy...), ipfs://CID o ID de transacción</translation>
     </message>
     <message>
         <source>Browse IPFS</source>

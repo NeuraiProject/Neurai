@@ -827,11 +827,8 @@
               <property name="toolTip">
                <string>The ipfs/txid hash that contains information about the asset</string>
               </property>
-              <property name="maxLength">
-               <number>64</number>
-              </property>
               <property name="placeholderText">
-               <string>The ipfs/txid hash that is associated with the asset being created (e.g. QmU4h365LYMHx...)</string>
+               <string>CID (Qm... or bafy...), ipfs://CID or transaction ID</string>
               </property>
              </widget>
             </item>

@@ -10,6 +10,7 @@
 #include "qvalidatedlineedit.h"
 #include "walletmodel.h"
 
+#include "assets/assets.h"
 #include "fs.h"
 #include "primitives/transaction.h"
 #include "init.h"
@@ -49,6 +50,7 @@
 #include <QDoubleValidator>
 #include <QFileDialog>
 #include <QFont>
+#include <QInputDialog>
 #include <QLineEdit>
 #include <QSettings>
 #include <QTextDocument> // for Qt::mightBeRichText
@@ -85,6 +87,69 @@ extern double NSAppKitVersionNumber;
 #include "platformstyle.h"
 
 namespace GUIUtil {
+
+QString assetReferenceError(const QString& reference)
+{
+    const std::string data = DecodeAssetData(reference.toStdString());
+    if (data.empty())
+        return QCoreApplication::translate("GUIUtil", "Enter a CIDv0 (Qm...), a base32 DAG-PB SHA2-256 CIDv1 or a 64-digit hexadecimal transaction ID. File paths are not supported.");
+    std::string error;
+    if (!CheckEncoded(data, error))
+        return QCoreApplication::translate("GUIUtil", "Transaction IDs require asset messaging to be active.");
+    return {};
+}
+
+static QStringList expandIpfsViewers(const QString& viewers, const QString& cid)
+{
+    QStringList urls;
+    for (QString viewer : viewers.split('|')) {
+        viewer = viewer.trimmed();
+        if (viewer.count("%s") != 1)
+            return {};
+        const QUrl url(viewer.replace("%s", cid), QUrl::StrictMode);
+        // A CIDv0 is case sensitive. A hostname would silently lowercase it.
+        if (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http") ||
+            url.host().isEmpty() || !url.userInfo().isEmpty() ||
+            (!url.path().contains(cid) && !url.query().contains(cid)))
+            return {};
+        urls.append(url.toString(QUrl::FullyEncoded));
+    }
+    urls.removeDuplicates();
+    return urls;
+}
+
+bool validIpfsViewers(const QString& viewers)
+{
+    return viewers.isEmpty() || !expandIpfsViewers(viewers, "QmIpfsPlaceholder").isEmpty();
+}
+
+QStringList ipfsUrls(const QString& viewers, const QString& reference)
+{
+    const std::string hash = DecodeAssetData(reference.toStdString());
+    if (hash.size() != 34)
+        return {};
+    return expandIpfsViewers(viewers, QString::fromStdString(EncodeAssetData(hash)));
+}
+
+void openIpfs(QWidget* parent, const QString& viewers, const QString& reference)
+{
+    const QStringList urls = ipfsUrls(viewers, reference);
+    if (urls.isEmpty())
+        return;
+
+    // The browser handles retrieval. Do not probe public gateways from the wallet.
+    QInputDialog dialog(parent);
+    dialog.setWindowTitle(QCoreApplication::translate("GUIUtil", "Open IPFS content?"));
+    dialog.setLabelText(QCoreApplication::translate("GUIUtil", "Choose a link to open in your browser. The gateway will receive the CID and your IP address."));
+    dialog.setComboBoxItems(urls);
+    dialog.setComboBoxEditable(false);
+    dialog.setTextValue(urls.first());
+    dialog.setOkButtonText(QCoreApplication::translate("GUIUtil", "Open"));
+    if (dialog.exec() != QDialog::Accepted || !urls.contains(dialog.textValue()))
+        return;
+    if (!QDesktopServices::openUrl(QUrl(dialog.textValue(), QUrl::StrictMode)))
+        QMessageBox::warning(parent, dialog.windowTitle(), QCoreApplication::translate("GUIUtil", "Could not open the link in your browser."));
+}
 
 static QFont makeThemeFont(QFont::Weight weight, int pxsize)
 {

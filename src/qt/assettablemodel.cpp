@@ -126,6 +126,10 @@ public:
                             setAssetsToSkip.insert(bal->first);
                             continue;
                         }
+                        // With only the owner token left, display the underlying asset's reference.
+                        CNewAsset assetData;
+                        if (currentActiveAssetCache->GetAssetMetaDataIfExists(name, assetData))
+                            ipfsHash = assetData.strIPFSHash;
                     }
                     cachedBalances.append(AssetRecord(bal->first, bal->second, units, fIsAdministrator, EncodeAssetData(ipfsHash)));
                 }
@@ -211,7 +215,7 @@ QVariant AssetTableModel::data(const QModelIndex &index, int role) const
             if (index.column() == Quantity)
                 return QVariant();
 
-            if (rec->ipfshash.size() == 0)
+            if (rec->ipfshash.size() != 46)
                 return QVariant();
 
             QPixmap pixmap;

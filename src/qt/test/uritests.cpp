@@ -8,9 +8,60 @@
 #include "chainparams.h"
 
 #include "guiutil.h"
+#include "guiconstants.h"
 #include "walletmodel.h"
 
+#include <QApplication>
+#include <QDesktopServices>
+#include <QInputDialog>
+#include <QTimer>
 #include <QUrl>
+
+void URITests::ipfsViewers()
+{
+    const QString cid = "QmcvyefkqQX3PpjpY5L8B2yMd47XrVwAipr6cxUt2zvYU8";
+    const QString cid1 = "bafybeigyz3d6i6dpwfgdsvrwdoxxh7vuy7zl35c2ceoab2jipnmzzkvrhe";
+    const QStringList expected{"https://ipfs.filebase.io/ipfs/" + cid, "https://gateway.pinata.cloud/ipfs/" + cid};
+    QCOMPARE(GUIUtil::ipfsUrls(DEFAULT_IPFS_VIEWER, cid), expected);
+    QCOMPARE(GUIUtil::ipfsUrls(DEFAULT_IPFS_VIEWER, "ipfs://" + cid1), expected);
+    QCOMPARE(GUIUtil::ipfsUrls("http://localhost:8080/ipfs/%s", cid1), QStringList{"http://localhost:8080/ipfs/" + cid});
+    QCOMPARE(GUIUtil::ipfsUrls("https://example.org/?cid=%s", cid), QStringList{"https://example.org/?cid=" + cid});
+    QVERIFY(GUIUtil::validIpfsViewers(""));
+    QVERIFY(GUIUtil::ipfsUrls("", cid).isEmpty());
+    QVERIFY(GUIUtil::ipfsUrls(DEFAULT_IPFS_VIEWER, QString(64, 'a')).isEmpty());
+    QVERIFY(GUIUtil::ipfsUrls(DEFAULT_IPFS_VIEWER, "Qm0" + cid.mid(3)).isEmpty());
+    QVERIFY(GUIUtil::ipfsUrls(DEFAULT_IPFS_VIEWER, cid + "/file").isEmpty());
+    for (const QString& bad : QStringList{"file:///ipfs/%s", "httpx://host/%s", "https://%s.example.org/",
+             "https://example.org/ipfs/", "https://host/%s/%s", "https://user:pass@host/%s",
+             "https://host/%s|invalid", "https:///%s"}) {
+        QVERIFY(!GUIUtil::validIpfsViewers(bad));
+        QVERIFY(GUIUtil::ipfsUrls(bad, cid).isEmpty());
+    }
+}
+
+void URITests::ipfsBrowser()
+{
+    // Intercept the desktop request so no browser or network connection is needed.
+    IpfsBrowser browser;
+    QDesktopServices::setUrlHandler("https", &browser, "capture");
+    const QString cid = "QmcvyefkqQX3PpjpY5L8B2yMd47XrVwAipr6cxUt2zvYU8";
+    QTimer::singleShot(0, &browser, []() {
+        auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+        if (dialog) dialog->reject();
+    });
+    GUIUtil::openIpfs(nullptr, DEFAULT_IPFS_VIEWER, cid);
+    const bool cancelled = browser.opened.isEmpty();
+    QTimer::singleShot(0, &browser, []() {
+        auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        dialog->setTextValue(dialog->comboBoxItems().value(1));
+        dialog->accept();
+    });
+    GUIUtil::openIpfs(nullptr, DEFAULT_IPFS_VIEWER, cid);
+    QDesktopServices::unsetUrlHandler("https");
+    QVERIFY(cancelled);
+    QCOMPARE(browser.opened, QList<QUrl>{QUrl("https://gateway.pinata.cloud/ipfs/" + cid)});
+}
 
 void URITests::uriTests()
 {

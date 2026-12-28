@@ -39,6 +39,20 @@
 #include "txdb.h"
 
 #ifdef ENABLE_WALLET
+// Keep the flag and the supplied reference consistent before creating a transaction.
+static std::string ParseIssueMetadata(bool hasData, const UniValue& value)
+{
+    if (!hasData) {
+        if (!value.isNull() && (!value.isStr() || !value.get_str().empty()))
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Set has_ipfs=true to include ipfs_hash");
+        return {};
+    }
+    if (!value.isStr() || value.get_str().empty())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "ipfs_hash is required when has_ipfs=true");
+    CheckIPFSTxidMessage(value.get_str(), 0);
+    return DecodeAssetData(value.get_str());
+}
+
 static void CheckRestrictedAssetTransferInputs(const CWalletTx& transaction, const std::string& asset_name) {
     // Do a validity check before commiting the transaction
     if (IsAssetNameAnRestricted(asset_name)) {
@@ -655,7 +669,7 @@ UniValue issue(const JSONRPCRequest& request)
             "5. \"units\"                 (integer, optional, default=0, min=0, max=8), number of decimal places\n"
             "6. \"reissuable\"            (boolean, optional, default=true (false for unique assets and message channels)), whether future reissuance is allowed\n"
             "7. \"has_ipfs\"              (boolean, optional, default=false), whether ipfs hash is going to be added to the asset\n"
-            "8. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1), an IPFS hash or, when messaging is active, a transaction ID\n"
+            "8. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1), CIDv0, base32 DAG-PB SHA2-256 CIDv1, or a transaction ID when messaging is active\n"
 
             "\nResult:\n"
             "[\"txid\"]   (array) The ID of the submitted transaction.\n"
@@ -756,20 +770,7 @@ UniValue issue(const JSONRPCRequest& request)
     if (!request.params[6].isNull())
         has_ipfs = request.params[6].get_bool();
 
-    // Check the ipfs
-    std::string ipfs_hash = "";
-    bool fMessageCheck = false;
-    if (request.params.size() > 7 && has_ipfs) {
-        fMessageCheck = true;
-        ipfs_hash = request.params[7].get_str();
-    }
-
-    // Reissues don't have an expire time
-    int64_t expireTime = 0;
-
-    // Check the message data
-    if (fMessageCheck)
-        CheckIPFSTxidMessage(ipfs_hash, expireTime);
+    const std::string metadata = ParseIssueMetadata(has_ipfs, request.params[7]);
 
     // check for required unique asset params
     if ((assetType == AssetType::UNIQUE || assetType == AssetType::MSGCHANNEL) && (nAmount != COIN || units != 0 || reissuable)) {
@@ -786,7 +787,7 @@ UniValue issue(const JSONRPCRequest& request)
         throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid parameters for issuing a depin asset. DEPIN assets must have amount>0 and units=0."));
     }
 
-    CNewAsset asset(assetName, nAmount, units, reissuable ? 1 : 0, has_ipfs ? 1 : 0, DecodeAssetData(ipfs_hash));
+    CNewAsset asset(assetName, nAmount, units, reissuable ? 1 : 0, has_ipfs ? 1 : 0, metadata);
 
     CReserveKey reservekey(pwallet);
     CWalletTx transaction;
@@ -924,7 +925,7 @@ UniValue issueunique(const JSONRPCRequest& request)
         else
         {
             asset = CNewAsset(assetName, UNIQUE_ASSET_AMOUNT, UNIQUE_ASSET_UNITS, UNIQUE_ASSETS_REISSUABLE, 1,
-                              DecodeAssetData(ipfsHashes[i].get_str()));
+                              ParseIssueMetadata(true, ipfsHashes[i]));
         }
 
         assets.push_back(asset);
@@ -1057,7 +1058,7 @@ UniValue getassetdata(const JSONRPCRequest& request)
                 "  reissuable: (number),\n"
                 "  has_ipfs: (number),\n"
                 "  ipfs_hash: (hash), (only if has_ipfs = 1 and that data is a ipfs hash)\n"
-                "  txid_hash: (hash), (only if has_ipfs = 1 and that data is a txid hash)\n"
+                "  txid: (string), (transaction reference instead of ipfs_hash)\n"
                 "  verifier_string: (string)\n"
                 "  transfer_state: (string) \"closed\" | \"open\" | \"sealed\" (only for DEPIN assets, names starting with &)\n"
                 "}\n"
@@ -1910,7 +1911,7 @@ UniValue reissue(const JSONRPCRequest& request)
                 "4. \"change_address\"           (string, optional) address that the change of the transaction will be sent to\n"
                 "5. \"reissuable\"               (boolean, optional, default=true), whether future reissuance is allowed\n"
                 "6. \"new_units\"                (numeric, optional, default=-1), the new units that will be associated with the asset\n"
-                "7. \"new_ipfs\"                 (string, optional, default=\"\"), an updated IPFS hash or, when messaging is active, a transaction ID\n"
+                "7. \"new_ipfs\"                 (string, optional, default=\"\"), updated CIDv0, base32 DAG-PB SHA2-256 CIDv1, or a transaction ID when messaging is active\n"
 
                 "\nResult:\n"
                 "[\"txid\"]   (array) The ID of the submitted transaction.\n"
@@ -2024,7 +2025,7 @@ UniValue listassets(const JSONRPCRequest& request)
                 "      reissuable: (number),\n"
                 "      has_ipfs: (number),\n"
                 "      ipfs_hash: (hash) (only if has_ipfs = 1 and data is a ipfs hash)\n"
-                "      ipfs_hash: (hash) (only if has_ipfs = 1 and data is a txid hash)\n"
+                "      txid_hash: (string) (transaction reference instead of ipfs_hash)\n"
                 "    },\n"
                 "  {...}, {...}\n"
                 "}\n"
@@ -2679,7 +2680,7 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
                 "3. \"to_address\"            (string, optional) Destination address. Omit or leave empty to generate a new address.\n"
                 "4. \"change_address\"        (string, optional) XNA change address. Omit or leave empty for wallet-selected change.\n"
                 "5. \"has_ipfs\"              (boolean, optional, default=false), whether ipfs hash is going to be added to the asset\n"
-                "6. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1), an IPFS hash or, when messaging is active, a transaction ID\n"
+                "6. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1), CIDv0, base32 DAG-PB SHA2-256 CIDv1, or a transaction ID when messaging is active\n"
 
                 "\nResult:\n"
                 "[\"txid\"]   (array) The ID of the submitted transaction.\n"
@@ -2770,22 +2771,9 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
     if (!request.params[4].isNull())
         has_ipfs = request.params[4].get_bool();
 
-    // Check the ipfs
-    std::string ipfs_hash = "";
-    bool fMessageCheck = false;
-    if (request.params.size() > 5 && has_ipfs) {
-        fMessageCheck = true;
-        ipfs_hash = request.params[5].get_str();
-    }
+    const std::string metadata = ParseIssueMetadata(has_ipfs, request.params[5]);
 
-    // Reissues don't have an expire time
-    int64_t expireTime = 0;
-
-    // Check the message data
-    if (fMessageCheck)
-        CheckIPFSTxidMessage(ipfs_hash, expireTime);
-
-    CNewAsset asset(assetName, nAmount, units, reissuable ? 1 : 0, has_ipfs ? 1 : 0, DecodeAssetData(ipfs_hash));
+    CNewAsset asset(assetName, nAmount, units, reissuable ? 1 : 0, has_ipfs ? 1 : 0, metadata);
 
     CReserveKey reservekey(pwallet);
     CWalletTx transaction;
@@ -2829,7 +2817,7 @@ UniValue issuerestrictedasset(const JSONRPCRequest& request)
                 "6. \"units\"                 (integer, optional, default=0, min=0, max=8) number of decimal places\n"
                 "7. \"reissuable\"            (boolean, optional, default=true) whether future reissuance is allowed\n"
                 "8. \"has_ipfs\"              (boolean, optional, default=false) whether an ipfs hash or txid hash is going to be added to the asset\n"
-                "9. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1) an IPFS hash or, when messaging is active, a transaction ID\n"
+                "9. \"ipfs_hash\"             (string, optional but required if has_ipfs = 1) CIDv0, base32 DAG-PB SHA2-256 CIDv1, or a transaction ID when messaging is active\n"
 
                 "\nResult:\n"
                 "[\"txid\"]   (array) The ID of the submitted transaction.\n"
@@ -2918,22 +2906,9 @@ UniValue issuerestrictedasset(const JSONRPCRequest& request)
     if (!request.params[7].isNull())
         has_ipfs = request.params[7].get_bool();
 
-    // Check the ipfs
-    std::string ipfs_hash = "";
-    bool fMessageCheck = false;
-    if (request.params.size() > 8 && has_ipfs) {
-        fMessageCheck = true;
-        ipfs_hash = request.params[8].get_str();
-    }
+    const std::string metadata = ParseIssueMetadata(has_ipfs, request.params[8]);
 
-    // issues don't have an expire time
-    int64_t expireTime = 0;
-
-    // Check the message data
-    if (fMessageCheck)
-        CheckIPFSTxidMessage(ipfs_hash, expireTime);
-
-    CNewAsset asset(assetName, nAmount, units, reissuable ? 1 : 0, has_ipfs ? 1 : 0, DecodeAssetData(ipfs_hash));
+    CNewAsset asset(assetName, nAmount, units, reissuable ? 1 : 0, has_ipfs ? 1 : 0, metadata);
 
     CReserveKey reservekey(pwallet);
     CWalletTx transaction;
@@ -2975,7 +2950,7 @@ UniValue reissuerestrictedasset(const JSONRPCRequest& request)
                 "6. \"change_address\"        (string, optional) XNA change address. Omit or leave empty for wallet-selected change.\n"
                 "7. \"new_units\"             (numeric, optional, default=-1) the new units that will be associated with the asset\n"
                 "8. \"reissuable\"            (boolean, optional, default=true (false for unique assets)) whether future reissuance is allowed\n"
-                "9. \"new_ipfs\"              (string, optional, default=\"\") an updated IPFS hash or, when messaging is active, a transaction ID\n"
+                "9. \"new_ipfs\"              (string, optional, default=\"\") updated CIDv0, base32 DAG-PB SHA2-256 CIDv1, or a transaction ID when messaging is active\n"
 
                 "\nResult:\n"
                 "[\"txid\"]   (array) The ID of the submitted transaction.\n"

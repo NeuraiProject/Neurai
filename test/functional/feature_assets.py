@@ -7,7 +7,7 @@
 """Testing asset use cases"""
 
 from test_framework.test_framework import NeuraiTestFramework
-from test_framework.util import assert_equal, assert_is_hash_string, assert_does_not_contain_key, assert_raises_rpc_error, JSONRPCException, Decimal
+from test_framework.util import assert_equal, assert_is_hash_string, assert_does_not_contain_key, assert_raises_process_error, assert_raises_rpc_error, JSONRPCException, Decimal
 
 import string
 
@@ -312,6 +312,39 @@ class AssetTest(NeuraiTestFramework):
         assert_equal(1, ad['has_ipfs'])
         assert_equal(ipfs_hash, ad['ipfs_hash'])
 
+    def ipfs_cli(self):
+        self.log.info("Checking root CIDs and transaction references through neurai-cli...")
+        node = self.nodes[0]
+        name = "CLI_METADATA"
+        address = node.getnewaddress()
+        cid = "QmcvyefkqQX3PpjpY5L8B2yMd47XrVwAipr6cxUt2zvYU8"
+        cid1 = "bafybeigyz3d6i6dpwfgdsvrwdoxxh7vuy7zl35c2ceoab2jipnmzzkvrhe"
+        raw = "bafkreigyz3d6i6dpwfgdsvrwdoxxh7vuy7zl35c2ceoab2jipnmzzkvrhe"
+        assert_raises_process_error(8, "Set has_ipfs=true", node.cli.issue, asset_name=name, ipfs_hash=cid)
+        assert_raises_rpc_error(-8, "ipfs_hash is required", node.issue, asset_name=name, has_ipfs=True)
+        node.cli.issue(asset_name=name, qty=10, has_ipfs="true", ipfs_hash="ipfs://" + cid1)
+        node.generate(1)
+        assert_equal(node.cli.getassetdata(name)["ipfs_hash"], cid)
+        assert_equal(node.cli.listassets(name, "true")[name]["ipfs_hash"], cid)
+
+        before = node.getrawmempool()
+        for bad in ["Qm0" + cid[3:], "Qm" + "1" * 44, cid1[:-1] + "f", raw,
+                    "ipfs://" + cid + "/image.png", "ipfs://" + "a" * 64]:
+            assert_raises_rpc_error(-32602, "Invalid IPFS", node.reissue, name, 1, address, "", True, -1, bad)
+        assert_equal(node.getrawmempool(), before)
+        node.cli.reissue(name, 1, address, "", "true", -1, "ab" * 32)
+        node.generate(1)
+        info = node.cli.getassetdata(name)
+        assert_equal(info["amount"], 11)
+        assert_equal(info["txid"], "ab" * 32)
+        assert_does_not_contain_key("ipfs_hash", info)
+        node.cli.reissue(asset_name=name, qty=1, to_address=address, new_ipfs=cid1)
+        node.generate(1)
+        assert_equal(node.cli.getassetdata(name)["ipfs_hash"], cid)
+        node.reissue(name, 1, address)
+        node.generate(1)
+        assert_equal(node.cli.getassetdata(name)["ipfs_hash"], cid)
+
     def db_corruption_regression(self):
         self.log.info("Checking db corruption invalidate block...")
         n0 = self.nodes[0]
@@ -357,6 +390,7 @@ class AssetTest(NeuraiTestFramework):
         self.issue_param_checks()
         self.chain_assets()
         self.ipfs_state()
+        self.ipfs_cli()
         self.db_corruption_regression()
         self.reissue_prec_change()
 

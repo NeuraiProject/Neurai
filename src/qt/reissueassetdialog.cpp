@@ -41,8 +41,6 @@
 #include <QStringListModel>
 #include <QSortFilterProxyModel>
 #include <QCompleter>
-#include <QUrl>
-#include <QDesktopServices>
 #include <set>
 
 #if QT_VERSION < QT_VERSION_CHECK(5, 11, 0)
@@ -62,7 +60,8 @@ ReissueAssetDialog::ReissueAssetDialog(const PlatformStyle *_platformStyle, QWid
     connect(ui->quantitySpinBox, SIGNAL(valueChanged(double)), this, SLOT(onQuantityChanged(double)));
     connect(ui->ipfsBox, SIGNAL(clicked()), this, SLOT(onIPFSStateChanged()));
     connect(ui->openIpfsButton, SIGNAL(clicked()), this, SLOT(openIpfsBrowser()));
-    connect(ui->ipfsText, SIGNAL(textChanged(QString)), this, SLOT(onIPFSHashChanged(QString)));
+    connect(ui->ipfsText, &QLineEdit::textChanged, this, &ReissueAssetDialog::CheckFormState);
+    connect(ui->ipfsText, &QLineEdit::textChanged, this, &ReissueAssetDialog::buildUpdatedData);
     connect(ui->addressText, SIGNAL(textChanged(QString)), this, SLOT(onAddressNameChanged(QString)));
     connect(ui->reissueAssetButton, SIGNAL(clicked()), this, SLOT(onReissueAssetClicked()));
     connect(ui->reissuableBox, SIGNAL(clicked()), this, SLOT(onReissueBoxChanged()));
@@ -503,6 +502,18 @@ void ReissueAssetDialog::CheckFormState()
 {
     disableReissueButton(); // Disable the button by default
 
+    const QString reference = ui->ipfsText->text();
+    ui->openIpfsButton->setEnabled(ui->ipfsBox->isChecked() && model && model->getOptionsModel() &&
+        !GUIUtil::ipfsUrls(model->getOptionsModel()->getIpfsUrl(), reference).isEmpty());
+    if (ui->ipfsBox->isChecked()) {
+        const QString problem = GUIUtil::assetReferenceError(reference);
+        if (!problem.isEmpty()) {
+            ui->ipfsText->setStyleSheet(STYLE_INVALID);
+            showMessage(problem);
+            return;
+        }
+    }
+    ui->ipfsText->setStyleSheet("");
 
     bool fReissuingRestricted = IsAssetNameAnRestricted(ui->comboBox->currentText().toStdString());
 
@@ -525,15 +536,6 @@ void ReissueAssetDialog::CheckFormState()
             showMessage(tr("Invalid Neurai Destination Address"));
             return;
         }
-    }
-
-    if (ui->ipfsBox->isChecked()) {
-        if (!checkIPFSHash(ui->ipfsText->text())) {
-            ui->openIpfsButton->setDisabled(true);
-            return;
-        }
-        else
-            ui->openIpfsButton->setDisabled(false);
     }
 
     if (fReissuingRestricted) {
@@ -581,7 +583,7 @@ void ReissueAssetDialog::CheckFormState()
     }
 
     // Keep the button disabled if no changes have been made
-    if ((!ui->ipfsBox->isChecked() || (ui->ipfsBox->isChecked() && ui->ipfsText->text().isEmpty())) && ui->reissuableBox->isChecked() && ui->quantitySpinBox->value() == 0 && ui->unitSpinBox->value() == asset->units && ui->lineEditVerifierString->text().isEmpty()) {
+    if (!ui->ipfsBox->isChecked() && ui->reissuableBox->isChecked() && ui->quantitySpinBox->value() == 0 && ui->unitSpinBox->value() == asset->units && ui->lineEditVerifierString->text().isEmpty()) {
         hideMessage();
         return;
     }
@@ -658,7 +660,7 @@ void ReissueAssetDialog::buildUpdatedData()
             ipfs = formatBlack.arg(tr("Txid Hash"), ":", qstr) + "\n";
         }
     } else if (ui->ipfsBox->isChecked() && !ui->ipfsText->text().isEmpty()) {
-        QString qstr = ui->ipfsText->text();
+        const QString qstr = QString::fromStdString(EncodeAssetData(DecodeAssetData(ui->ipfsText->text().toStdString())));
         if (qstr.size() == 46) {
             ipfs = formatGreen.arg(tr("IPFS Hash"), ":", qstr) + "\n";
         } else if (qstr.size() == 64) {
@@ -814,70 +816,9 @@ void ReissueAssetDialog::onVerifierStringChanged(QString verifier)
     CheckFormState();
 }
 
-bool ReissueAssetDialog::checkIPFSHash(QString hash)
-{
-    if (!hash.isEmpty()) {
-        if (!AreMessagesDeployed()) {
-            if (hash.length() > 46) {
-                showMessage(tr("Only IPFS Hashes allowed until RIP5 is activated"));
-                disableReissueButton();
-                return false;
-            }
-        }
-
-        std::string error;
-        if (!CheckEncoded(DecodeAssetData(hash.toStdString()), error)) {
-            ui->ipfsText->setStyleSheet(STYLE_INVALID);
-            showMessage(tr("IPFS/Txid Hash must start with 'Qm' and be 46 characters or Txid Hash must have 64 hex characters"));
-            disableReissueButton();
-            return false;
-        } else if (hash.size() != 46 && hash.size() != 64) {
-            ui->ipfsText->setStyleSheet(STYLE_INVALID);
-            showMessage(tr("IPFS/Txid Hash must have size of 46 characters, or 64 hex characters"));
-            disableReissueButton();
-            return false;
-        } else if (DecodeAssetData(ui->ipfsText->text().toStdString()).empty()) {
-            ui->ipfsText->setStyleSheet(STYLE_INVALID);
-            showMessage(tr("IPFS/Txid hash is not valid. Please use a valid IPFS/Txid hash"));
-            disableReissueButton();
-            return false;
-        }
-    }
-
-    // No problems where found with the hash, reset the border, and hide the messages.
-    hideMessage();
-    ui->ipfsText->setStyleSheet("");
-
-    return true;
-}
-
-void ReissueAssetDialog::onIPFSHashChanged(QString hash)
-{
-
-    if (checkIPFSHash(hash))
-        CheckFormState();
-
-    buildUpdatedData();
-}
-
 void ReissueAssetDialog::openIpfsBrowser()
 {
-    QString ipfshash = ui->ipfsText->text();
-    QString ipfsbrowser = model->getOptionsModel()->getIpfsUrl();
-
-    // If the ipfs hash isn't there or doesn't start with Qm, disable the action item
-    if (ipfshash.count() > 0 && ipfshash.indexOf("Qm") == 0 && ipfsbrowser.indexOf("http") == 0)
-    {
-        QUrl ipfsurl = QUrl::fromUserInput(ipfsbrowser.replace("%s", ipfshash));
-
-        // Create the box with everything.
-        if(QMessageBox::Yes == QMessageBox::question(this,
-                                                        tr("Open IPFS content?"),
-                                                        tr("Open the following IPFS content in your default browser?\n")
-                                                        + ipfsurl.toString()
-                                                    ))
-        QDesktopServices::openUrl(ipfsurl);
-    }
+    GUIUtil::openIpfs(this, model->getOptionsModel()->getIpfsUrl(), ui->ipfsText->text());
 }
 
 void ReissueAssetDialog::onAddressNameChanged(QString address)
@@ -926,7 +867,7 @@ void ReissueAssetDialog::onReissueAssetClicked()
     QString name = ui->comboBox->currentText();
     CAmount quantity = ui->quantitySpinBox->value() * COIN;
     bool reissuable = ui->reissuableBox->isChecked();
-    bool hasIPFS = ui->ipfsBox->isChecked() && !ui->ipfsText->text().isEmpty();
+    const bool hasIPFS = ui->ipfsBox->isChecked();
 
     int unit = ui->unitSpinBox->value();
     if (unit == asset->units)
@@ -939,9 +880,11 @@ void ReissueAssetDialog::onReissueAssetClicked()
 
     updateCoinControlState(ctrl);
 
-    std::string ipfsDecoded = "";
-    if (hasIPFS)
-        ipfsDecoded = DecodeAssetData(ui->ipfsText->text().toStdString());
+    const std::string ipfsDecoded = hasIPFS ? DecodeAssetData(ui->ipfsText->text().toStdString()) : "";
+    if (hasIPFS && ipfsDecoded.empty()) {
+        CheckFormState();
+        return;
+    }
 
     CReissueAsset reissueAsset(name.toStdString(), quantity, unit, reissuable ? 1 : 0, ipfsDecoded);
 

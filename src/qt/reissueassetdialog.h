@@ -56,7 +56,7 @@ public:
 private:
     Ui::ReissueAssetDialog *ui;
     ClientModel *clientModel;
-    WalletModel *model;
+    WalletModel *model{nullptr};
     const PlatformStyle *platformStyle;
     bool fFeeMinimized;
 
@@ -83,9 +83,6 @@ private:
     void updateFeeMinimizedLabel();
     void minimizeFeeSection(bool fMinimize);
 
-    //Validation of IPFS
-    bool checkIPFSHash(QString hash);
-
     void restrictedAssetSelected();
     void restrictedAssetUnselected();
 
@@ -99,7 +96,6 @@ private Q_SLOTS:
     void onAssetSelected(int index);
     void onQuantityChanged(double qty);
     void onIPFSStateChanged();
-    void onIPFSHashChanged(QString hash);
     void onAddressNameChanged(QString address);
     void onReissueAssetClicked();
     void onReissueBoxChanged();

@@ -382,6 +382,21 @@ static int8_t ParseReissueUnits(const UniValue& reissueData)
     return int8_t(nUnits);
 }
 
+// A failed decode must never turn a supplied reference into an empty reissue.
+static std::string ParseRawAssetData(const UniValue& value, bool hasData = true)
+{
+    if (!hasData && (value.isNull() || (value.isStr() && value.get_str().empty())))
+        return {};
+    if (!hasData)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Set has_ipfs=1 to include ipfs_hash");
+    if (!value.isStr())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Missing or invalid ipfs_hash");
+    const std::string data = DecodeAssetData(value.get_str());
+    if (data.empty())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter: ipfs_hash is not valid, or txid hash is not the right length");
+    return data;
+}
+
 UniValue createrawtransaction(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() < 2 || request.params.size() > 4)
@@ -856,12 +871,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
 //                    }
 
 
-                    UniValue ipfs_hash = "";
-                    if (has_ipfs.get_int() == 1) {
-                        ipfs_hash = find_value(assetData, "ipfs_hash");
-                        if (!ipfs_hash.isStr())
-                            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, missing asset metadata for key: has_ipfs");
-                    }
+                    const std::string metadata = ParseRawAssetData(find_value(assetData, "ipfs_hash"), has_ipfs.get_int() == 1);
 
 
                     if (IsAssetNameAnRestricted(asset_name.get_str()))
@@ -870,7 +880,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                     CAmount nAmount = AmountFromValue(asset_quantity);
 
                     // Create a new asset
-                    CNewAsset asset(asset_name.get_str(), nAmount, units.get_int(), reissuable.get_int(), has_ipfs.get_int(), DecodeAssetData(ipfs_hash.get_str()));
+                    CNewAsset asset(asset_name.get_str(), nAmount, units.get_int(), reissuable.get_int(), has_ipfs.get_int(), metadata);
 
                     // Verify that data
                     std::string strError = "";
@@ -917,13 +927,8 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, missing asset data for key: asset_tags");
 
                     const UniValue& ipfs_hashes = find_value(assetData, "ipfs_hashes");
-                    if (!ipfs_hashes.isNull()) {
-                        if (!ipfs_hashes.isArray() || ipfs_hashes.size() != asset_tags.size()) {
-                            if (!ipfs_hashes.isNum())
-                                throw JSONRPCError(RPC_INVALID_PARAMETER,
-                                                   "Invalid parameter, missing asset metadata for key: units");
-                        }
-                    }
+                    if (!ipfs_hashes.isNull() && (!ipfs_hashes.isArray() || ipfs_hashes.size() != asset_tags.size()))
+                        throw JSONRPCError(RPC_INVALID_PARAMETER, "ipfs_hashes must have one entry per asset tag");
 
                     // Create the scripts for the change of the ownership token
                     CScript scriptTransferOwnerAsset = GetScriptForDestination(destination);
@@ -945,7 +950,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                         } else {
                             asset = CNewAsset(GetUniqueAssetName(root_name.get_str(), asset_tags[i].get_str()),
                                               UNIQUE_ASSET_AMOUNT, UNIQUE_ASSET_UNITS, UNIQUE_ASSETS_REISSUABLE,
-                                              1, DecodeAssetData(ipfs_hashes[i].get_str()));
+                                              1, ParseRawAssetData(ipfs_hashes[i]));
                         }
 
                         // Verify that data
@@ -998,12 +1003,8 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                     reissueObj.nUnits = ParseReissueUnits(reissueData);
 
                     const UniValue& ipfs_hash = find_value(reissueData, "ipfs_hash");
-                    if (!ipfs_hash.isNull()) {
-                        if (!ipfs_hash.isStr())
-                            throw JSONRPCError(RPC_INVALID_PARAMETER,
-                                               "Invalid parameter, missing reissue metadata for key: ipfs_hash");
-                        reissueObj.strIPFSHash = DecodeAssetData(ipfs_hash.get_str());
-                    }
+                    if (!ipfs_hash.isNull() && (!ipfs_hash.isStr() || !ipfs_hash.get_str().empty()))
+                        reissueObj.strIPFSHash = ParseRawAssetData(ipfs_hash);
 
                     bool fHasOwnerChange = false;
                     const UniValue& owner_change_address = find_value(reissueData, "owner_change_address");
@@ -1123,7 +1124,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                     CAmount nAmount = AmountFromValue(asset_quantity);
 
                     // Create a new transfer
-                    CAssetTransfer transfer(asset_name, nAmount, DecodeAssetData(message.get_str()),
+                    CAssetTransfer transfer(asset_name, nAmount, ParseRawAssetData(message),
                                                 expire_time.get_int64());
 
                     // Verify
@@ -1184,12 +1185,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                     if (fHasOwnerChange && !IsValidDestinationString(owner_change_address.get_str()))
                         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, owner_change_address is not a valid Neurai address");
 
-                    UniValue ipfs_hash = "";
-                    if (has_ipfs.get_int() == 1) {
-                        ipfs_hash = find_value(assetData, "ipfs_hash");
-                        if (!ipfs_hash.isStr())
-                            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, missing asset metadata for key: has_ipfs");
-                    }
+                    const std::string metadata = ParseRawAssetData(find_value(assetData, "ipfs_hash"), has_ipfs.get_int() == 1);
 
                     std::string strAssetName = asset_name.get_str();
 
@@ -1208,7 +1204,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
 
 
                     // Create a new asset
-                    CNewAsset asset(strAssetName, nAmount, units.get_int(), reissuable.get_int(), has_ipfs.get_int(), DecodeAssetData(ipfs_hash.get_str()));
+                    CNewAsset asset(strAssetName, nAmount, units.get_int(), reissuable.get_int(), has_ipfs.get_int(), metadata);
 
                     // Verify the new asset data
                     if (!ContextualCheckNewAsset(currentActiveAssetCache, asset, strError)) {
@@ -1291,12 +1287,8 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                     }
 
                     const UniValue &ipfs_hash = find_value(reissueData, "ipfs_hash");
-                    if (!ipfs_hash.isNull()) {
-                        if (!ipfs_hash.isStr())
-                            throw JSONRPCError(RPC_INVALID_PARAMETER,
-                                               "Invalid parameter, missing reissue metadata for key: ipfs_hash");
-                        reissueObj.strIPFSHash = DecodeAssetData(ipfs_hash.get_str());
-                    }
+                    if (!ipfs_hash.isNull() && (!ipfs_hash.isStr() || !ipfs_hash.get_str().empty()))
+                        reissueObj.strIPFSHash = ParseRawAssetData(ipfs_hash);
 
                     bool fHasOwnerChange = false;
                     const UniValue &owner_change_address = find_value(reissueData, "owner_change_address");
@@ -1394,14 +1386,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                     if (!has_ipfs.isNum())
                         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, missing asset metadata for key: has_ipfs");
 
-                    bool fHasIpfs = false;
-                    UniValue ipfs_hash = "";
-                    if (has_ipfs.get_int() == 1) {
-                        fHasIpfs = true;
-                        ipfs_hash = find_value(assetData, "ipfs_hash");
-                        if (!ipfs_hash.isStr())
-                            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, missing asset metadata for key: has_ipfs");
-                    }
+                    const std::string metadata = ParseRawAssetData(find_value(assetData, "ipfs_hash"), has_ipfs.get_int() == 1);
 
                     std::string strAssetName = asset_name.get_str();
                     if (!IsAssetNameAQualifier(strAssetName))
@@ -1438,7 +1423,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                     bool reissuable = false;
 
                     // Create a new qualifier asset
-                    CNewAsset asset(strAssetName, nAmount, units, reissuable ? 1 : 0, fHasIpfs ? 1 : 0, DecodeAssetData(ipfs_hash.get_str()));
+                    CNewAsset asset(strAssetName, nAmount, units, reissuable ? 1 : 0, has_ipfs.get_int(), metadata);
 
                     // Verify the new asset data
                     std::string strError = "";

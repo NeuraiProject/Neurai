@@ -278,21 +278,6 @@ bool SendAssetsEntry::validate()
             retval = false;
         }
 
-        size_t size = ui->memoBox->text().size();
-
-        if (size != 46) {
-            if (!AreMessagesDeployed()) {
-
-                ui->memoBox->setStyleSheet(STYLE_INVALID);
-                retval = false;
-            } else {
-                if (size != 64) {
-                    ui->memoBox->setStyleSheet(STYLE_INVALID);
-                    retval = false;
-                }
-            }
-        }
-
         std::string error = "";
         if(!CheckEncoded(DecodeAssetData(ui->memoBox->text().toStdString()), error)) {
             ui->memoBox->setStyleSheet(STYLE_INVALID);
