@@ -676,7 +676,7 @@ std::string HelpMessage(HelpMessageMode mode)
         strUsage += HelpMessageOpt("-seldonminingage=<n>", "Prefer eligible Seldon v1 payments waiting since a previous block when mining (0 or 1, default 0).");
         strUsage += HelpMessageOpt("-seldonrecheck=<n>", "Recheck pending Seldon v1 deposits on tip changes (0 full, 1 reuse exact proofs, 2 compare both, default 0).");
 #endif
-        strUsage += HelpMessageOpt("-blocktimereductionheight=<n>", "Schedule the NIP-028 block-time reduction (60s -> 30s, halved subsidy) at this height (regtest-only)");
+        strUsage += HelpMessageOpt("-blocktimereductionheight=<n>", "Schedule the NIP-028 block-time reduction (60s -> 30s, 1000/700/350 XNA subsidy) at this height (regtest-only)");
         strUsage += HelpMessageOpt("-strictauthscriptheight=<n>", "Override the strict AuthScript (witness v2/v3) activation height (regtest-only)");
         strUsage += HelpMessageOpt("-depinstateheight=<n>", "Override the DEPIN transfer state (open/close/seal) activation height (regtest-only)");
         strUsage += HelpMessageOpt("-rbfbanheight=<n>", "Override the no-RBF sequence rule activation height (regtest-only)");

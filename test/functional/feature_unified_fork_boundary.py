@@ -163,8 +163,8 @@ class UnifiedForkBoundaryTest(NeuraiTestFramework):
         return from_hex(CTransaction(), self.signed(raw))
 
     def subsidy(self, height):
-        """Regtest stays in the first halving period: 50,000 XNA, halved from H."""
-        return 50000 * COIN // (2 if height >= H else 1)
+        """This test only mines through the first Positronic phase."""
+        return (1000 if height >= H else 50000) * COIN
 
     # ------------------------------------------------------------------ tests
 
@@ -173,8 +173,24 @@ class UnifiedForkBoundaryTest(NeuraiTestFramework):
         self.used = set()
         self.extra_nonce = 0
         node.generate(450)
+        # Regtest shares one burn address across all purposes. Count each
+        # payment once, including direct sends, only while confirmed.
+        before = node.gettxoutsetinfo()
+        assert_equal(before["burned_amount"], 0)
         node.issue(ASSET, 1000)
-        node.generate(1)
+        node.sendtoaddress(BURN_ADDRESS, Decimal("3.00000001"))
+        assert_equal(node.gettxoutsetinfo()["burned_amount"], 0)
+        issued = node.generate(1)[0]
+        after = node.gettxoutsetinfo()
+        assert_equal(after["total_amount"], before["total_amount"] + 50000)
+        assert_equal(after["burned_amount"], Decimal("1003.00000001"))
+        assert_equal(after["circulating_amount"], after["total_amount"] - after["burned_amount"])
+        node.invalidateblock(issued)
+        undone = node.gettxoutsetinfo()
+        for key in ("burned_amount", "circulating_amount", "hash_serialized_2"):
+            assert_equal(undone[key], before[key])
+        node.reconsiderblock(issued)
+        assert_equal(node.gettxoutsetinfo()["circulating_amount"], after["circulating_amount"])
         cat_coin = self.raw_payment([CTxOut(COIN, p2sh(CAT_SCRIPT))])
         cat_txid = node.sendrawtransaction(cat_coin)
         node.generate(H - 2 - node.getblockcount())
@@ -283,6 +299,7 @@ class UnifiedForkBoundaryTest(NeuraiTestFramework):
         node = self.node
         self.log.info("B-03: block H paying the legacy subsidy is rejected")
         self.assert_block_rejected([], "bad-cb-amount", coinbase_value=self.subsidy(H - 1))
+        self.assert_block_rejected([], "bad-cb-amount", coinbase_value=self.subsidy(H) + 1)
 
         self.log.info("B-07: the template for block H holds every fork transaction")
         tmpl = self.check_template(flag=True, subsidy=self.subsidy(H))

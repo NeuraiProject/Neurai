@@ -49,6 +49,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -131,10 +132,10 @@ struct AssetReadSetup : public TestChain100Setup {
         ::pcoinsdbview = nullptr;
     }
 
-    COutPoint Seed(const CScript& script)
+    COutPoint Seed(const CScript& script, CAmount amount = 0)
     {
         const COutPoint out = FakeOutPoint(0x2000 + nNextSeed++);
-        pcoinsTip->AddCoin(out, Coin(CTxOut(0, script), chainActive.Height(), false), false);
+        pcoinsTip->AddCoin(out, Coin(CTxOut(amount, script), chainActive.Height(), false), false);
         return out;
     }
 
@@ -700,6 +701,41 @@ BOOST_AUTO_TEST_CASE(gettxoutsetinfo_answers_the_current_chainstate)
     BOOST_CHECK_EQUAL(undone["hash_serialized_2"].get_str(), before["hash_serialized_2"].get_str());
 }
 
+BOOST_AUTO_TEST_CASE(gettxoutsetinfo_large_supply)
+{
+    const CScript normal = GetScriptForDestination(DecodeDestination(holderAddr));
+    const CScript burn = GetScriptForDestination(DecodeDestination(GetParams().GlobalBurnAddress()));
+    // Individually valid outputs exceed even UINT64_MAX in aggregate.
+    for (int i = 0; i < 5; ++i) {
+        Seed(normal, MAX_MONEY);
+        Seed(burn, MAX_MONEY);
+    }
+    Seed(normal, 1);
+    Seed(burn, 2);
+    FlushStateToDisk();
+    const UniValue stats = CallRPC("gettxoutsetinfo");
+    // Include the fixture's 100 coinbases of 50,000 XNA each.
+    BOOST_CHECK_EQUAL(stats["total_amount"].getValStr(), "210005000000.00000003");
+    BOOST_CHECK_EQUAL(stats["burned_amount"].getValStr(), "105000000000.00000002");
+    BOOST_CHECK_EQUAL(stats["seldon_amount"].getValStr(), "0.00000000");
+    BOOST_CHECK_EQUAL(stats["circulating_amount"].getValStr(), "105005000000.00000001");
+}
+
+BOOST_AUTO_TEST_CASE(network_burn_addresses)
+{
+    for (const auto& network : {CBaseChainParams::MAIN, CBaseChainParams::TESTNET, CBaseChainParams::REGTEST}) {
+        const auto params = CreateTemporaryChainParams(network);
+        std::set<std::string> unique;
+        for (const std::string& address : params->BurnAddresses()) {
+            BOOST_CHECK_MESSAGE(CNeuraiAddress(address).IsValid(*params), address);
+            BOOST_CHECK(params->IsBurnAddress(address));
+            unique.insert(address);
+        }
+        BOOST_CHECK_EQUAL(unique.size(), network == CBaseChainParams::REGTEST ? 1U : 9U);
+        BOOST_CHECK(!params->IsBurnAddress(holderAddr));
+    }
+}
+
 // A best block the index does not know -- what a cursor opened between the
 // batches of a flush would read -- is an error, not a dereference of
 // mapBlockIndex.end(). With the marker current, gettxoutsetinfo does not flush
@@ -788,6 +824,43 @@ BOOST_AUTO_TEST_CASE(negative_start_skips_back_from_the_end)
     BOOST_CHECK(AssetNames("*", 10, -2) == Names({"AAB", DEVICE}));
     BOOST_CHECK(AssetNames("AAA*", 10, -1) == Names({"AAA"}));
     BOOST_CHECK(AssetNames("AA", 10, -1) == Names({"AA"}));
+}
+
+// Issuance has no ceiling, so the fee of a relayed transaction can come close
+// to MAX_MONEY. The template leaves out what its coinbase could not claim.
+BOOST_AUTO_TEST_CASE(template_skips_fees_above_max_money)
+{
+    const CScript script = GetScriptForDestination(holderKey.GetPubKey().GetID());
+    const CScript coinbase = CScript() << ToByteVector(coinbaseKey.GetPubKey()) << OP_CHECKSIG;
+    const CAmount subsidy = GetBlockSubsidy(chainActive.Height() + 1, GetParams().GetConsensus());
+    const auto pay = [&](CAmount fee) {
+        CMutableTransaction mut;
+        mut.vin.emplace_back(Seed(script, MAX_MONEY));
+        mut.vout.emplace_back(MAX_MONEY - fee, script);
+        Sign(mut);
+        LOCK(cs_main);
+        CValidationState state;
+        BOOST_REQUIRE(AcceptToMemoryPool(mempool, state, MakeTransactionRef(mut), nullptr, false, 0));
+    };
+
+    // The largest fee a coinbase can still claim with the subsidy.
+    pay(MAX_MONEY - subsidy);
+    auto block = BlockAssembler(GetParams()).CreateNewBlock(coinbase)->block;
+    BOOST_CHECK_EQUAL(block.vtx.size(), 2U);
+    BOOST_CHECK_EQUAL(block.vtx[0]->vout[0].nValue, MAX_MONEY);
+
+    // No room is left for any other fee, alone or added to that one.
+    pay(COIN);
+    block = BlockAssembler(GetParams()).CreateNewBlock(coinbase)->block;
+    BOOST_CHECK_EQUAL(block.vtx.size(), 2U);
+    BOOST_CHECK_EQUAL(block.vtx[0]->vout[0].nValue, MAX_MONEY);
+    mempool.clear();
+
+    pay(MAX_MONEY - subsidy + 1);
+    block = BlockAssembler(GetParams()).CreateNewBlock(coinbase)->block;
+    BOOST_CHECK_EQUAL(block.vtx.size(), 1U);
+    BOOST_CHECK_EQUAL(block.vtx[0]->vout[0].nValue, subsidy);
+    mempool.clear();
 }
 
 BOOST_AUTO_TEST_SUITE_END()

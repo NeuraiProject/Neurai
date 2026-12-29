@@ -431,6 +431,7 @@ public:
         // Consensus cleanup was scheduled separately on the running chain.
         ConfigurePositronic(consensus);
         SetPositronicHeights(consensus, 10);
+        consensus.fLegacyTestnetSubsidy = true;
         consensus.nConsensusCleanupHeight = 100000;
         // Seldon was added after the reset and is retroactive from block 10:
         // no transaction through block 144,901 (2026-12-26) carries its marker

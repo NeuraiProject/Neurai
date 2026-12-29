@@ -327,6 +327,13 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
     uint64_t assetAuthWork = nBlockAssetAuthWork;
     const uint64_t nMaxPoseidonWork = GetMaxBlockPoseidonWork(nHeight, chainparams.GetConsensus());
     const uint64_t nMaxAssetAuthWork = GetMaxBlockAssetAuthWork(nHeight, chainparams.GetConsensus());
+    // Issuance has no ceiling, so the fees on offer can exceed MAX_MONEY.
+    // Neither the fees of a block nor its coinbase output may.
+    CAmount nFeeRoom = MAX_MONEY - GetBlockSubsidy(nHeight, chainparams.GetConsensus()) - nFees;
+    for (const CTxMemPool::txiter it : package) {
+        if (it->GetFee() > nFeeRoom) return false;
+        nFeeRoom -= it->GetFee();
+    }
     for (const CTxMemPool::txiter it : package) {
 #ifdef ENABLE_SELDON
         // An unscheduled network has no reserved OP_RETURN prefix. After a

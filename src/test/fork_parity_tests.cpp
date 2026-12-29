@@ -2,10 +2,8 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-// Unified fork: mainnet adopts at once every rule that testnet and regtest run.
-// Every activation height comes from one constant (POSITRONIC_HEIGHT) and,
-// past it, mainnet must apply the same rules as testnet. Rules that once
-// depended on the network name follow the activation height instead.
+// The unified activation height comes from POSITRONIC_HEIGHT. Explicit
+// exceptions to network parity include the deployed testnet subsidy.
 
 #include "assets/assets.h"
 #include "chainparams.h"
@@ -227,10 +225,14 @@ BOOST_AUTO_TEST_CASE(mainnet_past_the_fork_matches_testnet)
 BOOST_AUTO_TEST_CASE(intentional_network_divergences)
 {
     const auto mainnet = CreateChainParams(CBaseChainParams::MAIN);
-    const auto testnet = CreateChainParams(CBaseChainParams::TESTNET);
+    const auto testnet = CreateTemporaryChainParams(CBaseChainParams::TESTNET);
     const auto regtest = CreateChainParams(CBaseChainParams::REGTEST);
     const Consensus::Params& main = mainnet->GetConsensus();
     const Consensus::Params& test = testnet->GetConsensus();
+
+    BOOST_CHECK(!main.fLegacyTestnetSubsidy);
+    BOOST_CHECK(!regtest->GetConsensus().fLegacyTestnetSubsidy);
+    BOOST_CHECK(test.fLegacyTestnetSubsidy);
 
     // Mainnet keeps VersionBits for assets and RIP5, as origin/main.
     BOOST_CHECK(!main.nAssetRip5ActivationByHeightEnabled);

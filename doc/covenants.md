@@ -134,8 +134,8 @@ block 10; see [its deployment guide](seldon-deployment.md).
   `OP_CHECKASSETAUTH` (NIP-054) and the no-RBF sequence rule;
 - the NIP-040 asset marker (`rvn` outputs before block 10, `xna` from block 10;
   legacy `rvn` UTXOs stay spendable) and the DEPIN transfer state;
-- NIP-028: 30-second blocks, the subsidy halved (and its halving interval
-  doubled to 28,800 blocks, ~10 days as before), a 120-block reorg cap (60
+- NIP-028 with 30-second blocks, the deployed testnet reward starting at
+  25,000 XNA with 28,800-block intervals, a 120-block reorg cap (60
   minutes, as before), the block version flag `0x40000000` required on every
   block (and permitted before block 10) and peers below protocol 70031 dropped.
 
@@ -152,7 +152,9 @@ the height of the block; wallet and mempool admission use the next block's
 height, so new-rule transactions are accepted with the tip at block 9.
 
 Mainnet takes the entire schedule from `POSITRONIC_HEIGHT` in
-`src/chainparams.cpp`, currently unscheduled. Inspect the active network with
+`src/chainparams.cpp`, currently unscheduled. Mainnet and regtest use the
+[new subsidy schedule](mining-behavior.md#positronic-rewards) at NIP-028
+activation. Public testnet keeps its deployed rewards. Inspect the active network with
 `getblockchaininfo` under `positronic.heights`. Regtest applies everything from height 0 by
 default, except the NIP-040 marker and the DEPIN transfer state (height 1) and
 NIP-028, which requires `-blocktimereductionheight` or `-forkheight`.

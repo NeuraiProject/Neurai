@@ -13,6 +13,8 @@
 #include "protocol.h"
 
 #include <algorithm>
+#include <array>
+#include <functional>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -147,24 +149,21 @@ public:
     const std::string& AddNullQualifierTagBurnAddress() const { return strAddNullQualifierTagBurnAddress; }
     const std::string& GlobalBurnAddress() const { return strGlobalBurnAddress; }
 
-    //  Indicates whether or not the provided address is a burn address
-    bool IsBurnAddress(const std::string & p_address) const
+    // Several burn purposes can share the same destination.
+    std::array<std::reference_wrapper<const std::string>, 10> BurnAddresses() const
     {
-        if (
-            p_address == strIssueAssetBurnAddress
-            || p_address == strReissueAssetBurnAddress
-            || p_address == strIssueSubAssetBurnAddress
-            || p_address == strIssueUniqueAssetBurnAddress
-            || p_address == strIssueMsgChannelAssetBurnAddress
-            || p_address == strIssueQualifierAssetBurnAddress
-            || p_address == strIssueSubQualifierAssetBurnAddress
-            || p_address == strIssueRestrictedAssetBurnAddress
-            || p_address == strAddNullQualifierTagBurnAddress
-            || p_address == strGlobalBurnAddress
-        ) {
-            return true;
-        }
+        return {strIssueAssetBurnAddress, strReissueAssetBurnAddress,
+                strIssueSubAssetBurnAddress, strIssueUniqueAssetBurnAddress,
+                strIssueMsgChannelAssetBurnAddress, strIssueQualifierAssetBurnAddress,
+                strIssueSubQualifierAssetBurnAddress, strIssueRestrictedAssetBurnAddress,
+                strAddNullQualifierTagBurnAddress, strGlobalBurnAddress};
+    }
 
+    bool IsBurnAddress(const std::string& address) const
+    {
+        for (const std::string& burn : BurnAddresses()) {
+            if (address == burn) return true;
+        }
         return false;
     }
 

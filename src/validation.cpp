@@ -1639,14 +1639,15 @@ bool ReadBlockFromDisk(CBlock& block, const CBlockIndex* pindex, const Consensus
 
 CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
 {
-    // NIP-028: at and after the block-time-reduction activation height
-    // (reset testnet: block 10), freeze the legacy halving index at the boundary
-    // and add post-activation halvings on top, then halve the result, or
-    // lower it a tranche from the 3000 XNA tranche on.
-    // Pre-activation behaviour is byte-identical to the legacy curve.
-    const bool fPostReduction =
-        IsBlockTimeReductionActive(nHeight, consensusParams);
+    const bool fPostReduction = IsBlockTimeReductionActive(nHeight, consensusParams);
+    if (fPostReduction && !consensusParams.fLegacyTestnetSubsidy) {
+        const int elapsed = nHeight - consensusParams.nBlockTimeReductionHeight;
+        if (elapsed < Consensus::Params::SUBSIDY_PHASE_BLOCKS) return 1000 * COIN;
+        if (elapsed < 2 * Consensus::Params::SUBSIDY_PHASE_BLOCKS) return 700 * COIN;
+        return 350 * COIN;
+    }
 
+    // Preserve all pre-fork blocks and the deployed testnet curve exactly.
     int halvings;
     if (fPostReduction) {
         const int activation         = consensusParams.nBlockTimeReductionHeight;
@@ -1663,18 +1664,13 @@ CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
         return fPostReduction ? (v >> 1) : v;
     };
 
-    // The tranches that mainnet reaches after the fork pay, from the fork
-    // on, half the reward of the tranche below them: 3000 -> 1000,
-    // 2000 -> 500, 1000 -> 250 and 500 -> 125 XNA per 30 s block. The
-    // earlier tranches only follow the fork on testnet and regtest, and keep
-    // the halved reward.
+    // On public testnet the later tranches use the following reduced amounts.
     auto lower = [fPostReduction](CAmount v, CAmount vPost) -> CAmount {
         return fPostReduction ? vPost : v;
     };
 
     // Go zero after 383 micro-halvings (10 years) Mined 21106329307 XNA
-    // (legacy mainnet figures; the fork lowers them, and testnet emission
-    // diverges from block 10 per NIP-028)
+    // (legacy figures, before any activation of NIP-028)
 
     if (halvings >= 383)
         return 0;

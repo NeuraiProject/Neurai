@@ -66,6 +66,9 @@ class BlockchainTest(NeuraiTestFramework):
             'zk_portable_tree',
             'zk_public_tree',
         ]
+        if any(line.startswith("getseldonstate ") for line in self.nodes[0].help().splitlines()):
+            keys.append('seldon')
+            keys.sort()
         res = self.nodes[0].getblockchaininfo()
 
         # result should have these additional pruning keys if manual pruning is enabled
@@ -148,6 +151,8 @@ class BlockchainTest(NeuraiTestFramework):
 
         # 200 coinbase outputs at the regtest subsidy of 50000 XNA
         assert_equal(res['total_amount'], Decimal('10000000.00000000'))
+        assert_equal(res['circulating_amount'], res['total_amount'])
+        assert_equal(res['burned_amount'], res['seldon_amount'], 0)
         assert_equal(res['transactions'], 200)
         assert_equal(res['height'], 200)
         assert_equal(res['txouts'], 200)
@@ -166,6 +171,7 @@ class BlockchainTest(NeuraiTestFramework):
         res2 = node.gettxoutsetinfo()
         assert_equal(res2['transactions'], 0)
         assert_equal(res2['total_amount'], Decimal('0'))
+        assert_equal(res2['burned_amount'], res2['seldon_amount'], res2['circulating_amount'], 0)
         assert_equal(res2['height'], 0)
         assert_equal(res2['txouts'], 0)
         assert_equal(res2['bogosize'], 0),

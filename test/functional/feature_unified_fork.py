@@ -16,7 +16,7 @@ away and plays a node that was not upgraded.
   is accepted; the asset marker is still "rvn"
 - tip H-1 (next block is the fork): all of that flips at once, under the
   standard relay policy of every network
-- block H: carries the NIP-028 version flag and half the subsidy; the
+- block H: carries the NIP-028 version flag and a 1,000 XNA subsidy; the
   node without the fork rejects it, and its own pre-fork block H is
   rejected by the upgraded node (bad-version-nip028)
 - reorg below H: the fork transactions leave the mempool, the signalling
@@ -225,7 +225,7 @@ class UnifiedForkTest(NeuraiTestFramework):
 
     def test_fork_block(self):
         node0, node1 = self.nodes
-        self.log.info("Block H: version flag and halved subsidy")
+        self.log.info("Block H: version flag and 1,000 XNA subsidy")
         self.isolate()
         fees = self.mempool_fees(node0)
         fork_hash = node0.generate(1)[0]
@@ -239,7 +239,8 @@ class UnifiedForkTest(NeuraiTestFramework):
         assert not node0.getblock(pre_fork_hash)["version"] & NIP028_FLAG
         subsidy_before = self.coinbase_subsidy(node0, pre_fork_hash, self.fees_before)
         subsidy_after = self.coinbase_subsidy(node0, fork_hash, fees)
-        assert_equal(subsidy_after * 2, subsidy_before)
+        assert_equal(subsidy_before, 50000)
+        assert_equal(subsidy_after, 1000)
         assert_equal(node0.getassetdata(DEPIN_NAME)["amount"], 10)
 
         self.log.info("The node without the fork rejects block H")

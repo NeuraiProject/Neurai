@@ -40,10 +40,12 @@
 
 #include <univalue.h>
 
+#include <boost/multiprecision/cpp_int.hpp>
 #include <boost/thread/thread.hpp> // boost::thread::interrupt
 
 #include <mutex>
 #include <condition_variable>
+#include <set>
 #include <algorithm>
 #include <limits>
 
@@ -1151,6 +1153,18 @@ UniValue decodeblock(const JSONRPCRequest& request)
 
 
 
+// Even at 50,000 XNA per block, 128 bits cover the entire height range.
+// Keep all eight decimals without narrowing the sum to an individual CAmount.
+using SupplyAmount = boost::multiprecision::uint128_t;
+
+static UniValue ValueFromSupply(const SupplyAmount& amount)
+{
+    std::string digits = amount.str();
+    if (digits.size() < 9) digits.insert(0, 9 - digits.size(), '0');
+    digits.insert(digits.size() - 8, 1, '.');
+    return UniValue(UniValue::VNUM, digits);
+}
+
 struct CCoinsStats
 {
     int nHeight;
@@ -1160,9 +1174,12 @@ struct CCoinsStats
     uint64_t nBogoSize;
     uint256 hashSerialized;
     uint64_t nDiskSize;
-    CAmount nTotalAmount;
+    SupplyAmount nTotalAmount{0};
+    SupplyAmount nBurnedAmount{0};
+    uint64_t nSeldonAmount{0};
+    std::set<CScript> burnScripts;
 
-    CCoinsStats() : nHeight(0), nTransactions(0), nTransactionOutputs(0), nBogoSize(0), nDiskSize(0), nTotalAmount(0) {}
+    CCoinsStats() : nHeight(0), nTransactions(0), nTransactionOutputs(0), nBogoSize(0), nDiskSize(0) {}
 };
 
 static void ApplyStats(CCoinsStats &stats, CHashWriter& ss, const uint256& hash, const std::map<uint32_t, Coin>& outputs)
@@ -1171,12 +1188,16 @@ static void ApplyStats(CCoinsStats &stats, CHashWriter& ss, const uint256& hash,
     ss << hash;
     ss << VARINT(outputs.begin()->second.nHeight * 2 + outputs.begin()->second.fCoinBase);
     stats.nTransactions++;
-    for (const auto output : outputs) {
+    for (const auto& output : outputs) {
         ss << VARINT(output.first + 1);
         ss << output.second.out.scriptPubKey;
         ss << VARINT(output.second.out.nValue);
         stats.nTransactionOutputs++;
-        stats.nTotalAmount += output.second.out.nValue;
+        const CTxOut& out = output.second.out;
+        stats.nTotalAmount += out.nValue;
+        // Count only native XNA. OP_RETURN outputs are already absent.
+        if (out.nValue && stats.burnScripts.count(out.scriptPubKey))
+            stats.nBurnedAmount += out.nValue;
         stats.nBogoSize += 32 /* txid */ + 4 /* vout index */ + 4 /* height + coinbase */ + 8 /* amount */ +
                            2 /* scriptPubKey len */ + output.second.out.scriptPubKey.size() /* scriptPubKey */;
     }
@@ -1202,6 +1223,18 @@ static bool GetUTXOStats(CCoinsView *view, CCoinsStats &stats)
         if (it == mapBlockIndex.end())
             return error("%s: best block %s of the UTXO set is not in the block index", __func__, stats.hashBlock.ToString());
         stats.nHeight = it->second->nHeight;
+#ifdef ENABLE_SELDON
+        // Deposits leave the UTXO set. Pin their balance to the same block,
+        // even if the chain changes during the scan.
+        stats.nSeldonAmount = GetSeldonBalance(it->second);
+#endif
+    }
+
+    for (const std::string& address : GetParams().BurnAddresses()) {
+        const auto dest = DecodeDestination(address);
+        if (!IsValidDestination(dest))
+            return error("%s: invalid burn address %s", __func__, address);
+        stats.burnScripts.insert(GetScriptForDestination(dest));
     }
 
     CHashWriter ss(SER_GETHASH, PROTOCOL_VERSION);
@@ -1297,7 +1330,10 @@ UniValue gettxoutsetinfo(const JSONRPCRequest& request)
             "  \"bogosize\": n,          (numeric) A meaningless metric for UTXO set size\n"
             "  \"hash_serialized_2\": \"hash\", (string) The serialized hash\n"
             "  \"disk_size\": n,         (numeric) The estimated size of the chainstate on disk\n"
-            "  \"total_amount\": x.xxx          (numeric) The total amount\n"
+            "  \"total_amount\": x.xxx,        (numeric) Gross XNA in all UTXOs, including burn addresses\n"
+            "  \"burned_amount\": x.xxx,       (numeric) XNA in UTXOs at this network's burn addresses\n"
+            "  \"seldon_amount\": x.xxx,       (numeric) Confirmed XNA in the Seldon pool\n"
+            "  \"circulating_amount\": x.xxx   (numeric) total_amount - burned_amount + seldon_amount, in XNA\n"
             "}\n"
             "\nExamples:\n"
             + HelpExampleCli("gettxoutsetinfo", "")
@@ -1315,7 +1351,10 @@ UniValue gettxoutsetinfo(const JSONRPCRequest& request)
         ret.push_back(Pair("bogosize", (int64_t)stats.nBogoSize));
         ret.push_back(Pair("hash_serialized_2", stats.hashSerialized.GetHex()));
         ret.push_back(Pair("disk_size", stats.nDiskSize));
-        ret.push_back(Pair("total_amount", ValueFromAmount(stats.nTotalAmount)));
+        ret.push_back(Pair("total_amount", ValueFromSupply(stats.nTotalAmount)));
+        ret.push_back(Pair("burned_amount", ValueFromSupply(stats.nBurnedAmount)));
+        ret.push_back(Pair("seldon_amount", ValueFromSupply(stats.nSeldonAmount)));
+        ret.push_back(Pair("circulating_amount", ValueFromSupply(stats.nTotalAmount - stats.nBurnedAmount + stats.nSeldonAmount)));
     } else {
         throw JSONRPCError(RPC_INTERNAL_ERROR, "Unable to read UTXO set");
     }

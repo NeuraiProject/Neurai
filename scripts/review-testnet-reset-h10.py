@@ -7,13 +7,14 @@ activation height H:
   * legacy spends, tx v3, an OP_CAT P2SH spend and the NIP-040 asset marker;
   * strict wallet addresses handed out before H but not payable until H;
   * NIP-028 from H: version flag, halved subsidy, blocks without the flag refused;
+  * circulating XNA after issue, reissue and rollback on public testnet parameters;
   * -addresstype (legacy, pq, ecdsa): default family on each side of H, the
     ecdsa wallet never handing out Legacy, and the error when an existing
     wallet is opened with a different -addresstype;
   * mempool eviction and continued mining after a reorg from above H back to H-2;
   * a reorg down to the genesis block (assets are a pure rule from genesis);
   * separation from a node of a previous testnet (optional old binary): both
-    keep the "RUEN" magic; the reset testnet announces protocol 70031 and
+    keep the "RUEN" magic; the reset testnet announces protocol 70032 and
     refuses older peers (70029, 70030) at handshake, and the new genesis keeps
     the chains apart.
 
@@ -249,13 +250,12 @@ def main():
             'no_rbf', 'block_time_reduction', 'qualifier_remove_exact',
         ), H)
         expected['consensus_cleanup'] = 100000
-        # Only builds with Seldon expose this rule. Testnet has no height for it yet.
         if any(line.startswith('getseldonstate ') for line in a.rpc('help').splitlines()):
-            expected['seldon_v1'] = None
+            expected['seldon_v1'] = H
         check('testnet keeps the split Positronic schedule',
               not status['unified'] and status['activation_height'] is None and
               status['heights'] == expected, status)
-        check('reset testnet announces protocol 70031', a.rpc('getnetworkinfo')['protocolversion'] == 70031,
+        check('reset testnet announces protocol 70032', a.rpc('getnetworkinfo')['protocolversion'] == 70032,
               a.rpc('getnetworkinfo')['protocolversion'])
         check('chain starts at the reset-testnet genesis', a.rpc('getblockhash', 0) == GENESIS, a.rpc('getblockhash', 0))
 
@@ -422,8 +422,12 @@ def main():
               not versions[H - 1] & NIP028_FLAG and all(versions[n] & NIP028_FLAG for n in (H, H + 1)),
               {n: hex(v) for n, v in versions.items()})
         rewards = {n: subsidy(n) for n in (H - 1, H, H + 1)}
-        check('NIP-028 halves the block subsidy from H',
-              rewards[H] * 2 == rewards[H - 1] and rewards[H + 1] == rewards[H], rewards)
+        check('public testnet keeps its deployed subsidy at H',
+              rewards == {H - 1: 50000 * 10**8, H: 25000 * 10**8, H + 1: 25000 * 10**8}, rewards)
+        supply = a.rpc('gettxoutsetinfo')
+        check('testnet supply counts the asset burn once',
+              supply['total_amount'] == 500000 and supply['burned_amount'] == 1000 and
+              supply['seldon_amount'] == 0 and supply['circulating_amount'] == 499000, supply)
         raw = block_at(H + 1, False)
         unflagged = struct.unpack('<i', bytes.fromhex(raw[:8]))[0] & ~NIP028_FLAG
         result = a.rpc('submitblock', struct.pack('<i', unflagged).hex() + raw[8:])
@@ -461,12 +465,24 @@ def main():
         check('original chain restored after reconsiderblock', tip() >= H + 2, tip())
         check('assets still active across the reorg', ASSET in a.rpc('listassets'), a.rpc('listassets'))
 
+        # Reissue has its own testnet burn address, distinct from root issuance.
+        a.rpc('reissue', ASSET, 2, miner)
+        mine(1)
+        supply = a.rpc('gettxoutsetinfo')
+        check('testnet supply also counts the separate reissue burn',
+              supply['burned_amount'] == 1200 and
+              supply['circulating_amount'] == supply['total_amount'] - 1200, supply)
+
         # ---- reorg down to genesis: rival chain mined by b ---------------------
         b.rpc('generatetoaddress', tip() + 5, miner)
         a.rpc('addnode', f'127.0.0.1:{b.p2p_port}', 'onetry')
         wait(lambda: a.rpc('getbestblockhash') == b.rpc('getbestblockhash'), 'reorg to the rival chain')
         check('reorg to a rival chain forked at genesis', a.rpc('getblockhash', 1) == b.rpc('getblockhash', 1),
               [a.rpc('getblockhash', 1), b.rpc('getblockhash', 1)])
+        supply = a.rpc('gettxoutsetinfo')
+        check('a rival chain without issuances restores the unburned supply',
+              supply['burned_amount'] == 0 and
+              supply['circulating_amount'] == supply['total_amount'], supply)
         version1 = b.rpc('getblock', b.rpc('getblockhash', 1))['versionHex']
         check('rival block 1 already carries the asset version bits', int(version1, 16) >= 0x30000000, version1)
         b_address = b.rpc('getnewaddress')

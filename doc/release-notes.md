@@ -6,6 +6,13 @@ version series and does not schedule a mainnet activation.
 
 Changes since 0.9.0-Positronic-Beta:
 
+- Positronic keeps proof of work and sets the subsidy to 1,000 XNA, then
+  700 XNA after 525,600 blocks and 350 XNA permanently after another
+  525,600 blocks. Regtest can exercise this schedule. Public testnet keeps
+  its existing rewards.
+- `gettxoutsetinfo` adds `burned_amount`, `seldon_amount` and
+  `circulating_amount`. The existing `total_amount` still reports all UTXOs.
+  See [mining and circulation](mining-behavior.md#positronic-rewards).
 - This build sets testnet Seldon v1 activation at block 10. Nodes running 0.9.0 can no longer
   follow testnet, and nodes that are already synced need a rebuild. See
   [Index compatibility and rebuilds](#index-compatibility-and-rebuilds).
@@ -339,7 +346,7 @@ height revalidates the mempool.
 | [Qualifier and subqualifier rules](#qualifiers-at-the-positronic-upgrade) | — | not scheduled | 10 | 0, `-qualifierremoveexactheight` |
 | No-RBF sequence rule: every non-coinbase input uses sequence `0xffffffff`, `0xfffffffe` or, in a version 2 or 3 transaction, a BIP 68 relative lock; a value that only signals BIP 125 replaceability makes the transaction invalid (`bad-txns-rbf-sequence`). See [No-RBF sequence rule](#no-rbf-sequence-rule) | — | not scheduled | 10 | 0, `-rbfbanheight` |
 | Consensus cleanup covering block times, legacy signature operations and 64-byte transactions | BIP-54 adaptation | not scheduled | 100,000 | 0, `-consensuscleanupheight` |
-| Block time 60 s → 30 s, subsidy halved with the halving interval doubled to 28,800 blocks (from the 3,000 XNA tranche on, half the reward of the tranche below: 1,000, 500, 250 and 125 XNA), 120-block reorganization limit, block version bit `0x40000000` required from the activation height and permitted below it | NIP-028 | not scheduled | 10 | not scheduled, `-blocktimereductionheight` |
+| Block time 60 s → 30 s, [network-specific subsidy schedule](mining-behavior.md#positronic-rewards), 120-block reorganization limit, block version bit `0x40000000` required from the activation height and permitted below it | NIP-028 | not scheduled | 10 | not scheduled, `-blocktimereductionheight` |
 
 <!-- TODO: confirm the NIP numbers. No NIP is given in doc/ for AuthScript,
 the strict families, the first opcode set, the strict OP_XNA_ASSET rule, the

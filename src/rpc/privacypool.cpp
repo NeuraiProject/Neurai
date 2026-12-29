@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see COPYING.
 
 #include "rpc/server.h"
+#include "rpc/blockchain.h"
 #ifdef ENABLE_SELDON
 #include <index.h>
 #include <algorithm>
@@ -21,6 +22,29 @@ static std::string SeldonAmount(__uint128_t value)
 }
 
 static constexpr int SELDON_UPDATE_RANGE = 4096;
+
+static seldon::Totals ReadSeldonTotals(const CBlockIndex* index)
+{
+    AssertLockHeld(cs_main);
+    seldon::Totals totals;
+    if (seldon::Indexed(index)) {
+        if (!pblocktree || fReindex)
+            throw JSONRPCError(RPC_IN_WARMUP, "Seldon v1 index is not ready");
+        seldon::Record record;
+        try {
+            if (!seldon::Verified().Covers(index) || !seldon::Load(index, record) || !totals.Read(record.state))
+                throw JSONRPCError(RPC_DATABASE_ERROR, "Seldon v1 checkpoint unavailable");
+        } catch (const dbwrapper_error&) {
+            throw JSONRPCError(RPC_DATABASE_ERROR, "Seldon v1 checkpoint read failed");
+        }
+    }
+    return totals;
+}
+
+uint64_t GetSeldonBalance(const CBlockIndex* index)
+{
+    return ReadSeldonTotals(index).balance;
+}
 
 static UniValue getseldonstate(const JSONRPCRequest& request)
 {
@@ -44,16 +68,7 @@ static UniValue getseldonstate(const JSONRPCRequest& request)
     if (!tip || !pblocktree || fReindex)
         throw JSONRPCError(RPC_IN_WARMUP, "Seldon v1 index is not ready");
     const bool active = seldon::Indexed(tip);
-    seldon::Totals totals;
-    if (active) {
-        seldon::Record record;
-        try {
-            if (!seldon::Verified().Covers(tip) || !seldon::Load(tip, record) || !totals.Read(record.state))
-                throw JSONRPCError(RPC_DATABASE_ERROR, "Seldon v1 checkpoint unavailable");
-        } catch (const dbwrapper_error&) {
-            throw JSONRPCError(RPC_DATABASE_ERROR, "Seldon v1 checkpoint read failed");
-        }
-    }
+    const auto totals = ReadSeldonTotals(tip);
     UniValue out(UniValue::VOBJ);
     out.push_back(Pair("protocol", "Seldon"));
     out.push_back(Pair("version", seldon_ipa::PROTOCOL_VERSION));

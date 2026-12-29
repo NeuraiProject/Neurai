@@ -23,21 +23,71 @@ not change external mining RPC protocols, block validity rules, or difficulty.
 Regtest uses `generate`/`generatetoaddress` instead of the `setgenerate` RPC.
 See [Mining clocks](mining-time.md) for pool clock configuration.
 
+## Positronic rewards
+
+Mining continues to use proof of work. Let H be the first block enforcing
+the 30-second target. On mainnet this is `POSITRONIC_HEIGHT`, which is
+currently unscheduled. On regtest use `-forkheight=H` for the whole fork or
+`-blocktimereductionheight=H` for the NIP-028 rules alone. Use a fresh
+regtest data directory when changing the schedule.
+
+| Block heights, inclusive | Maximum subsidy per block |
+| --- | ---: |
+| Below H | Historical schedule |
+| H through H + 525,599 | 1,000 XNA |
+| H + 525,600 through H + 1,051,199 | 700 XNA |
+| H + 1,051,200 onward | 350 XNA |
+
+Each of the first two phases lasts 525,600 blocks, equivalent to 182.5 days
+at the target spacing. Actual dates vary with block production. The first
+1,051,200 blocks allow 893,520,000 new XNA in total. Every subsequent
+1,051,200 blocks allow 367,920,000 XNA. The 350 XNA subsidy continues
+indefinitely. Miners can also claim transaction fees.
+
+Public testnet retains the schedule deployed at height 10. Its first
+30-second block pays up to 25,000 XNA, with the existing 28,800-block
+intervals. A future testnet change requires its own agreed activation.
+
+## Measuring circulating XNA
+
+Run `neurai-cli gettxoutsetinfo` to read confirmed amounts in XNA at the
+returned `bestblock`. A full UTXO scan can take time. Clients displaying
+circulation should use `circulating_amount` directly.
+
+| Field | Meaning |
+| --- | --- |
+| `total_amount` | Gross value of all UTXOs, including burn destinations |
+| `burned_amount` | XNA held by the network's designated burn addresses in that UTXO set |
+| `seldon_amount` | Confirmed Seldon pool balance at the same block, zero before activation |
+| `circulating_amount` | `total_amount - burned_amount + seldon_amount` |
+
+A burn destination shared by several services counts once per output.
+The scan counts native XNA, excluding asset quantities. Unspendable outputs
+such as ordinary OP_RETURN payments are already absent from the UTXO set.
+Seldon deposits also leave that set, so the node adds the pool balance back.
+The calculation includes immature coinbase outputs and coins whose owners
+may have lost their keys. It excludes pending transactions. A reorganization
+updates the figures along with the active chain.
+
+The subsidy has no cumulative ceiling. `MAX_MONEY` remains 21,000,000,000 XNA
+for individual amounts and transaction sums. Seldon v1 also applies this
+limit to the confirmed balance of the pool itself. The RPC uses 128-bit
+totals in base units and returns numbers with eight decimal places. Clients
+should parse them as exact decimals.
+
 ## Historical mainnet rewards
 
 `GetBlockSubsidy` retains its original floating-point expression
 `50000 * COIN * pow(0.95, halvings)` followed by conversion to `CAmount` for
 mainnet heights below 518400 (the first 36 intervals of 14400 blocks). Later
-intervals use fixed integer rewards. Branches with different testnet subsidy
-schedules must be reviewed separately; the mainnet height does not describe
-those schedules.
+pre-fork intervals use fixed integer rewards.
 
 The old expression still matters when replaying historical blocks during
 initial synchronization, import, or reindexing. Replacing it with a seemingly
 equivalent integer calculation or rounded table can change the reward by
 individual base units. Any such replacement needs exact comparison against
-the historical results. This maintenance change preserves the expression and
-all reward rules.
+the historical results. Positronic preserves the expression and all pre-fork
+rewards.
 
 ## Deep reorganizations
 

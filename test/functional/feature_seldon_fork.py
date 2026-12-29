@@ -23,6 +23,16 @@ class SeldonForkTest(NeuraiTestFramework):
         self.num_nodes = 2
         self.extra_args = [["-forkheight=%d" % H], ["-forkheight=%d" % H, "-addressindex", "-disablewallet"]]
 
+    def check_supply(self, node, pool):
+        stats = node.gettxoutsetinfo()
+        assert_equal(stats["bestblock"], pool["blockhash"])
+        assert_equal(stats["seldon_amount"], Decimal(pool["balance"]) / 100000000)
+        assert_equal(stats["burned_amount"], 0)
+        height = pool["height"]
+        issued = min(height, H - 1) * 50000 + max(0, height - H + 1) * 1000
+        assert_equal(stats["circulating_amount"], issued)
+        assert_equal(stats["total_amount"], issued - stats["seldon_amount"])
+
     def check_tip(self, node, height):
         status = node.getblockchaininfo()["positronic"]
         assert_equal(status["unified"], True)
@@ -40,6 +50,7 @@ class SeldonForkTest(NeuraiTestFramework):
         assert_equal(pool["outflow"], "0")
         assert_equal(pool["leaves"], int(height >= H))
         assert_equal(pool["spent"], 0)
+        self.check_supply(node, pool)
         return pool
 
     def run_test(self):
@@ -132,6 +143,7 @@ class SeldonForkTest(NeuraiTestFramework):
             assert_equal(pool["leaves"], leaves)
             assert_equal(pool["spent"], spent)
             assert_equal(pool["balance"], miner.getprivatebalance()["confirmed"], str(balance))
+            self.check_supply(indexed, pool)
 
         # One note splits into two. Join them, send an exact note to a
         # second account, then withdraw the remaining balance including fee.

@@ -5,12 +5,18 @@
 
 #ifndef NEURAI_RPC_BLOCKCHAIN_H
 #define NEURAI_RPC_BLOCKCHAIN_H
+#include <cstdint>
 #include <map>
 #include <string>
 
 class CBlock;
 class CBlockIndex;
 class UniValue;
+
+#ifdef ENABLE_SELDON
+/** Confirmed pool balance in corbies at the UTXO snapshot. Requires cs_main. */
+uint64_t GetSeldonBalance(const CBlockIndex* index);
+#endif
 
 
 // To be used by local rpc GPU mining only

@@ -21,7 +21,7 @@
 
 BOOST_FIXTURE_TEST_SUITE(main_tests, TestingSetup)
 
-    // Neurai uses a custom subsidy schedule (validation.cpp:GetBlockSubsidy):
+    // Pre-Positronic mainnet subsidy schedule (validation.cpp:GetBlockSubsidy):
     //   - heights  0.. 35 halvings: 50000 * 0.95^n  (continuous 5% micro-decay)
     //   - heights 36.. 71 halvings: flat 5000 XNA
     //   - heights 72..107 halvings: flat 4000 XNA
@@ -85,17 +85,8 @@ BOOST_FIXTURE_TEST_SUITE(main_tests, TestingSetup)
     {
         BOOST_TEST_MESSAGE("Running Subsidy Limit Test");
 
-        // NOTE: Neurai's subsidy schedule (validation.cpp:GetBlockSubsidy) emits
-        // a total of ~21.106 billion XNA, which slightly exceeds MAX_MONEY
-        // (21 billion XNA). The sampled sum below reflects the actual schedule;
-        // MoneyRange() is therefore intentionally NOT asserted on the cumulative
-        // total because it is a per-amount validity predicate, not a supply
-        // ceiling. The per-subsidy check still catches any individual block
-        // reward exceeding the expected max (50000 XNA = coinbase at height 0).
-        //
-        // If MAX_MONEY is ever raised to accommodate the real supply, re-enable
-        // the MoneyRange(nSum) assertion inside the loop.
-
+        // A per-transaction limit does not bound cumulative issuance.
+        // Even the full legacy schedule exceeds 21 billion XNA.
         const auto chainParams = LegacyMainnet();
         CAmount nSum = 0;
         for (int nHeight = 0; nHeight < 14000000; nHeight += 1000)
@@ -115,7 +106,7 @@ BOOST_FIXTURE_TEST_SUITE(main_tests, TestingSetup)
         // The reset testnet applies NIP-028 at the common activation height
         // (block 10): 30 s spacing, halved subsidy with a doubled halving
         // interval, and a 120-block reorg cap (60 minutes either way).
-        const auto chainParams = CreateChainParams(CBaseChainParams::TESTNET);
+        const auto chainParams = CreateTemporaryChainParams(CBaseChainParams::TESTNET);
         const Consensus::Params& params = chainParams->GetConsensus();
         const int H = params.nOptInFeaturesHeight;
         BOOST_REQUIRE_EQUAL(H, 10);
@@ -129,7 +120,12 @@ BOOST_FIXTURE_TEST_SUITE(main_tests, TestingSetup)
         BOOST_CHECK_EQUAL(GetBlockSubsidy(H, params) * 2, GetBlockSubsidy(H - 1, params));
         // The next micro-halving comes 28,800 blocks later (~10 days at 30 s).
         BOOST_CHECK_EQUAL(GetBlockSubsidy(H + 28800 - 1, params), GetBlockSubsidy(H, params));
-        BOOST_CHECK(GetBlockSubsidy(H + 28800, params) < GetBlockSubsidy(H, params));
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(H + 28800, params), 23750 * COIN);
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(H + 108 * 28800, params), 1000 * COIN);
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(H + 144 * 28800, params), 500 * COIN);
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(H + 180 * 28800, params), 250 * COIN);
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(H + 216 * 28800, params), 125 * COIN);
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(H + 383 * 28800, params), 0);
         BOOST_CHECK_EQUAL(chainParams->MaxReorganizationDepth(H - 1), 60);
         BOOST_CHECK_EQUAL(chainParams->MaxReorganizationDepth(H), 120);
         // Regtest waits for an explicit override. Mainnet follows Positronic.
@@ -168,63 +164,48 @@ BOOST_FIXTURE_TEST_SUITE(main_tests, TestingSetup)
         BOOST_CHECK(legacy->ReachesMaxReorganizationDepth(H - 11, H + 48));
     }
 
-    // Every block subsidy from genesis until the schedule reaches zero.
-    static CAmount TotalEmission(const Consensus::Params& params)
+    BOOST_AUTO_TEST_CASE(positronic_subsidy_phases)
     {
-        CAmount nTotal = 0;
-        for (int nHeight = 0;; nHeight++) {
-            const CAmount nSubsidy = GetBlockSubsidy(nHeight, params);
-            if (nSubsidy == 0 && nHeight > params.nSubsidyHalvingInterval) return nTotal;
-            nTotal += nSubsidy;
+        constexpr int phase = 525600;
+        constexpr int last = std::numeric_limits<int>::max();
+        const auto mainnet = LegacyMainnet();
+        const auto& params = mainnet->GetConsensus();
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(last, params), 0);
+        BOOST_REQUIRE_EQUAL(phase * params.nPowTargetSpacingPost * 2, 365 * 86400);
+
+        // Each phase starts relative to H, even within a legacy interval.
+        for (const int H : {1900800, 1900801, 1915199, 2073600, 3110400}) {
+            mainnet->UpdateUnifiedForkHeight(H);
+            BOOST_CHECK_EQUAL(GetBlockSubsidy(H - 1, params),
+                              ExpectedSubsidyByHalving((H - 1) / params.nSubsidyHalvingInterval));
+            BOOST_CHECK_EQUAL(GetBlockSubsidy(H, params), 1000 * COIN);
+            BOOST_CHECK_EQUAL(GetBlockSubsidy(H + phase - 1, params), 1000 * COIN);
+            BOOST_CHECK_EQUAL(GetBlockSubsidy(H + phase, params), 700 * COIN);
+            BOOST_CHECK_EQUAL(GetBlockSubsidy(H + 2 * phase - 1, params), 700 * COIN);
+            BOOST_CHECK_EQUAL(GetBlockSubsidy(H + 2 * phase, params), 350 * COIN);
+            BOOST_CHECK_EQUAL(GetBlockSubsidy(383 * params.nSubsidyHalvingInterval, params), 350 * COIN);
+            BOOST_CHECK_EQUAL(GetBlockSubsidy(last, params), 350 * COIN);
         }
+
+        // Do not add a phase to H in signed height arithmetic.
+        mainnet->UpdateUnifiedForkHeight(last - 1);
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(last, params), 1000 * COIN);
     }
 
-    BOOST_AUTO_TEST_CASE(nip028_mainnet_emission_across_the_fork)
+    BOOST_AUTO_TEST_CASE(positronic_regtest_issuance)
     {
-        // B-10. From the fork height H the halving interval doubles and each
-        // tranche pays, per 30 s block, half the reward of the tranche below
-        // it: 3000 -> 1000, 2000 -> 500, 1000 -> 250 and 500 -> 125 XNA. The
-        // period that contains H is not cut at H: its blocks before H come
-        // on top of the 28,800 that follow, so every block that H lies into
-        // its period adds one legacy reward of 3000 XNA. A fork height that
-        // is a multiple of 14,400 adds nothing.
-        Consensus::Params params = LegacyMainnet()->GetConsensus();
-        BOOST_REQUIRE_EQUAL(params.nBlockTimeReductionHeight, std::numeric_limits<int>::max());
-        const CAmount nLegacy = TotalEmission(params);
-        const int nInterval = params.nSubsidyHalvingInterval;
-        const int nIntervalPost = params.nSubsidyHalvingIntervalPost;
-        BOOST_REQUIRE_EQUAL(nInterval, 14400);
-        BOOST_REQUIRE_EQUAL(nIntervalPost, 28800);
-
-        for (const auto& fork : std::vector<std::pair<int, int>>{{132, 0}, {132, 1}, {132, 7200}, {132, 14399}, {143, 0}}) {
-            const int nPeriod = fork.first;
-            const int nOffset = fork.second;
-            const int H = nPeriod * nInterval + nOffset;
-            params.nBlockTimeReductionHeight = H;
-            BOOST_CHECK_EQUAL(GetBlockSubsidy(H - 1, params), 3000 * COIN);
-
-            // First post-fork height of the legacy period nHalvings.
-            auto start = [&](int nHalvings) { return H + (nHalvings - nPeriod) * nIntervalPost; };
-            BOOST_CHECK_EQUAL(GetBlockSubsidy(H, params), 1000 * COIN);
-            BOOST_CHECK_EQUAL(GetBlockSubsidy(start(144) - 1, params), 1000 * COIN);
-            BOOST_CHECK_EQUAL(GetBlockSubsidy(start(144), params), 500 * COIN);
-            BOOST_CHECK_EQUAL(GetBlockSubsidy(start(180) - 1, params), 500 * COIN);
-            BOOST_CHECK_EQUAL(GetBlockSubsidy(start(180), params), 250 * COIN);
-            BOOST_CHECK_EQUAL(GetBlockSubsidy(start(216) - 1, params), 250 * COIN);
-            BOOST_CHECK_EQUAL(GetBlockSubsidy(start(216), params), 125 * COIN);
-            BOOST_CHECK_EQUAL(GetBlockSubsidy(start(383) - 1, params), 125 * COIN);
-            BOOST_CHECK_EQUAL(GetBlockSubsidy(start(383), params), 0);
-
-            // From the start of the period that contains H, in whole periods.
-            const int n3000 = 144 - nPeriod;
-            const CAmount nLegacyRest = (CAmount)nInterval * (n3000 * 3000 + 36 * 2000 + 36 * 1000 + 167 * 500) * COIN;
-            const CAmount nPostRest = (CAmount)nIntervalPost * (n3000 * 1000 + 36 * 500 + 36 * 250 + 167 * 125) * COIN;
-            const CAmount nTotal = TotalEmission(params);
-            BOOST_TEST_MESSAGE("NIP-028 fork at " << H << " (" << nOffset << " blocks into its period): "
-                               << nTotal / COIN << " XNA, " << (nLegacy - nTotal) / COIN
-                               << " below the legacy " << nLegacy / COIN << " XNA");
-            BOOST_CHECK_EQUAL(nTotal, nLegacy - nLegacyRest + nPostRest + (CAmount)nOffset * 3000 * COIN);
+        auto regtest = CreateChainParams(CBaseChainParams::REGTEST);
+        const int H = 500;
+        regtest->UpdateUnifiedForkHeight(H);
+        const auto& params = regtest->GetConsensus();
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(H - 1, params), 50000 * COIN);
+        CAmount first_year = 0, second_year = 0;
+        for (int i = 0; i < 1051200; ++i) {
+            first_year += GetBlockSubsidy(H + i, params);
+            second_year += GetBlockSubsidy(H + 1051200 + i, params);
         }
+        BOOST_CHECK_EQUAL(first_year, 893520000 * COIN);
+        BOOST_CHECK_EQUAL(second_year, 367920000 * COIN);
     }
 
     BOOST_AUTO_TEST_CASE(testnet_genesis_nonce_reused)

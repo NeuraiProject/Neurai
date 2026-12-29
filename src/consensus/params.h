@@ -302,25 +302,17 @@ struct Params {
      *  false on mainnet, which keeps VersionBits exactly like origin/main, and
      *  on regtest, whose unit tests exercise the pre-activation paths. */
     bool nAssetsActiveFromGenesis{false};
-    /** NIP-028: activation height for the block-time reduction
-     *  (60s → 30s) and coupled subsidy halving. Block 10 of the reset
-     *  testnet, POSITRONIC_HEIGHT on mainnet, INT_MAX (disabled) on
-     *  regtest by default. At and after this height the chain consensus
-     *  rules use:
-     *    - nPowTargetSpacingPost           (= 30 on testnet)
-     *    - nPowTargetTimespanPost          (= 2016 * 30 on testnet)
-     *    - nSubsidyHalvingIntervalPost     (= 28800, doubled so the
-     *      wall-clock halving cadence ~10 days is preserved across the
-     *      spacing change)
-     *    - GetBlockSubsidy()               halved at this height; from the
-     *      3000 XNA tranche on, half the reward of the tranche below
-     *      (1000, 500, 250, 125)
-     *    - block.nVersion                  must carry VERSIONBITS_FLAG_NIP028 */
+    /** NIP-028 activates the 30 s target, version flag and subsidy change.
+     *  Mainnet follows Positronic. Regtest requires an explicit height.
+     *  Public testnet keeps its deployed reward curve from block 10. */
+    bool fLegacyTestnetSubsidy{false};
     int     nBlockTimeReductionHeight;
     bool IsBlockTimeReductionActive(int height) const { return IsHeightActive(height, nBlockTimeReductionHeight); }
     int64_t nPowTargetSpacingPost;
     int64_t nPowTargetTimespanPost;
-    int     nSubsidyHalvingIntervalPost;
+    int     nSubsidyHalvingIntervalPost; // Deployed testnet only.
+    // Half a 365-day year at the 30 s target, measured only in blocks.
+    static constexpr int SUBSIDY_PHASE_BLOCKS = 525600;
     /** NIP-030: enable OP_KECCAK256 (0xba) and OP_BLAKE2B (0xbb)
      *  hash opcodes. Both occupy previously unassigned slots
      *  (`bad-opcode` pre-NIP-030); activation is a hard-fork
@@ -418,7 +410,7 @@ inline constexpr PositronicRule POSITRONIC_RULES[] = {
     {"no_rbf", &Params::nNoRbfHeight},                            // no-RBF sequence rule
     {"qualifier_remove_exact", &Params::nQualifierRemoveExactHeight},
     {"consensus_cleanup", &Params::nConsensusCleanupHeight},      // BIP-54 port: block time, legacy sigops, 64-byte transactions
-    {"block_time_reduction", &Params::nBlockTimeReductionHeight}, // NIP-028: block-time reduction and subsidy halving
+    {"block_time_reduction", &Params::nBlockTimeReductionHeight}, // NIP-028: block-time reduction and subsidy change
 };
 } // namespace Consensus
 
