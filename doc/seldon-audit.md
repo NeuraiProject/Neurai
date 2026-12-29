@@ -2,7 +2,7 @@
 
 This branch is for disposable test funds and independent review. Mainnet has no Seldon height. Testnet parameters specify block 10. Use a fresh isolated chain with matching binaries, the public verifier fingerprint in [the build guide](../contrib/privacypool/seldon/README.md) and new accounts. Never test a changed consensus profile on a live network without a coordinated rollout.
 
-See the [Spanish review brief](seldon-eu-pilot.es.md) for what an operator and legal reviewer can establish from this evidence.
+The [Seldon pilot](seldon-eu-pilot.md) explains what each form of evidence shows and how to reconcile a private payment, change and a withdrawal.
 
 ## Which SLA1 address to check
 
