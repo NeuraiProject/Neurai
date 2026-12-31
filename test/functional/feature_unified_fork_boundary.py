@@ -11,10 +11,10 @@ would never produce are built by hand from getblocktemplate and submitted.
 - below H (B-15): the wallet refuses to pay AuthScript v1, post-quantum (v2)
   and strict ECDSA (v3) addresses, and the mempool refuses those outputs
 - block H-1 (B-02, B-03): a block H-1 that spends with OP_CAT, issues a DEPIN
-  asset or a long asset name, or sets the NIP-028 version flag is rejected
+  asset or a long asset name is rejected. Early NIP-028 signalling is valid
 - connecting H-1 (B-04): the mempool keeps what block H can hold and evicts
   what it cannot (a BIP 125 signal, new outputs with the 'rvn' asset marker)
-- templates (B-07): at H-1, H and H+1 getblocktemplate sets the version flag
+- templates (B-07): at H-1, H and H+1 getblocktemplate sets the expected version
   and the coinbase value of the next block, and its proposal is valid
 - tip H-1 (B-15): the wallet pays the new address types
 - script cache (B-13): an OP_CAT spend accepted into the mempool for block H
@@ -115,10 +115,15 @@ class UnifiedForkBoundaryTest(NeuraiTestFramework):
         assert result is not None and result.startswith(reason), result
         assert_equal(self.node.getbestblockhash(), tip)
 
-    def check_template(self, flag, subsidy):
-        """B-07: version flag and coinbase value of the next block, and a valid proposal."""
+    def check_template(self, height, subsidy):
+        """B-07: version prefix and coinbase value of the next block, and a valid proposal."""
         tmpl = self.node.getblocktemplate({"rules": ["segwit"]})
-        assert_equal(bool(tmpl["version"] & NIP028_FLAG), flag)
+        assert_equal(tmpl["height"], height)
+        if height == H:
+            assert_equal(tmpl["version"] & 0xF8000000, 0x28000000)
+            assert_equal(tmpl["vbrequired"], 0x28000000)
+        else:
+            assert_equal(bool(tmpl["version"] & NIP028_FLAG), height > H)
         fees = sum(t["fee"] for t in tmpl["transactions"])
         assert_equal(tmpl["coinbasevalue"], subsidy + fees)
         block = self.build_block()
@@ -236,7 +241,7 @@ class UnifiedForkBoundaryTest(NeuraiTestFramework):
         rvn_transfer = node.transfer(ASSET, 1, node.getnewaddress())[0]
         payment = node.sendrawtransaction(self.raw_payment([]))
         assert_equal(sorted(node.getrawmempool()), sorted([signal, rvn_transfer, payment]))
-        tmpl = self.check_template(flag=False, subsidy=self.subsidy(H - 1))
+        tmpl = self.check_template(H - 1, self.subsidy(H - 1))
 
         self.log.info("B-04: connecting H-1 evicts what block H cannot hold")
         # Connect the early signal as well as checking proposal mode. The
@@ -250,7 +255,7 @@ class UnifiedForkBoundaryTest(NeuraiTestFramework):
         for txid in (signal, rvn_transfer):
             node.abandontransaction(txid)
         self.block_h1 = block_h1.hash
-        self.check_template(flag=True, subsidy=self.subsidy(H))
+        self.check_template(H, self.subsidy(H))
 
     def test_new_addresses_at_the_fork(self):
         node = self.node
@@ -276,7 +281,7 @@ class UnifiedForkBoundaryTest(NeuraiTestFramework):
         for txid in [tx.hash for tx in fork_txs] + self.new_address_txids:
             assert txid not in mempool, txid
         # B-05: what the miner proposes after the reorg is a valid block H-1.
-        self.check_template(flag=False, subsidy=self.subsidy(H - 1))
+        self.check_template(H - 1, self.subsidy(H - 1))
         self.assert_block_rejected([self.cat_spend], "mandatory-script-verify-flag-failed")
         self.log.info("B-02: block H-1 rejects a DEPIN issuance and a long asset name")
         for tx in (self.depin_issue, self.long_issue):
@@ -297,12 +302,15 @@ class UnifiedForkBoundaryTest(NeuraiTestFramework):
 
     def test_block_h(self):
         node = self.node
+        self.log.info("B-03: only the split prefix is valid at H")
+        for version in (0x20000000, 0x30000000, 0x70000000, 0x68000000):
+            self.assert_block_rejected([], "bad-version-nip028", version=version)
         self.log.info("B-03: block H paying the legacy subsidy is rejected")
         self.assert_block_rejected([], "bad-cb-amount", coinbase_value=self.subsidy(H - 1))
         self.assert_block_rejected([], "bad-cb-amount", coinbase_value=self.subsidy(H) + 1)
 
         self.log.info("B-07: the template for block H holds every fork transaction")
-        tmpl = self.check_template(flag=True, subsidy=self.subsidy(H))
+        tmpl = self.check_template(H, self.subsidy(H))
         in_template = [t["txid"] for t in tmpl["transactions"]]
         for txid in self.fork_txids:
             assert txid in in_template, txid
@@ -314,8 +322,9 @@ class UnifiedForkBoundaryTest(NeuraiTestFramework):
         assert_equal(node.getassetdata(LONG_NAME)["amount"], 1)
 
         self.log.info("B-03: block H+1 without the version flag is rejected")
-        tmpl = self.check_template(flag=True, subsidy=self.subsidy(H + 1))
+        tmpl = self.check_template(H + 1, self.subsidy(H + 1))
         self.assert_block_rejected([], "bad-version-nip028", version=tmpl["version"] & ~NIP028_FLAG)
+        self.assert_block_rejected([], "bad-version-nip028", version=0x28000000)
         node.generate(1)
         assert_equal(node.getblockcount(), H + 1)
 

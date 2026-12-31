@@ -16,7 +16,7 @@ away and plays a node that was not upgraded.
   is accepted; the asset marker is still "rvn"
 - tip H-1 (next block is the fork): all of that flips at once, under the
   standard relay policy of every network
-- block H: carries the NIP-028 version flag and a 1,000 XNA subsidy; the
+- block H: carries the Positronic split prefix and a 1,000 XNA subsidy; the
   node without the fork rejects it, and its own pre-fork block H is
   rejected by the upgraded node (bad-version-nip028)
 - reorg below H: the fork transactions leave the mempool, the signalling
@@ -225,14 +225,14 @@ class UnifiedForkTest(NeuraiTestFramework):
 
     def test_fork_block(self):
         node0, node1 = self.nodes
-        self.log.info("Block H: version flag and 1,000 XNA subsidy")
+        self.log.info("Block H: split prefix and 1,000 XNA subsidy")
         self.isolate()
         fees = self.mempool_fees(node0)
         fork_hash = node0.generate(1)[0]
         block = node0.getblock(fork_hash)
         assert_equal(block["height"], H)
         self.check_positronic(True, True)
-        assert block["version"] & NIP028_FLAG, hex(block["version"])
+        assert_equal(block["version"] & 0xF8000000, 0x28000000)
         for txid in self.fork_txids:
             assert txid in block["tx"]
         pre_fork_hash = node0.getblockhash(H - 1)
