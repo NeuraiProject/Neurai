@@ -20,11 +20,15 @@ static const int32_t VERSIONBITS_TOP_BITS_ASSETS = 0x30000000UL;
 static const int32_t VERSIONBITS_TOP_MASK = 0xE0000000UL;
 /** Total bits available for versionbits */
 static const int32_t VERSIONBITS_NUM_BITS = 29;
-/** NIP-028: hardfork marker bit. Required to be set on every block at
- *  heights >= consensus.nBlockTimeReductionHeight on chains that have
- *  opted in (the reset testnet, from block 10). Bit 30 — currently unused in
- *  this tree. Composes with VERSIONBITS_TOP_BITS and
- *  VERSIONBITS_TOP_BITS_ASSETS via bitwise OR. */
+/** The unified fork reserves the top five bits at H only. A positive
+ *  version below 0x30000000 is obsolete to legacy nodes with active assets.
+ *  Bits 0..26 remain available to deployments. */
+static constexpr uint32_t POSITRONIC_SPLIT_MASK = 0xf8000000U;
+static constexpr uint32_t POSITRONIC_SPLIT_VERSION = 0x28000000U;
+static_assert((POSITRONIC_SPLIT_VERSION | ~POSITRONIC_SPLIT_MASK) < VERSIONBITS_TOP_BITS_ASSETS,
+              "The activation header must fail the legacy asset version floor");
+/** NIP-028: bit 30 from the standalone activation height, or from H+1
+ *  for the unified fork. Composes with the asset version via OR. */
 static const int32_t VERSIONBITS_FLAG_NIP028 = 0x40000000UL;
 
 enum ThresholdState {

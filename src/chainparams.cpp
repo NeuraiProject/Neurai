@@ -123,9 +123,19 @@ void CChainParams::UpdateUnifiedForkHeight(int nHeight)
     // A build without a height already advertises 70031. Only peers
     // carrying the scheduled upgrade may stay connected once the tip reaches H.
     if (strNetworkID != CBaseChainParams::TESTNET) {
+        consensus.fPositronicSplitBlock = nHeight != Consensus::NO_ACTIVATION_HEIGHT;
         nProtocolVersion = nHeight == Consensus::NO_ACTIVATION_HEIGHT ? UNIFIED_FORK_VERSION : POSITRONIC_VERSION;
         nForkMinPeerProtocolVersion = POSITRONIC_VERSION;
     }
+}
+
+bool CChainParams::IsForkPeerFloorActive(int height) const
+{
+    // Testnet activated NIP-028 before its separate Seldon peer boundary.
+    if (strNetworkID == CBaseChainParams::TESTNET &&
+        consensus.nSeldonHeight != Consensus::NO_ACTIVATION_HEIGHT)
+        return consensus.IsSeldonActive(height);
+    return consensus.IsBlockTimeReductionActive(height);
 }
 
 void CChainParams::TurnOffSegwit() {

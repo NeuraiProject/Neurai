@@ -266,6 +266,8 @@ public:
     bool Unban(const CSubNet &ip);
     void GetBanned(banmap_t &banmap);
     void SetBanned(const banmap_t &banmap);
+    /** Defer reconnecting to an obsolete outbound IP:port, without banning the IP. */
+    void DeferObsoletePeer(const CNode& peer);
 
     // This allows temporarily exceeding nMaxOutbound, with the goal of finding
     // a peer that is better than all our current peers.
@@ -354,6 +356,7 @@ private:
     bool AttemptToEvictConnection();
     CNode* ConnectNode(CAddress addrConnect, const char *pszDest, bool fCountFailure);
     bool IsWhitelistedRange(const CNetAddr &addr);
+    bool IsObsoletePeerDeferred(const CService& addr);
 
     void DeleteNode(CNode* pnode);
 
@@ -400,6 +403,8 @@ private:
     std::atomic<bool> fNetworkActive;
     banmap_t setBanned;
     CCriticalSection cs_setBanned;
+    CCriticalSection cs_obsolete_peers;
+    limitedmap<CService, int64_t> m_obsolete_peers GUARDED_BY(cs_obsolete_peers){1024};
     bool setBannedIsDirty;
     bool fAddressesInitialized;
     CAddrMan addrman;

@@ -23,6 +23,29 @@ not change external mining RPC protocols, block validity rules, or difficulty.
 Regtest uses `generate`/`generatetoaddress` instead of the `setgenerate` RPC.
 See [Mining clocks](mining-time.md) for pool clock configuration.
 
+## Positronic activation header
+
+The local 0.9.1 proposal changes one header at the unified fork. Mainnet
+has no scheduled height. Regtest with `-forkheight=H` exercises the rule.
+
+| Candidate height | Version rule |
+| --- | --- |
+| Below H | Historical rules, including permission to signal bit 30 early |
+| H | `(nVersion & 0xf8000000) == 0x28000000` |
+| H+1 onward | Existing asset version rule and mandatory NIP-028 bit `0x40000000` |
+
+At H a pool must preserve the top five bits returned by `getblocktemplate`.
+The required set bits are reported in `vbrequired`. Leave bits 31, 30 and 28
+clear even when rolling versions. Bits 0 through 26 remain available for
+deployment signalling. Standalone `-blocktimereductionheight` and the public
+testnet continue to require bit 30 at their own activation height.
+
+The split header is below the legacy asset version floor of `0x30000000`.
+An old node checking it with assets already active rejects it. A node
+syncing headers before its local asset deployment has activated may lack
+that check. Old mining nodes can continue their own branch. The P2P
+protocol version controls connections independently of block validity.
+
 ## Positronic rewards
 
 Mining continues to use proof of work. Let H be the first block enforcing

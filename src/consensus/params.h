@@ -308,6 +308,13 @@ struct Params {
     bool fLegacyTestnetSubsidy{false};
     int     nBlockTimeReductionHeight;
     bool IsBlockTimeReductionActive(int height) const { return IsHeightActive(height, nBlockTimeReductionHeight); }
+    /** Only the unified upgrade uses a distinct header at H. The deployed
+     *  testnet and standalone NIP-028 keep their original version rules. */
+    bool fPositronicSplitBlock{false};
+    bool IsPositronicSplitBlock(int height) const
+    {
+        return fPositronicSplitBlock && height == nBlockTimeReductionHeight && IsBlockTimeReductionActive(height);
+    }
     int64_t nPowTargetSpacingPost;
     int64_t nPowTargetTimespanPost;
     int     nSubsidyHalvingIntervalPost; // Deployed testnet only.

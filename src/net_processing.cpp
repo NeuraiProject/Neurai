@@ -1046,6 +1046,24 @@ static std::shared_ptr<const CBlockHeaderAndShortTxIDs> most_recent_compact_bloc
 static uint256 most_recent_block_hash;
 static bool fWitnessesPresentInMostRecentCompactBlock;
 
+static bool CanRelayBlockToPeer(const CNode& peer, int height)
+{
+    const auto& chain = GetParams();
+    return peer.nVersion >= chain.ForkMinPeerProtocolVersion() || !chain.IsForkPeerFloorActive(height);
+}
+
+static bool DisconnectObsoletePeer(CNode* peer, CConnman* connman)
+{
+    const int version = peer->nVersion;
+    if (!version || version >= GetParams().ForkMinPeerProtocolVersion() || !IsForkPeerFloorActive())
+        return false;
+    LogPrintf("peer=%d using obsolete version %i; disconnecting post-activation below the active fork version\n",
+              peer->GetId(), version);
+    connman->DeferObsoletePeer(*peer);
+    peer->fDisconnect = true;
+    return true;
+}
+
 void PeerLogicValidation::NewPoWValidBlock(const CBlockIndex *pindex, const std::shared_ptr<const CBlock>& pblock) {
     std::shared_ptr<const CBlockHeaderAndShortTxIDs> pcmpctblock = std::make_shared<const CBlockHeaderAndShortTxIDs> (*pblock, true);
     const CNetMsgMaker msgMaker(PROTOCOL_VERSION);
@@ -1070,7 +1088,10 @@ void PeerLogicValidation::NewPoWValidBlock(const CBlockIndex *pindex, const std:
 
     connman->ForEachNode([this, &pcmpctblock, pindex, &msgMaker, fWitnessEnabled, &hashBlock](CNode* pnode) {
         // TODO: Avoid the repeated-serialization here
-        if (pnode->nVersion < INVALID_CB_NO_BAN_VERSION || pnode->fDisconnect)
+        // Fast compact announcements precede tip activation. Check the
+        // candidate height here, but only disconnect once the tip reaches H.
+        if (pnode->nVersion < INVALID_CB_NO_BAN_VERSION || pnode->fDisconnect ||
+            !CanRelayBlockToPeer(*pnode, pindex->nHeight))
             return;
         ProcessBlockAvailability(pnode->GetId());
         CNodeState &state = *State(pnode->GetId());
@@ -1085,6 +1106,14 @@ void PeerLogicValidation::NewPoWValidBlock(const CBlockIndex *pindex, const std:
             state.pindexBestHeaderSent = pindex;
         }
     });
+}
+
+void PeerLogicValidation::BlockDisconnected(const std::shared_ptr<const CBlock>&)
+{
+    // Invalidation without a replacement branch does not emit UpdatedBlockTip.
+    // Restore pre-fork dialling as soon as the active tip recedes below H.
+    LOCK(cs_main);
+    connman->SetBestHeight(chainActive.Height());
 }
 
 void PeerLogicValidation::UpdatedBlockTip(const CBlockIndex *pindexNew, const CBlockIndex *pindexFork, bool fInitialDownload) {
@@ -1106,6 +1135,7 @@ void PeerLogicValidation::UpdatedBlockTip(const CBlockIndex *pindexNew, const CB
         }
         // Relay inventory, but don't relay old inventory during initial block download.
         connman->ForEachNode([nNewHeight, &vHashes](CNode* pnode) {
+            if (!CanRelayBlockToPeer(*pnode, nNewHeight)) return;
             if (nNewHeight > (pnode->nStartingHeight != -1 ? pnode->nStartingHeight - 2000 : 0)) {
                 for (const uint256& hash : reverse_iterate(vHashes)) {
                     pnode->PushBlockHash(hash);
@@ -1268,6 +1298,7 @@ void static ProcessGetData(CNode* pfrom, const Consensus::Params& consensusParam
                 }
                 if (mi != mapBlockIndex.end())
                 {
+                    if (!CanRelayBlockToPeer(*pfrom, mi->second->nHeight)) continue;
                     if (mi->second->nChainTx && !mi->second->IsValid(BLOCK_VALID_SCRIPTS) &&
                             mi->second->IsValid(BLOCK_VALID_TREE)) {
                         // If we have the block and all of its parents, but have not yet validated it,
@@ -2298,10 +2329,11 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
         }
 
         // Public testnet schedules Seldon later than its block-time change.
-        if (IsForkPeerFloorActive() && nVersion < chainparams.ForkMinPeerProtocolVersion()) {
+        if (nVersion < chainparams.ForkMinPeerProtocolVersion() && IsForkPeerFloorActive()) {
             LogPrintf("peer=%d using obsolete version %i; disconnecting at handshake below the active fork version\n", pfrom->GetId(), nVersion);
             connman->PushMessage(pfrom, CNetMsgMaker(INIT_PROTO_VERSION).Make(NetMsgType::REJECT, strCommand, REJECT_OBSOLETE,
                                                                               strprintf("Version must be %d or greater", chainparams.ForkMinPeerProtocolVersion())));
+            connman->DeferObsoletePeer(*pfrom);
             pfrom->fDisconnect = true;
             return false;
         }
@@ -2731,6 +2763,7 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
         LogPrint(BCLog::NET, "getblocks %d to %s limit %d from peer=%d\n", (pindex ? pindex->nHeight : -1), hashStop.IsNull() ? "end" : hashStop.ToString(), nLimit, pfrom->GetId());
         for (; pindex; pindex = chainActive.Next(pindex))
         {
+            if (!CanRelayBlockToPeer(*pfrom, pindex->nHeight)) break;
             if (pindex->GetBlockHash() == hashStop)
             {
                 LogPrint(BCLog::NET, "  getblocks stopping at %d %s\n", pindex->nHeight, pindex->GetBlockHash().ToString());
@@ -2856,6 +2889,7 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
         LogPrint(BCLog::NET, "getheaders %d to %s from peer=%d\n", (pindex ? pindex->nHeight : -1), hashStop.IsNull() ? "end" : hashStop.ToString(), pfrom->GetId());
         for (; pindex; pindex = chainActive.Next(pindex))
         {
+            if (!CanRelayBlockToPeer(*pfrom, pindex->nHeight)) break;
             vHeaders.push_back(pindex->GetBlockHeader());
             if (--nLimit <= 0 || pindex->GetBlockHash() == hashStop)
                 break;
@@ -3542,6 +3576,8 @@ static bool SendRejectsAndCheckIfBanned(CNode* pnode, CConnman* connman)
 
 bool PeerLogicValidation::ProcessMessages(CNode* pfrom, std::atomic<bool>& interruptMsgProc)
 {
+    if (pfrom->fDisconnect || DisconnectObsoletePeer(pfrom, connman))
+        return false;
     const CChainParams& chainparams = GetParams();
     //
     // Message format
@@ -3815,14 +3851,8 @@ bool PeerLogicValidation::SendMessages(CNode* pto, std::atomic<bool>& interruptM
             return true;
 
         // Apply the same tip-dependent floor to already connected peers.
-        if (IsForkPeerFloorActive() &&
-            pto->nVersion != 0 &&
-            pto->nVersion < GetParams().ForkMinPeerProtocolVersion()) {
-            LogPrintf("peer=%d using obsolete version %i; disconnecting post-activation below the active fork version\n",
-                      pto->GetId(), pto->nVersion.load());
-            pto->fDisconnect = true;
+        if (DisconnectObsoletePeer(pto, connman))
             return true;
-        }
 
         // If we get here, the outgoing message serialization version is set and can't change.
         const CNetMsgMaker msgMaker(pto->GetSendVersion());

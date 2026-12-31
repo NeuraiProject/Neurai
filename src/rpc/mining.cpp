@@ -686,9 +686,13 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
 
     UniValue aRules(UniValue::VARR);
     UniValue vbavailable(UniValue::VOBJ);
+    const bool split = consensusParams.IsPositronicSplitBlock(pindexPrev->nHeight + 1);
     for (int j = 0; j < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; ++j) {
         Consensus::DeploymentPos pos = Consensus::DeploymentPos(j);
         ThresholdState state = VersionBitsState(pindexPrev, consensusParams, pos, versionbitscache);
+        // A deployment may not override the reserved prefix in the activation template.
+        if (split && state != THRESHOLD_ACTIVE && (VersionBitsMask(consensusParams, pos) & POSITRONIC_SPLIT_MASK))
+            continue;
         switch (state) {
             case THRESHOLD_DEFINED:
             case THRESHOLD_FAILED:
@@ -729,7 +733,7 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
     result.push_back(Pair("version", pblock->nVersion));
     result.push_back(Pair("rules", aRules));
     result.push_back(Pair("vbavailable", vbavailable));
-    result.push_back(Pair("vbrequired", int(0)));
+    result.push_back(Pair("vbrequired", split ? int(POSITRONIC_SPLIT_VERSION) : 0));
 
     if (nMaxVersionPreVB >= 2) {
         // If VB is supported by the client, nMaxVersionPreVB is -1, so we won't get here

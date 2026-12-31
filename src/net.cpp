@@ -374,6 +374,29 @@ static CAddress GetBindAddress(SOCKET sock)
     return addr_bind;
 }
 
+void CConnman::DeferObsoletePeer(const CNode& peer)
+{
+    // An inbound source port is ephemeral. Never penalize a listening
+    // address claimed in a VERSION message, or other nodes behind a NAT.
+    if (peer.fInbound || !peer.addr.IsValid()) return;
+    constexpr int64_t RETRY_SECONDS = 10 * 60;
+    LOCK(cs_obsolete_peers);
+    m_obsolete_peers.erase(peer.addr);
+    m_obsolete_peers.insert({peer.addr, GetTime() + RETRY_SECONDS});
+    LogPrint(BCLog::NET, "Deferring outbound retries for obsolete peer=%d for %d seconds\n",
+             peer.GetId(), RETRY_SECONDS);
+}
+
+bool CConnman::IsObsoletePeerDeferred(const CService& addr)
+{
+    LOCK(cs_obsolete_peers);
+    const auto it = m_obsolete_peers.find(addr);
+    if (it == m_obsolete_peers.end()) return false;
+    if (it->second > GetTime()) return true;
+    m_obsolete_peers.erase(addr);
+    return false;
+}
+
 CNode* CConnman::ConnectNode(CAddress addrConnect, const char *pszDest, bool fCountFailure)
 {
     if (pszDest == nullptr) {
@@ -424,6 +447,11 @@ CNode* CConnman::ConnectNode(CAddress addrConnect, const char *pszDest, bool fCo
     SOCKET hSocket;
     proxyType proxy;
     if (addrConnect.IsValid()) {
+        // Also cover resolved -connect, -addnode and RPC destinations.
+        if (IsObsoletePeerDeferred(addrConnect)) {
+            LogPrint(BCLog::NET, "Skipping outbound retry to obsolete fork peer %s\n", addrConnect.ToString());
+            return nullptr;
+        }
         bool proxyConnectionFailed = false;
 
         if (GetProxy(addrConnect.GetNetwork(), proxy))
@@ -1864,7 +1892,7 @@ void CConnman::ThreadOpenConnections()
             if (nTries > 100)
                 break;
 
-            if (IsLimited(addr))
+            if (IsLimited(addr) || IsObsoletePeerDeferred(addr))
             {
                 continue;
             }
@@ -2260,6 +2288,7 @@ CConnman::CConnman(uint64_t nSeed0In, uint64_t nSeed1In) : nSeed0(nSeed0In), nSe
     setBannedIsDirty = false;
     fAddressesInitialized = false;
     nLastNodeId = 0;
+    nBestHeight = 0;
     nSendBufferMaxSize = 0;
     nReceiveFloodSize = 0;
     semOutbound = nullptr;
@@ -2750,7 +2779,11 @@ ServiceFlags CConnman::GetLocalServices() const
 
 void CConnman::SetBestHeight(int height)
 {
-    nBestHeight.store(height, std::memory_order_release);
+    const int previous = nBestHeight.exchange(height, std::memory_order_acq_rel);
+    if (height < previous && !GetParams().IsForkPeerFloorActive(height)) {
+        LOCK(cs_obsolete_peers);
+        m_obsolete_peers = limitedmap<CService, int64_t>(m_obsolete_peers.max_size());
+    }
 }
 
 int CConnman::GetBestHeight() const

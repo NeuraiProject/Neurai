@@ -202,6 +202,7 @@ public:
     /** From the NIP-028 height on the tip, peers announcing a lower protocol
      *  version are refused at handshake and dropped from the connected set. */
     int ForkMinPeerProtocolVersion() const { return nForkMinPeerProtocolVersion; }
+    bool IsForkPeerFloorActive(int height) const;
     int MinReorganizationAge() const { return nMinReorganizationAge; }
 
     int GetAssetActivationHeight() const { return nAssetActivationHeight; }

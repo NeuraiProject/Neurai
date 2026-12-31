@@ -346,7 +346,7 @@ height revalidates the mempool.
 | [Qualifier and subqualifier rules](#qualifiers-at-the-positronic-upgrade) | — | not scheduled | 10 | 0, `-qualifierremoveexactheight` |
 | No-RBF sequence rule: every non-coinbase input uses sequence `0xffffffff`, `0xfffffffe` or, in a version 2 or 3 transaction, a BIP 68 relative lock; a value that only signals BIP 125 replaceability makes the transaction invalid (`bad-txns-rbf-sequence`). See [No-RBF sequence rule](#no-rbf-sequence-rule) | — | not scheduled | 10 | 0, `-rbfbanheight` |
 | Consensus cleanup covering block times, legacy signature operations and 64-byte transactions | BIP-54 adaptation | not scheduled | 100,000 | 0, `-consensuscleanupheight` |
-| Block time 60 s → 30 s, [network-specific subsidy schedule](mining-behavior.md#positronic-rewards), 120-block reorganization limit, block version bit `0x40000000` required from the activation height and permitted below it | NIP-028 | not scheduled | 10 | not scheduled, `-blocktimereductionheight` |
+| Block time 60 s → 30 s, [network-specific subsidy schedule](mining-behavior.md#positronic-rewards), 120-block reorganization limit, [activation header](mining-behavior.md#positronic-activation-header) at unified H, version bit `0x40000000` from H+1 (from H for standalone NIP-028) | NIP-028 | not scheduled | 10 | not scheduled, `-blocktimereductionheight` |
 
 <!-- TODO: confirm the NIP numbers. No NIP is given in doc/ for AuthScript,
 the strict families, the first opcode set, the strict OP_XNA_ASSET rule, the
@@ -574,11 +574,20 @@ P2P and network
   Regtest with `-forkheight=H` rehearses this transition. Testnet nodes
   announce 70032. They require at least 70031 from the first handshake and
   70032 once their tip reaches block 10.
-- **Peers on the other side of the fork.** A peer that sends a header refused
-  for the NIP-028 version flag (missing from the fork height, or set before
-  it) is disconnected without a ban: its chain is not ours. A node still below
-  the fork height, for instance during initial sync, used to keep such a peer
-  until the headers download timed out.
+- **The first block of the unified fork** uses a one-block version prefix
+  of `0x28000000` under mask `0xf8000000`. Legacy 1.0.7 nodes with assets
+  active reject that header even at their expected difficulty. Previously,
+  a coinbase-only block signalling `0x70000000` could satisfy both sets of
+  rules. Standalone NIP-028 and public testnet retain their existing rules.
+- **Peer retries.** Compact announcements use the block height, so the first
+  fork block is withheld from obsolete peers even before the tip changes.
+  At the active peer boundary, a connection below the minimum protocol is
+  closed. The node waits 600 seconds before dialing that outbound IP and
+  port again, including explicit RPC attempts. The in-memory wait ends on
+  rollback below the boundary or restart. Incoming connections can negotiate
+  an upgraded version immediately. This leaves `listbanned` unchanged.
+  During initial download a header rejected for the fork version still
+  disconnects its sender without an IP ban.
 - **Faster initial header sync.** Mainnet ships 866 independently verified
   header anchors, one every 2,000 blocks through height 1,732,000; KAWPOW
   proof of work is not recomputed for anchored headers. Remaining KAWPOW

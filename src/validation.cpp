@@ -3316,11 +3316,6 @@ int32_t ComputeBlockVersion(const CBlockIndex* pindexPrev, const Consensus::Para
     if (AreAssetsDeployed())
         nVersion = VERSIONBITS_TOP_BITS_ASSETS;
 
-    // NIP-028: signal the block-time-reduction flag at every height at or
-    // past activation. Composes with VERSIONBITS_TOP_BITS_ASSETS via OR.
-    // On chains that did not opt in (mainnet, regtest by default)
-    // nBlockTimeReductionHeight is INT_MAX, so this branch never runs and
-    // ComputeBlockVersion returns the legacy value.
     const int nNextHeight = pindexPrev ? pindexPrev->nHeight + 1 : 0;
     if (IsBlockTimeReductionActive(nNextHeight, params))
         nVersion |= VERSIONBITS_FLAG_NIP028;
@@ -3331,6 +3326,10 @@ int32_t ComputeBlockVersion(const CBlockIndex* pindexPrev, const Consensus::Para
             nVersion |= VersionBitsMask(params, (Consensus::DeploymentPos)i);
         }
     }
+
+    // Apply the one-block prefix last, including when testdummy uses bit 28.
+    if (params.IsPositronicSplitBlock(nNextHeight))
+        nVersion = (nVersion & ~POSITRONIC_SPLIT_MASK) | POSITRONIC_SPLIT_VERSION;
 
     return nVersion;
 }
@@ -5865,22 +5864,17 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, CValidationSta
     const int nHeight = pindexPrev->nHeight + 1;
     const Consensus::Params& consensusParams = params.GetConsensus();
 
-    // NIP-028: at heights >= activation, the NIP-028 hardfork flag must
-    // be set in block.nVersion. Placed at the top of this function so it
-    // fires before the bad-diffbits check below and is the primary reject
-    // reason for legacy-mined blocks at every height >= activation,
-    // regardless of whether DGW has also diverged at that height. This
-    // prioritization is intentional: it makes the hardfork-marker
-    // rejection the canonical, single reject reason an unupgraded miner
-    // sees in upgraded-node logs. Mainnet inert
-    // (nBlockTimeReductionHeight = INT_MAX -> predicate false).
-    if (IsBlockTimeReductionActive(nHeight, consensusParams) &&
-        (block.nVersion & VERSIONBITS_FLAG_NIP028) == 0) {
-        return state.Invalid(false, REJECT_OBSOLETE,
-                             strprintf("bad-version-nip028(0x%08x)", block.nVersion),
-                             strprintf("rejected nVersion=0x%08x block: NIP-028 flag (0x%08x) "
-                                       "required at height %d",
-                                       block.nVersion, VERSIONBITS_FLAG_NIP028, nHeight));
+    // Derive the marker from the candidate's parent, including during IBD
+    // and reorgs. Only H may replace the asset version and the NIP-028 flag.
+    const bool split = consensusParams.IsPositronicSplitBlock(nHeight);
+    if (IsBlockTimeReductionActive(nHeight, consensusParams)) {
+        const uint32_t mask = split ? POSITRONIC_SPLIT_MASK : VERSIONBITS_FLAG_NIP028;
+        const uint32_t required = split ? POSITRONIC_SPLIT_VERSION : VERSIONBITS_FLAG_NIP028;
+        if ((block.nVersion & mask) != required)
+            return state.Invalid(false, REJECT_OBSOLETE,
+                                 strprintf("bad-version-nip028(0x%08x)", block.nVersion),
+                                 strprintf("expected nVersion & 0x%08x == 0x%08x at height %d",
+                                           mask, required, nHeight));
     }
     //If this is a reorg, check that it is not too deep
     // -maxreorg counts blocks; the default cap counts time across NIP-028.
@@ -5973,7 +5967,7 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, CValidationSta
     const bool fBeforeAssetActivation =
         params.GetConsensus().nAssetRip5ActivationByHeightEnabled && params.GetAssetActivationHeight() > 0 &&
         nHeight <= params.GetAssetActivationHeight();
-    if (AreAssetsDeployed() && !fBeforeAssetActivation && block.nVersion < VERSIONBITS_TOP_BITS_ASSETS)
+    if (!split && AreAssetsDeployed() && !fBeforeAssetActivation && block.nVersion < VERSIONBITS_TOP_BITS_ASSETS)
         return state.Invalid(false, REJECT_OBSOLETE, strprintf("bad-version(0x%08x)", block.nVersion), strprintf("rejected nVersion=0x%08x block", block.nVersion));
 
     return true;
@@ -8298,16 +8292,7 @@ bool IsBlockTimeReductionActive(int nHeight, const Consensus::Params& params)
 bool IsForkPeerFloorActive()
 {
     LOCK(cs_main);
-    const CBlockIndex* tip = chainActive.Tip();
-    if (!tip) return false;
-    const auto& chain = GetParams();
-    const auto& consensus = chain.GetConsensus();
-    // Public testnet already enforces NIP-028. Keep old peers until the
-    // separate Seldon boundary, including after a rollback below it.
-    if (chain.NetworkIDString() == CBaseChainParams::TESTNET &&
-        consensus.nSeldonHeight != Consensus::NO_ACTIVATION_HEIGHT)
-        return consensus.IsSeldonActive(tip->nHeight);
-    return IsBlockTimeReductionActive(tip->nHeight, consensus);
+    return chainActive.Tip() && GetParams().IsForkPeerFloorActive(chainActive.Height());
 }
 
 int64_t GetEffectivePowTargetSpacing(int nHeight, const Consensus::Params& params)
