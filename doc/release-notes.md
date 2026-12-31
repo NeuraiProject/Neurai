@@ -1,7 +1,7 @@
-# Neurai 0.9.1-Positronic-Beta
+# Neurai 0.9.1-Positronic
 
 This preview is for testing. Use a separate data directory and test funds.
-Keep your production wallet and backups separate. The beta uses its own
+Keep your production wallet and backups separate. This build uses its own
 version series and does not schedule a mainnet activation.
 
 Changes since 0.9.0-Positronic-Beta:

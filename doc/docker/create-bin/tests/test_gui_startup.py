@@ -63,7 +63,8 @@ class GuiStartupTests(unittest.TestCase):
     def test_external_queries_use_proxy(self):
         gui = str(Path(os.environ["NEURAI_GUI_BINARY"]).resolve())
         cli = str(Path(os.environ["NEURAI_CLI_BINARY"]).resolve())
-        beta = "Positronic-Beta" in subprocess.check_output([cli, "-version"], text=True, timeout=10)
+        version = subprocess.check_output([cli, "-version"], text=True, timeout=10)
+        preview = "0.9.1-Positronic" in version or "Positronic-Beta" in version
         with socketserver.ThreadingTCPServer(("127.0.0.1", 0), RecordingProxy) as proxy:
             threading.Thread(target=proxy.serve_forever, daemon=True).start()
             try:
@@ -93,7 +94,7 @@ class GuiStartupTests(unittest.TestCase):
                             time.sleep(2)
                             self.assertIsNone(process.poll())
                             expected = [] if flags else ["api.coingecko.com"]
-                            if not flags and not beta:
+                            if not flags and not preview:
                                 expected.append("api.github.com")
                             self.assertCountEqual(proxy.names, expected)
                         finally:
