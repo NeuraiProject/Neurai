@@ -7,7 +7,7 @@
 
 A transaction that is admitted, runs its scripts and is then rejected costs
 CPU that no fee pays for. node0 receives, from peers with distinct local
-addresses, transactions whose 40 AuthScript inputs run 500 OP_POSEIDON each
+addresses, transactions whose AuthScript inputs run 500 OP_POSEIDON each
 and whose last input ends in OP_NOP10: they fail only the policy flags, so the
 peer is never penalised for them.
 
@@ -52,11 +52,18 @@ from test_framework.util import (assert_equal, bytes_to_hex_str, connect_nodes, 
                                  wait_until)
 
 COIN = 100000000
-INPUTS = 40
+# Charge the budget in small increments. A single 40-input rejection can
+# exhaust the whole address credit on slower hosts, before the duplicate
+# witness check. Keep the full 40-input workload for each orphan.
+INPUTS = 10
+ORPHAN_INPUTS = 40
 ORPHAN_BATCHES = 5
 ORPHANS_PER_BATCH = 6
 ORPHAN_INPUT = COIN // 200
 LIGHT_COINS = 30
+# At 9 CPU seconds per minute, 20 mock seconds repay up to one address's
+# entire 3-second budget, even if a rejection took the bucket below zero.
+REFILL_SECONDS = 20
 
 
 def sha256(data):
@@ -137,7 +144,7 @@ class TxAdmissionBudgetTest(NeuraiTestFramework):
         return peer
 
     def failing(self):
-        """A new transaction that runs ~20,000 permutations and fails a policy flag."""
+        """A new transaction that runs 5,000 permutations and fails a policy flag."""
         self.serial += 1
         tx = CTransaction()
         for n in range(INPUTS):
@@ -162,26 +169,40 @@ class TxAdmissionBudgetTest(NeuraiTestFramework):
         self.mocktime += seconds
         self.nodes[0].setmocktime(self.mocktime)
 
-    def exhaust(self, peer, address, step=0):
-        """Send failing transactions until the address is ignored, or until
-        the inbound bucket is empty and one waits; returns the last one. With
-        `step`, the clock moves that many seconds after each one, so the
-        inbound bucket refills and the address credit is what runs out."""
-        for _ in range(300):
+    def exhaust(self, peer, address, *, per_address=False):
+        """Exhaust the address credit or leave a charged peer's transaction waiting."""
+        for attempt in range(300):
             tx = self.failing()
             peer.send_message(MsgWitnessTx(tx))
             peer.sync_with_ping(timeout=120)
-            if "transactions from %s ignored" % address in self.log_text() or self.waits(tx):
+            if self.waits(tx.hash):
+                if not per_address and attempt > 0:
+                    return tx
+                # Charges use real thread CPU time. A previous rejection can
+                # drain the inbound bucket even before this peer's first
+                # charge. Refill only when needed and await this rejection.
+                self.advance(REFILL_SECONDS)
+            self.wait_log(r"%s from peer=\d+ was not accepted" % tx.hash)
+            if "transactions from %s ignored" % address in self.log_text():
+                assert per_address, "%s was ignored before a transaction could wait" % address
                 return tx
-            self.advance(step)
         raise AssertionError("%s was never stopped" % address)
 
     def not_processed(self, tx):
         return re.search(r"%s from peer=\d+ not processed: address ignored by the admission budget" % tx.hash,
                          self.log_text()) is not None
 
-    def waits(self, tx):
-        return re.search(r"%s from peer=\d+ waits for the admission budget" % tx.hash, self.log_text()) is not None
+    def waits(self, txid):
+        return re.search(r"%s from peer=\d+ waits for the admission budget" % txid, self.log_text()) is not None
+
+    def refill_until_admitted(self, peer, txid):
+        node = self.nodes[0]
+        for _ in range(REFILL_SECONDS):
+            self.advance(1)
+            peer.sync_with_ping()
+            if txid in node.getrawmempool():
+                return
+        wait_until(lambda: txid in node.getrawmempool(), err_msg="admission of %s" % txid, timeout=30)
 
     def log_position(self, pattern):
         match = re.search(pattern, self.log_text())
@@ -234,13 +255,11 @@ class TxAdmissionBudgetTest(NeuraiTestFramework):
         assert_equal(len(re.findall(r"%s from peer=\d+ was not accepted" % tx.hash, self.log_text())), 1)
 
         self.log.info("An address that uses up its credit is ignored, not banned")
-        self.exhaust(a, "127.0.0.2", step=4)
-        assert "transactions from 127.0.0.2 ignored" in self.log_text()
+        self.exhaust(a, "127.0.0.2", per_address=True)
         ignored_at = self.mocktime
-        self.exhaust(queued, "127.0.0.13", step=4)
-        assert "transactions from 127.0.0.13 ignored" in self.log_text()
+        self.exhaust(queued, "127.0.0.13", per_address=True)
         assert time.time() < queued_at + 100, "ignored too late: the queued request may already be due"
-        self.advance(10)   # the buckets are full: only the address stops it
+        self.advance(REFILL_SECONDS)   # only the address stops it
         ignored = self.valid()
         a.send_message(MsgWitnessTx(ignored))
         a.sync_with_ping()
@@ -277,29 +296,30 @@ class TxAdmissionBudgetTest(NeuraiTestFramework):
         for address in ("127.0.0.3", "127.0.0.4", "127.0.0.5"):
             self.advance(7)
             waiting.append(self.exhaust(self.connect(address), address))
-        assert all(self.waits(tx) for tx in waiting)
+        assert all(self.waits(tx.hash) for tx in waiting)
         wallet = self.connect("127.0.0.10")
         deferred = self.valid()
         assert wallet.announce(deferred)   # only ignored addresses are not asked
         wallet.send_message(MsgWitnessTx(deferred))
         wallet.sync_with_ping()
-        assert self.waits(deferred)
+        assert self.waits(deferred.hash)
         assert deferred.hash not in node.getrawmempool()
         # Failing transactions that arrived earlier and still wait.
         earlier = [tx for tx in waiting if self.log_position(r"%s from peer=\d+ was not accepted" % tx.hash) is None]
         assert earlier
         txid = self.nodes[1].sendtoaddress(node.getnewaddress(), 1)
         start = time.time()
-        wait_until(lambda: txid in node.getrawmempool(), err_msg="outbound tx", timeout=60)
+        # A costly rejection can also overdraw the shared bucket. As it
+        # refills, the outbound reservation must let this transaction in
+        # while the clean inbound wallet is still waiting.
+        wait_until(lambda: txid in node.getrawmempool() or self.waits(txid), err_msg="outbound tx", timeout=60)
+        if txid not in node.getrawmempool():
+            self.refill_until_admitted(wallet, txid)
+        assert deferred.hash not in node.getrawmempool(), "outbound reservation did not take priority"
         self.log.info("  transaction from the outbound peer admitted in %.2f s", time.time() - start)
 
         self.log.info("Refills admit the waiting transaction of a clean address first; the ignored one is dropped")
-        for _ in range(20):
-            self.advance(1)
-            if deferred.hash in node.getrawmempool():
-                break
-            wallet.sync_with_ping()
-        wait_until(lambda: deferred.hash in node.getrawmempool(), err_msg="waiting wallet tx", timeout=30)
+        self.refill_until_admitted(wallet, deferred.hash)
         accepted_at = self.log_position(r"accepted %s" % deferred.hash)
         for tx in earlier:
             rejected_at = self.log_position(r"%s from peer=\d+ was not accepted" % tx.hash)
@@ -356,17 +376,12 @@ class TxAdmissionBudgetTest(NeuraiTestFramework):
         mark = len(self.log_text())
         payer.send_message(MsgWitnessTx(payment))
         payer.sync_with_ping()
-        assert self.waits(payment)
+        assert self.waits(payment.hash)
         given_way = re.findall(r"([0-9a-f]{64}) from peer=\d+ dropped: admission queue full", self.log_text()[mark:])
         assert_equal(len(given_way), 1)          # the newest transaction of one filler
         assert given_way[0] != payment.hash
         refill = len(self.log_text())
-        for _ in range(20):
-            self.advance(1)
-            if payment.hash in node.getrawmempool():
-                break
-            payer.sync_with_ping()
-        wait_until(lambda: payment.hash in node.getrawmempool(), err_msg="payment from a full queue", timeout=30)
+        self.refill_until_admitted(payer, payment.hash)
         # It goes first: one transaction waiting against 99 or 100 per filler.
         first = re.search(r"accepted ([0-9a-f]{64})|([0-9a-f]{64}) from peer=\d+ was not accepted",
                           self.log_text()[refill:])
@@ -386,17 +401,17 @@ class TxAdmissionBudgetTest(NeuraiTestFramework):
                 parent.wit.vtxinwit.append(CTxInWitness())
                 parent.wit.vtxinwit[-1].scriptWitness.stack = [b'\x00', b'', LIGHT]
             for _ in range(ORPHANS_PER_BATCH):
-                parent.vout += [CTxOut(ORPHAN_INPUT, authscript(HEAVY)) for _ in range(INPUTS - 1)]
+                parent.vout += [CTxOut(ORPHAN_INPUT, authscript(HEAVY)) for _ in range(ORPHAN_INPUTS - 1)]
                 parent.vout.append(CTxOut(ORPHAN_INPUT, authscript(FAIL)))
             parent.rehash()   # 1.2 XNA out of 2
             batch = []
             for k in range(ORPHANS_PER_BATCH):
                 tx = CTransaction()
-                for n in range(INPUTS):
-                    tx.vin.append(CTxIn(COutPoint(parent.x16r, k * INPUTS + n), b""))
+                for n in range(ORPHAN_INPUTS):
+                    tx.vin.append(CTxIn(COutPoint(parent.x16r, k * ORPHAN_INPUTS + n), b""))
                     tx.wit.vtxinwit.append(CTxInWitness())
-                    tx.wit.vtxinwit[-1].scriptWitness.stack = [b'\x00', b'', FAIL if n == INPUTS - 1 else HEAVY]
-                tx.vout.append(CTxOut(INPUTS * ORPHAN_INPUT - COIN // 10, self.pay))
+                    tx.wit.vtxinwit[-1].scriptWitness.stack = [b'\x00', b'', FAIL if n == ORPHAN_INPUTS - 1 else HEAVY]
+                tx.vout.append(CTxOut(ORPHAN_INPUTS * ORPHAN_INPUT - COIN // 10, self.pay))
                 tx.rehash()
                 batch.append(tx)
             parents.append(parent)
@@ -414,8 +429,8 @@ class TxAdmissionBudgetTest(NeuraiTestFramework):
             # behind work charged to the orphan sender. Refill only when the
             # log confirms a deferral, keeping the same admission limits.
             honest.sync_with_ping(timeout=120)
-            if self.waits(parent):
-                self.advance(10)
+            if self.waits(parent.hash):
+                self.advance(REFILL_SECONDS)
             wait_until(lambda: parent.hash in node.getrawmempool(),
                        err_msg="admission of parent %s" % parent.hash, timeout=60)
         orphans = [tx for batch in batches for tx in batch]

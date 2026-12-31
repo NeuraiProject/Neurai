@@ -28,7 +28,7 @@ jobs:
 
     steps:
     - name: Checkout the code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v6
       with:
         # Empty: the ref that triggered the run (default branch for schedule)
         ref: ${{ inputs.ref }}
@@ -41,7 +41,7 @@ jobs:
           build-essential ca-certificates cmake curl git libtool pkg-config python3 bison
 
     - name: Cache dependencies
-      uses: actions/cache@v4
+      uses: actions/cache@v5
       with:
         path: |
           depends/built

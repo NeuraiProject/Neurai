@@ -78,7 +78,7 @@ jobs:
     steps:
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Checkout the Code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v6
       with:
         fetch-depth: 0
         persist-credentials: false
@@ -90,7 +90,7 @@ jobs:
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Restore dependency packages
       id: cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v5
       with:
        path: &dependency-paths |
         ${{ GITHUB.WORKSPACE }}/depends/built
@@ -115,7 +115,7 @@ jobs:
     # A partial cache never occupies the key for a complete build.
     - if: ${{ !cancelled() && steps.cache.outputs.cache-primary-key != '' && steps.cache.outputs.cache-hit != 'true' && (steps.deps.outcome == 'success' || steps.deps.outcome == 'failure') }}
       name: Save dependency packages
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@v5
       with:
         path: *dependency-paths
         key: ${{ steps.cache.outputs.cache-primary-key }}${{ steps.deps.outcome == 'failure' && format('-partial-{0}', github.run_id) || '' }}
@@ -149,7 +149,7 @@ jobs:
 
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' && matrix.OS == 'linux' }}
       name: Select Python with asyncore for the P2P test framework
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v6
       with:
         python-version: '3.11'
 
@@ -173,7 +173,7 @@ jobs:
     
     - if: ${{ needs.check-jobs.outputs.should_skip != 'true' }}
       name: Upload Artifacts to Job
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: ${{ MATRIX.OS }}-${{ matrix.mac_arch || 'native' }}
         path: |
@@ -193,7 +193,7 @@ jobs:
     env:
       VERSION: 0.9.1-Positronic-Beta
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: builds
 
